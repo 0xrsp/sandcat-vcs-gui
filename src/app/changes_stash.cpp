@@ -291,21 +291,25 @@ void stash_content() {
     // Buttons at the right: Discard (outlined), Restore (primary).
     const f32 fh = ImGui::GetFrameHeight(), by = floorf(a.y + (h - fh) * 0.5f);
     const f32 rw = chg_button_w("Restore"), dw = chg_button_w("Discard");
-    if (s_task) ImGui::BeginDisabled();
+    const bool busy = s_task != 0;     // Restore starts a task: End must match Begin
+    if (busy) ImGui::BeginDisabled();
     ImGui::SetCursorScreenPos(ImVec2(a.x + w - pad - rw - ui_px(8) - dw, by));
     if (theme_button("Discard")) stash_discard_ask();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip("Delete the stashed changes (git stash drop)");
     ImGui::SetCursorScreenPos(ImVec2(a.x + w - pad - rw, by));
     if (theme_button_primary("Restore")) stash_restore();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip("Move the changes back into the working directory (git stash pop)");
-    if (s_task) ImGui::EndDisabled();
+    if (busy) ImGui::EndDisabled();
     ImGui::SetCursorScreenPos(ImVec2(a.x, a.y + h));
 
     // Files | diff.
     const ImVec2 b = ImGui::GetCursorScreenPos();
     const ImVec2 avail = ImGui::GetContentRegionAvail();
     const f32 lw = floorf(fminf(ui_px(300), avail.x * 0.35f));
-    if (!current) return;
+    if (!current) {
+        ImGui::Dummy(ImVec2(0.0f, 0.0f));       // an item at the moved cursor (ImGui boundary rule)
+        return;
+    }
     const FileListDesc d = { s_files.files.count, file_get, nullptr, nullptr, false, false, 0, "The stash is empty" };
     ImGui::SetCursorScreenPos(b);
     ImGui::BeginChild("##stash_files", ImVec2(lw, avail.y), ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar);

@@ -156,6 +156,8 @@ void history_dev_view(const char* spec) {
     if (s_dev[0]) g_app.tab = TAB_HISTORY;
 }
 
+bool history_dev_pending() { return s_dev[0] != 0; }
+
 // Applies --view steps in order ("row:N", "menu", "filter:text", "dialog:name", "file:N", "compare:branch", ...);
 // a step whose data isn't loaded yet waits for a later frame. Runs from both sidebars (history / compare).
 void history_dev_steps() {

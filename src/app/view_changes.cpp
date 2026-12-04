@@ -9,7 +9,6 @@
 #include "app/views.h"
 #include "app/widgets.h"
 #include "imgui.h"
-#include <windows.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -235,58 +234,6 @@ void changes_select_path(const char* path) {
     ensure_display();
 }
 
-static void mark(void*, u8 op, u32 first, u32 last);
-
-// Dev hook for scripted screenshots (they ignore real input): LWGH_DEV_CHANGES="select=<path>;partial;multi;
-// coauthors;summary=<text>;commit;dialog=<discard|identity|stash|overwrite|abort|discard-lines>". Applied once, after the
-// first snapshot (partial / discard-lines: when the selected file's diff is loaded).
-static void dev_hook() {
-    static char spec[1024];
-    static int state;           // 0 = not read, 1 = waiting, 2 = done
-    if (state == 2) return;
-    if (state == 0) {
-        state = GetEnvironmentVariableA("LWGH_DEV_CHANGES", spec, sizeof(spec)) ? 1 : 2;
-        if (state == 2) return;
-    }
-    if (!repo_snap()) return;
-    auto opt = [](const char* key, char* val, u32 cap) {
-        const size_t kl = strlen(key);
-        for (const char* p = spec; *p;) {
-            const char* e = strchr(p, ';');
-            if (!e) e = p + strlen(p);
-            if (!strncmp(p, key, kl) && (p + kl == e || p[kl] == '=')) {
-                if (val) snprintf(val, cap, "%.*s", p + kl == e ? 0 : (int)(e - p - kl - 1), p + kl + 1);
-                return true;
-            }
-            p = *e ? e + 1 : e;
-        }
-        return false;
-    };
-    char v[512];
-    if (opt("select", v, sizeof(v))) changes_select_path(v);
-    const i32 i = changes_selected();
-    const bool need_diff = opt("partial", nullptr, 0) || (opt("dialog", v, sizeof(v)) && !strcmp(v, "discard-lines"));
-    if (need_diff && (i < 0 || !s_set.files.data[i].diff)) return;      // wait for the diff
-    if (opt("partial", nullptr, 0) && i >= 0) {
-        const DiffFile* d = s_set.files.data[i].diff;
-        if (d->hunks.count > 1) chg_toggle_hunk(&s_set, (u32)i, 0);
-        for (u32 l = 0, n = 0; l < d->lines.count && n < 2; ++l)
-            if (d->lines.data[l].kind == DL_ADD) { chg_set_line(&s_set, (u32)i, l, false); ++n; }
-    }
-    if (opt("multi", nullptr, 0) && s_set.files.count) mark(nullptr, FLM_ONLY, 0, s_set.files.count > 3 ? 2 : s_set.files.count - 1);
-    commit_box_dev(opt("coauthors", nullptr, 0), opt("summary", v, sizeof(v)) ? v : nullptr);
-    if (opt("dialog", v, sizeof(v))) {
-        if (!strcmp(v, "discard") && i >= 0) discard_files_ask((const u32*)&i, 1);
-        if (!strcmp(v, "discard-lines") && i >= 0) discard_lines_ask((u32)i, &s_set.files.data[i].sel, "the selected lines");
-        if (!strcmp(v, "identity")) identity_prompt_open(true);
-        if (!strcmp(v, "stash")) stash_view_set(true);
-        if (!strcmp(v, "overwrite")) stash_all();
-        if (!strcmp(v, "abort")) conflicts_abort_ask();
-    }
-    if (opt("commit", nullptr, 0)) cmd_commit();
-    state = 2;
-}
-
 u32 changes_count() {
     const RepoSnap* s = repo_snap();
     return s ? s->status.entries.count : 0;
@@ -383,7 +330,6 @@ static void file_menu(void*, u32 row) {
 
 void changes_sidebar() {
     changes_sync();
-    dev_hook();
     const RepoSnap* s = repo_snap();
     const u32 n = s ? s_set.files.count : 0;
     const ImVec2 avail = ImGui::GetContentRegionAvail();
