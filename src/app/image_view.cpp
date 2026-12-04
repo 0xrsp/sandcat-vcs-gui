@@ -327,10 +327,31 @@ static void panel(ImDrawList* dl, const ImgSide& s, const char* title, ImVec4 ac
     checkerboard(dl, p0, p1);
     dl->AddImage(tex(s), p0, p1);
     dl->AddRect(ImVec2(p0.x - 1.0f, p0.y - 1.0f), ImVec2(p1.x + 1.0f, p1.y + 1.0f), ui_col(accent), 0.0f, 1.0f);
-    char cap[160];
+    // Caption: the full line, else shorter forms, else size and dimensions on two lines; clipped to the panel either way
+    // (2-up panels in a narrow pane must not run into each other).
+    char cap[160], sz[32];
     caption(s, cap, sizeof(cap));
-    const f32 cw = ImGui::CalcTextSize(cap).x;
-    dl->AddText(ImVec2(floorf(a.x + (size.x - cw) * 0.5f), floorf(p1.y + gap)), ui_col(g_pal.on_surface_variant), cap);
+    size_text(s.bytes, sz, sizeof(sz));
+    const char* lines[2] = { cap, nullptr };
+    char dims[48], short_cap[96];
+    if (ImGui::CalcTextSize(cap).x > size.x) {
+        snprintf(short_cap, sizeof(short_cap), "%u\xC3\x97%u \xC2\xB7 %s", s.w, s.h, sz);
+        lines[0] = short_cap;
+        if (ImGui::CalcTextSize(short_cap).x > size.x) {
+            snprintf(dims, sizeof(dims), "%u\xC3\x97%u", s.w, s.h);
+            lines[0] = dims;
+            lines[1] = sz;
+        }
+    }
+    dl->PushClipRect(a, ImVec2(a.x + size.x, a.y + size.y + lh * 2.0f), true);
+    f32 y = floorf(p1.y + gap);
+    for (const char* line : lines) {
+        if (!line) continue;
+        const f32 cw = ImGui::CalcTextSize(line).x;
+        dl->AddText(ImVec2(floorf(a.x + fmaxf((size.x - cw) * 0.5f, 0.0f)), y), ui_col(g_pal.on_surface_variant), line);
+        y += lh;
+    }
+    dl->PopClipRect();
 }
 
 // Swipe / onion: both versions in one box at a common scale.
