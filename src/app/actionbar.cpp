@@ -213,6 +213,7 @@ u8 actionbar_draw(const AbState* st, ImVec2 size) {
         }
     }
     ImGui::SetCursorScreenPos(ImVec2(a.x, a.y + h));
+    ImGui::Dummy(ImVec2(size.x, 0.0f));
     return result;
 }
 

@@ -148,7 +148,8 @@ u8 statusbar_draw(const SbState* st, ImVec2 size) {
         segment(&l, nullptr, 0xFF, "No repository", dim, nullptr);
     }
     ImGui::PopID();
-    ImGui::SetCursorScreenPos(ImVec2(a.x, a.y + size.y));
+    ImGui::SetCursorScreenPos(a);
+    ImGui::Dummy(size);
     return click;
 }
 

@@ -628,6 +628,7 @@ void nav_content() {
         if (i == 3) nav_content_close();
     }
     ImGui::SetCursorScreenPos(ImVec2(a.x, a.y + h));
+    ImGui::Dummy(ImVec2(w, 0.0f));         // an item at the new cursor (the stash view may draw nothing while loading)
     if (s_shown_sha[0]) history_stash_view(e.index, sha);
 }
 
