@@ -84,7 +84,7 @@ Owns `src/git/{branch,merge,stash,tag,remote,progress}.{h,cpp}`, `src/cli/cmd_{b
 - Tests use `test_bare_repo` as origin: clone, push, fetch, pull, diverged pull, force-with-lease rejection,
   conflicts in merge / rebase / cherry-pick + resolve + continue / abort.
 
-### D `gh` - GitHub through the CLI
+### D `gh` - GitHub through the CLI (done, merged 2026-12-04)
 
 Owns `src/gh/{auth,user,repos,remote_url,checks,pulls}.{h,cpp}`, `src/cli/cmd_gh*.cpp`, `tests/test_gh*.cpp`.
 
@@ -159,6 +159,12 @@ rename, delete, switch-with-changes prompt, merge / squash / rebase), sync butto
 push N, force push confirm, progress + cancel, last fetched, auto fetch), CI checks indicator + list, create / view
 PR, gh sign-in banner + flow, Repository / Branch menus, repository settings (remotes, ignored files, fork behaviour,
 identity).
+
+Notes from D: keep one `GhAuthStatus` per refresh (in the snapshot / app state) and pass it to `gh_auth_for_url`
+(null makes it run `gh auth status` per call). The sign-in console closes as soon as gh exits: the dialog must say
+what happened afterwards (re-checked status, exit code), and tell the user that gh may ask "Authenticate Git with
+your GitHub credentials?" (either answer works here; "yes" edits their global git config). Check fetching can take
+seconds on busy repos (~2 MB for cli/cli): poll only on a worker, only while visible and pending.
 
 ## Phase 3 - hardening and polish (parallel, after Phase 2)
 
