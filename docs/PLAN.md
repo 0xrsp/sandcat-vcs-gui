@@ -61,7 +61,7 @@ Owns `src/git/{diff,patch,index,commit}.{h,cpp}` (diff.h types are fixed; additi
   (soft reset; root commit -> unborn); identity check (missing user.name / email -> specific error).
 - CLI: `diff`, `stage`, `unstage`, `commit`, `discard`, `commit-lines` (commit only given line numbers of a file).
 
-### C `git-ops` - branches, merge family, stash, tags, network
+### C `git-ops` - branches, merge family, stash, tags, network (done, merged 2026-12-04)
 
 Owns `src/git/{branch,merge,stash,tag,remote,progress}.{h,cpp}`, `src/cli/cmd_{branch,merge,stash,tag,remote}.cpp`,
 `tests/test_{branch,merge,stash,tag,remote,progress}.cpp`.
@@ -177,3 +177,9 @@ seconds on busy repos (~2 MB for cli/cli): poll only on a worker, only while vis
 - Cleanup: move the shared text-buffer / string-list helpers (`git_text_add`, `GitStrList`, `git_read_file` in
   `git/repo.h`, `gh_text_add` / `gh_copy` in `gh/gh.h`, and any static copies in B / C) into one `core/text.h`.
 - `git_branches` asks `%(upstream:track)` for every branch: measure on repos with hundreds of branches.
+- Dedupe C vs A: `git_seq_in_progress` / C's current-branch helper -> A's `git_repo_state_read` / `GitRepoInfo`.
+  `GitFailKind` / `GitOpResult` move from `git/progress.h` to `git/git.h` (they are general results).
+- `gh_auth_for_url` returns a `GitRemoteAuth` directly; the CLI's host check (`cmd_remote.cpp`) uses it; a small
+  `src/cli/cli_net.h` replaces the extern declarations shared by `cmd_branch.cpp` / `cmd_tag.cpp` / `cmd_remote.cpp`.
+- Parallel test runner (`-j N`, one process per test like peregrine-decomp): the suite takes ~60 s serially.
+- GUI: label conflict choices by branch name, not "ours / theirs" (they swap meaning in a rebase).
