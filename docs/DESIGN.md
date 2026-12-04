@@ -209,6 +209,16 @@ layout (§6.6).
   columns of each line are expanded (tabs, control characters), so 100k-line files and very long lines cost the same
   as small ones. Changed-word emphasis = the paired lines minus their common prefix / suffix. The line selection is
   the caller's (callbacks), so the view never owns commit state.
+- **History** (`view_history.cpp`, `view_compare.cpp`, `history_*.cpp`, `commit_list.*`): the list is `git log
+  --skip=N --max-count=M <sha>` pages of a fixed tip sha (never `HEAD`, so pages line up while commits arrive), page
+  sizes growing 300 -> 1000 -> ... -> 10000, the next page requested when the visible rows come within two screens of
+  the end. A hash of HEAD + every branch / tag tip (per snapshot) triggers a reload of as many rows as were loaded; the
+  old list stays on screen until the new first page arrives, the selection follows its sha and, when scrolled down,
+  the scroll moves by the rows inserted above. Filter = `git_log_search` (debounced 300 ms, one request). Details,
+  diffs, compare counts / ranges (`cur..other` / `other..cur` of shas) are read tasks; every context-menu action is a
+  write task (`history_logic.cpp`, tested), conflicts end in the repository state. `--view <steps>` drives the views
+  for screenshots (`row:N`, `menu`, `dialog:<name>`, `filter:<text>`, `compare:<branch>`, `compare-ahead`, `stash:N`,
+  `end`, ...).
 - **OS dialogs** (folder / file pickers) can't run inside an ImGui frame: views queue one (`app_pick_folder`),
   `main_gui.cpp` runs it after Present and the callback gets the path on the UI thread.
 - **Idle**: nothing animates while idle; `ui_busy` (10 fps) is true only while tasks run, a diff drag-selection
@@ -344,6 +354,10 @@ given in 100 %-pixels (`ui_px`).
   LF diff apply to CRLF working files.
 - Partial staging and the no-newline marker: a source line without a final newline that is no longer last in the
   resulting image is emitted as `-x \ No newline` + `+x` (it gains a newline instead of running into the next line).
+- `git log --skip=N` walks (and parses) the N skipped commits: ~40 ms at the top, ~150 ms at 30k, ~500 ms at 120k
+  (no commit-graph); formatting itself is ~8 us per commit, so few large pages beat many small ones.
+- Without any remote, `git_unpushed` lists every commit (nothing is on a remote): the History tab shows no unpushed
+  markers then.
 - `git update-ref -d HEAD` would delete HEAD itself on a detached HEAD; undoing a root commit deletes the branch ref
   (`symbolic-ref HEAD`) with the old sha as a guard.
 - Refspecs / refs / paths built with `snprintf` into fixed buffers are checked for truncation: a cut
@@ -397,6 +411,9 @@ given in 100 %-pixels (`ui_px`).
 - 2026-12-04 - Changes selections: kept by path, carried over changed diffs line by line, verified by diff hash on the
   worker at commit / discard time (refuse instead of guessing). Non-recyclable drives are detected up front
   (GetDriveType: only fixed local drives have a Recycle Bin) and get an explicit in-app "Delete permanently".
+- 2026-12-04 - History pages by `--skip` of a fixed tip sha (as planned), not a `rev-list` of all shas first: the first
+  screen appears after one small `git log`, and infinite scrolling (Desktop's model) needs no total count.
+  Cherry-pick "onto a branch" = switch (refusing uncommitted changes) + cherry-pick, one write task; Desktop drags.
 
 ## 11. Open questions
 

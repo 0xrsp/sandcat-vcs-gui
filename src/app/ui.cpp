@@ -193,6 +193,8 @@ void ui_init(void* hwnd) {
     if (s_dev.demo) {
         g_app.demo = true;
         demo_init(s_dev.demo_dialog);
+    } else if (s_dev.view[0]) {
+        history_dev_view(s_dev.view);
     }
 }
 

@@ -22,6 +22,7 @@ static void real_dialogs() {
     branch_dialogs();
     changes_dialogs();
     github_dialogs();
+    history_dialogs();
 }
 
 const ViewTable g_views = {
