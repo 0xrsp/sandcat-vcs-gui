@@ -1,0 +1,54 @@
+#pragma once
+// The index and working-tree writes of the Changes view (docs/DESIGN.md §6.4):
+//   stage / unstage whole files     `git add -A` / `git reset -q` (unborn HEAD: `git rm --cached`), paths on stdin
+//                                   (`--pathspec-from-file=- --pathspec-file-nul`, literal pathspecs)
+//   apply a patch to the index      `git apply --cached --recount --whitespace=nowarn -`
+//   prepare the index for a commit  reset listed paths, `git add -A` fully selected ones, apply one patch for the
+//                                   partially selected ones
+//   discard                         tracked: `git restore --source=HEAD --staged --worktree`; untracked / added:
+//                                   Recycle Bin (SHFileOperationW + FOF_ALLOWUNDO, never a hard delete);
+//                                   selected lines: `git apply -R` of a discard patch (git/patch.h)
+//   .gitignore                      append patterns
+// `repo` is the working-tree root; paths are repository-relative with '/' separators.
+#include "git/patch.h"
+
+bool git_stage_paths(const char* repo, const char* const* paths, u32 count, Err* err);
+bool git_unstage_paths(const char* repo, const char* const* paths, u32 count, Err* err);
+
+// Applies a unified-diff patch to the index only (working tree untouched). An empty patch is a no-op.
+bool git_index_apply_patch(const char* repo, const char* patch, u32 size, Err* err);
+// Applies a patch to the working tree only (reverse = `-R`). An empty patch is a no-op.
+bool git_worktree_apply_patch(const char* repo, const char* patch, u32 size, bool reverse, Err* err);
+
+// One file of the Changes list for a commit.
+struct GitIndexEntry {
+    const char* path;
+    const char* old_path;           // source of a rename (also reset / staged), else null
+    const DiffFile* diff;           // HEAD vs working tree (git_diff_worktree / git_diff_untracked); PARTIAL only
+    const DiffSelection* sel;       // PARTIAL only
+    u8 state;                       // DiffSelState: NONE = leave out, ALL = whole file, PARTIAL = selected lines
+};
+// Makes the index contain exactly HEAD + the selected changes of these files (paths not listed are untouched):
+// 1. reset every listed path (and old path), 2. `git add -A` the ALL ones, 3. one stage patch for the PARTIAL ones.
+bool git_index_prepare_commit(const char* repo, const GitIndexEntry* files, u32 count, Err* err);
+
+// Whole-file discard. status (DiffFileStatus) decides how: MODIFIED / DELETED / TYPECHANGE are restored from HEAD
+// (index and working tree); ADDED / UNTRACKED files go to the Recycle Bin and leave the index; RENAMED / COPIED:
+// the new path goes to the Recycle Bin, a renamed file's old path is restored from HEAD.
+struct GitDiscardFile {
+    const char* path;
+    const char* old_path;           // renames / copies, else null
+    u8 status;                      // DiffFileStatus
+};
+bool git_discard_files(const char* repo, const GitDiscardFile* files, u32 count, Err* err);
+// Removes exactly the selected changes of a HEAD-vs-working-tree diff from the working-tree file.
+bool git_discard_lines(const char* repo, const DiffFile* f, const DiffSelection* s, Err* err);
+// Moves repo/<path> files to the Recycle Bin (missing files are skipped). Exposed for tests / other areas.
+bool git_recycle_paths(const char* repo, const char* const* paths, u32 count, Err* err);
+
+// Appends patterns (one per line) to repo/.gitignore: creates it when missing, adds a missing final newline first,
+// keeps the file's CRLF / LF style, skips patterns already present as a line.
+bool git_ignore_append(const char* repo, const char* const* patterns, u32 count, Err* err);
+// The .gitignore pattern matching exactly one path: "/dir/a\*b.txt" (anchored, glob characters escaped, a leading
+// '#' / '!' and trailing spaces escaped). False if it doesn't fit.
+bool git_ignore_pattern_for_path(const char* path, char* out, u32 cap);

@@ -145,7 +145,7 @@ set of selected `+` / `-` lines. Commit = rebuild the index for exactly that sel
 3. Partially selected files: build a patch (`git/patch.h`) - selected `+` lines kept, unselected `+` lines dropped,
    selected `-` lines kept, unselected `-` lines turned into context; hunk headers recounted; new files get
    `new file mode` + `--- /dev/null` - and `git apply --cached --recount --whitespace=nowarn -` it.
-4. `git commit -F - --cleanup=strip` with the message on stdin.
+4. `git commit -F - --cleanup=whitespace` with the message on stdin.
 
 Discarding selected lines is the inverse: a patch of only the selected lines applied with `git apply -R` to the
 working tree. Whole-file discards of untracked files go to the Recycle Bin, never a hard delete.
@@ -256,6 +256,61 @@ given in 100 %-pixels (`ui_px`).
 - Progress comes on stderr with `\r` updates; only with `--progress` when stderr isn't a terminal.
 - A git that waits for credentials on a console would hang forever without `GIT_TERMINAL_PROMPT=0`.
 - The `gh` credential helper string is run by git's shell: forward slashes and quotes keep `C:\Program Files\...` intact.
+- gh 2.103: `gh auth status --json hosts` -> `{"hosts":{"<host>":[{state success|error|timeout, active, host, login,
+  tokenSource, scopes "a, b", gitProtocol, error}]}}`, always exit 0 with `--json` (unknown `--hostname`: `{"hosts":{}}`
+  plus a stderr note). Without `--json` (older gh) the text goes to stdout / stderr and exits 1 on any problem or when
+  nothing is signed in; `gh/auth.cpp` falls back to parsing it when `--json` is an unknown flag.
+- `gh api --paginate`: gh 2.103 merges array pages into one valid array, but object responses (check-runs) come back
+  as pages back to back (`}{`); older gh also printed `][`. `gh_json_next_value` splits top-level values. A failed
+  call exits 1 with GitHub's error body on stdout and `gh: <message> (HTTP nnn)` on stderr (`gh_http_status`).
+- Check runs / combined status of an unknown or unpushed sha: HTTP 422 / 404 -> "no checks". The combined status
+  says `"state":"pending"` even with zero statuses: only the entries count.
+- `gh api` replaces `{owner}` / `{repo}` / `{branch}` in the path from the current directory's repository: every
+  user-supplied path part is validated (owner / name / sha) or percent-encoded (branch: braces become `%7B` / `%7D`).
+- `gh auth login --web` with `GH_PROMPT_DISABLED=1` only prints the URL (no browser), so sign-in runs with prompts in
+  its own console. Interactive gh may also ask "Authenticate Git with your GitHub credentials?" (answering yes runs
+  `gh auth setup-git` on the user's config - their choice; the app doesn't need it).
+- `rev-parse --show-toplevel` / `--show-prefix` die in bare repos and inside `.git`, after printing the options
+  before them: put them last in one `rev-parse` call and accept the partial output when `--is-bare-repository` /
+  `--is-inside-git-dir` said true.
+- `rebase-merge/interactive` exists for a plain `git rebase` too (merge backend, git >= 2.26): "interactive" can't be
+  told from the git dir. Step n/m = `rebase-merge/msgnum` / `end` (`rebase-apply/next` / `last` for am).
+- `refs/remotes/<remote>/HEAD` is created by fetch / push in recent git (`remote.<name>.followRemoteHEAD`); older git
+  only on clone, hence the main / master fallback for the default branch.
+- `%D` honours `--decorate=full` (full refnames, so a local branch named `origin/x` isn't taken for a remote one).
+  `for-each-ref %(contents:subject)` (and log `%s`) join a multi-line first paragraph into one line.
+- `git log --grep X --author Y` ANDs the two: "message or author" search = separate runs merged by sha.
+- `git config --get` exits 1 when unset; `--unset-all` exits 5 when there was nothing to unset (neither is an error).
+- `git remote -v` applies `insteadOf` rewrites (raw config doesn't); partial clones append ` [blob:none]` after
+  `(fetch)`.
+- `remote:` progress lines are padded with spaces (or end in `ESC[K` when stderr is a terminal); progress of small
+  local operations (checkout "Updating files") is delayed and often never printed.
+- `git push --porcelain` prints one `<flag>\t<src>:<dst>\t<summary> (<reason>)` line per ref on stdout (`!` rejected
+  with `(non-fast-forward)` / `(fetch first)` / `(stale info)`, `=` up to date) and still exits 1 on rejection: a
+  machine-readable way to tell rejection kinds apart. Deleting a ref the remote doesn't have succeeds (only
+  `remote: warning: deleting a non-existent ref`).
+- `git fetch` (2.48+) creates `refs/remotes/<remote>/HEAD` by default, so `branch -r` lists `origin` too.
+- A killed `git clone` leaves its partial directory (git cleans up only when it exits by itself); `git_clone`
+  removes what it created.
+- Conflicts are a state: merge / rebase / cherry-pick / revert / stash pop exit 1 and report them on stdout. We call
+  it "stopped with conflicts" when the failure isn't a recognised kind and `git ls-files -u` is non-empty.
+- A cherry-pick whose change is already applied stops "now empty" with CHERRY_PICK_HEAD set (exit 1): the operation
+  stays in progress until `--skip` / `--abort`.
+- Commands taking paths run with `GIT_LITERAL_PATHSPECS=1` (file names like `:(glob)x` stay literal); refs / remotes /
+  URLs starting with `-` are refused and positionals follow `--` (every porcelain command we use accepts it).
+- `git diff --no-index` also exits 1 on errors ("error: Could not access 'x'"): exit 1 with empty stdout = failure.
+- `---` / `+++` lines get a trailing TAB when the name contains a space; quoted names ("a/\303\244") still appear
+  for control characters, `"` and `\` despite `core.quotepath=false`. Diff runs pin `--src-prefix=a/ --dst-prefix=b/
+  --no-relative --no-textconv --no-ext-diff --submodule=short` against user config (noprefix, mnemonicPrefix,
+  diff.relative, textconv, diff.submodule=log) and `diff.suppressBlankEmpty` makes empty context lines bare "\n".
+- Pathspecs are globs by default (`[x].txt` matches `x.txt`): path lists run with `GIT_LITERAL_PATHSPECS=1`. Never
+  run `git add -A` / `reset` / `restore` with an empty `--pathspec-from-file` (= the whole tree).
+- `git apply` (working tree, no `--index`) converts through autocrlf / filters, so discard patches built from the
+  LF diff apply to CRLF working files.
+- Partial staging and the no-newline marker: a source line without a final newline that is no longer last in the
+  resulting image is emitted as `-x \ No newline` + `+x` (it gains a newline instead of running into the next line).
+- `git update-ref -d HEAD` would delete HEAD itself on a detached HEAD; undoing a root commit deletes the branch ref
+  (`symbolic-ref HEAD`) with the old sha as a guard.
 
 ## 10. Decision log
 
@@ -277,6 +332,9 @@ given in 100 %-pixels (`ui_px`).
   free their data); external programs start through `proc_spawn` (detached, no job) with settings command lines
   split into arguments and `{path}` substituted per argument; VS Code is started as its `Code.exe` (its `code` on
   PATH is a `.cmd`).
+- 2026-12-04 - Commits and annotated tags use `--cleanup=whitespace`, not `strip`: there is no comment template in
+  a GUI, and `strip` silently drops message lines starting with `#` ("#123 fixes ...").
+- 2026-12-04 - One `GitIdentity` (git/config.h); commit.h reuses it (two same-named structs = silent ODR corruption).
 
 ## 11. Open questions
 

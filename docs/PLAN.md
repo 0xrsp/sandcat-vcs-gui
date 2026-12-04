@@ -22,7 +22,7 @@ takes a repository path (`const char* repo`), fills a result struct (one `*_free
 `core/err.h`: `bool fn(..., Err* err)` with git's / gh's message on failure (`git_err` / `gh_err`). Long operations
 take `std::atomic<bool>* cancel` and a `ProgressFn` + user pointer (`core/err.h`).
 
-### A `git-read` - repository, status, history, refs, config
+### A `git-read` - repository, status, history, refs, config (done, merged 2026-12-04)
 
 Owns `src/git/{repo,status,log,refs,config}.{h,cpp}`, `src/cli/cmd_{repo,status,log,refs,config}.cpp`,
 `tests/test_{repo,status,log,refs,config}.cpp`.
@@ -42,7 +42,7 @@ Owns `src/git/{repo,status,log,refs,config}.{h,cpp}`, `src/cli/cmd_{repo,status,
 - config: get / set / unset (local / global), user.name / user.email, remotes list (name, fetch / push URL).
 - CLI: `status`, `log`, `show`, `branches`, `tags`, `remotes`, `state`, `config`.
 
-### B `git-diff` - diffs, partial staging, commit, discard
+### B `git-diff` - diffs, partial staging, commit, discard (done, merged 2026-12-04)
 
 Owns `src/git/{diff,patch,index,commit}.{h,cpp}` (diff.h types are fixed; additions OK), `src/cli/cmd_{diff,index,commit}.cpp`,
 `tests/test_{diff,patch,index,commit}.cpp`.
@@ -61,7 +61,7 @@ Owns `src/git/{diff,patch,index,commit}.{h,cpp}` (diff.h types are fixed; additi
   (soft reset; root commit -> unborn); identity check (missing user.name / email -> specific error).
 - CLI: `diff`, `stage`, `unstage`, `commit`, `discard`, `commit-lines` (commit only given line numbers of a file).
 
-### C `git-ops` - branches, merge family, stash, tags, network
+### C `git-ops` - branches, merge family, stash, tags, network (done, merged 2026-12-04)
 
 Owns `src/git/{branch,merge,stash,tag,remote,progress}.{h,cpp}`, `src/cli/cmd_{branch,merge,stash,tag,remote}.cpp`,
 `tests/test_{branch,merge,stash,tag,remote,progress}.cpp`.
@@ -84,7 +84,7 @@ Owns `src/git/{branch,merge,stash,tag,remote,progress}.{h,cpp}`, `src/cli/cmd_{b
 - Tests use `test_bare_repo` as origin: clone, push, fetch, pull, diverged pull, force-with-lease rejection,
   conflicts in merge / rebase / cherry-pick + resolve + continue / abort.
 
-### D `gh` - GitHub through the CLI
+### D `gh` - GitHub through the CLI (done, merged 2026-12-04)
 
 Owns `src/gh/{auth,user,repos,remote_url,checks,pulls}.{h,cpp}`, `src/cli/cmd_gh*.cpp`, `tests/test_gh*.cpp`.
 
@@ -125,6 +125,13 @@ commit banner, discard (file / selected lines / all, confirm, Recycle Bin), igno
 copy path, stash all changes + restore / discard the stash entry, conflicts mode (marker counts, ours / theirs,
 open in editor, mark resolved, continue / abort) and in-progress banners, missing identity prompt.
 
+Notes from B: line selection only on the diff loaded without `-w` and with default context (a `-w` diff gives
+patches that don't apply; with "hide whitespace" on, show the diff read-only or reload without `-w` for
+selecting). `git_index_prepare_commit` must get every changed file (paths not listed keep whatever is staged).
+Partially discarding all lines of a new file leaves an empty file; removing it is the whole-file discard. Run
+Recycle Bin discards so a possible "delete permanently?" shell prompt has the main window as owner (or detect
+non-recyclable paths first and ask in-app).
+
 ### G `history` - owns `view_history.cpp`, `view_compare.cpp` (+ new files of its own)
 
 Paged virtual commit list (filter by message / author / sha), unpushed + tag markers, commit header + file list +
@@ -142,6 +149,12 @@ push N, force push confirm, progress + cancel, last fetched, auto fetch), CI che
 PR, gh sign-in banner + flow, Repository / Branch menus, repository settings (remotes, ignored files, fork behaviour,
 identity).
 
+Notes from D: keep one `GhAuthStatus` per refresh (in the snapshot / app state) and pass it to `gh_auth_for_url`
+(null makes it run `gh auth status` per call). The sign-in console closes as soon as gh exits: the dialog must say
+what happened afterwards (re-checked status, exit code), and tell the user that gh may ask "Authenticate Git with
+your GitHub credentials?" (either answer works here; "yes" edits their global git config). Check fetching can take
+seconds on busy repos (~2 MB for cli/cli): poll only on a worker, only while visible and pending.
+
 ## Phase 3 - hardening and polish (parallel, after Phase 2)
 
 - Big-repo performance pass (status / log / diff on a large clone; virtual lists; no work per frame beyond drawing).
@@ -150,3 +163,17 @@ identity).
   runs them - by design), gh output.
 - Image diffs (WIC: PNG / JPG / GIF / BMP side by side), word-level diff emphasis if not done.
 - SSH askpass dialog (DESIGN.md §11), app icon, README with screenshots, debug preset warning-free.
+- Cleanup: move the shared text-buffer / string-list helpers (`git_text_add`, `GitStrList`, `git_read_file` in
+  `git/repo.h`, `gh_text_add` / `gh_copy` in `gh/gh.h`, and any static copies in B / C) into one `core/text.h`.
+- `git_branches` asks `%(upstream:track)` for every branch: measure on repos with hundreds of branches.
+- Dedupe C vs A: `git_seq_in_progress` / C's current-branch helper -> A's `git_repo_state_read` / `GitRepoInfo`.
+  `GitFailKind` / `GitOpResult` move from `git/progress.h` to `git/git.h` (they are general results).
+- `gh_auth_for_url` returns a `GitRemoteAuth` directly; the CLI's host check (`cmd_remote.cpp`) uses it; a small
+  `src/cli/cli_net.h` replaces the extern declarations shared by `cmd_branch.cpp` / `cmd_tag.cpp` / `cmd_remote.cpp`.
+- Parallel test runner (`-j N`, one process per test like peregrine-decomp): the suite takes ~75 s serially.
+- ODR test (like peregrine-decomp `tests/test_odr.cpp`): fail on a type name defined in two headers / non-anonymous
+  `.cpp` scopes (B and A both defined `GitIdentity`; caught at merge).
+- `g_checks` / `g_failures` atomic (B's tests check from 4 threads).
+- Commit / rev diffs: honour `max_bytes` before reading all of git's output (stream + stop), not after.
+- Dedupe B's `diff_head_unborn` / `diff_empty_tree` with A's `GitRepoInfo.unborn` / object format.
+- GUI: label conflict choices by branch name, not "ours / theirs" (they swap meaning in a rebase).
