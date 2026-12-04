@@ -1,5 +1,6 @@
 // Performance work (docs/DESIGN.md §12): branch listing without per-branch track walks, status' ignored paths, the
 // total cap of git_diff_revs_all, and the repository snapshot built in parts / concurrently (app/repo_logic.cpp).
+#include "app/history_logic.h"
 #include "app/repo_logic.h"
 #include "git/diff.h"
 #include "git/log.h"
@@ -152,6 +153,40 @@ TEST(test_perf_log_stdin, "perf: git log with revisions on stdin") {
     CHECK(!git_log(dir, &o, &l, &err));
     git_log_free(&l);
     vec_free(&sha);
+}
+
+TEST(test_perf_output_caps, "perf: log / blob output caps keep memory bounded") {
+    char dir[1024];
+    test_repo("perf_caps", true, dir, sizeof(dir));
+    for (u32 i = 0; i < 50; ++i) test_git(dir, "commit", "-q", "--allow-empty", "-m", "a commit with a message", nullptr);
+    GitLogOpts o;
+    o.max_bytes = 2000;
+    GitLog l;
+    Err err;
+    CHECKF(git_log(dir, &o, &l, &err), "%s", err.msg);
+    CHECKF(l.truncated && l.commits.count > 0 && l.commits.count < 51, "%u commits, truncated %d", l.commits.count, l.truncated);
+    // A page cut by the cap doesn't end the list.
+    HistList hl = {};
+    const u32 got = l.commits.count;
+    hist_list_append(&hl, &l, 300);
+    CHECK(!hl.complete && hist_list_count(&hl) == got && hl.frontier_count == 1);
+    hist_list_free(&hl);
+    // Not even one commit fits: an error, not an empty list.
+    o.max_bytes = 40;
+    CHECK(!git_log(dir, &o, &l, &err) && strstr(err.msg, "larger than"));
+    git_log_free(&l);
+    // Blob bytes: the caller's max bounds the read.
+    char big[8192];
+    memset(big, 'x', sizeof(big) - 1);
+    big[sizeof(big) - 1] = 0;
+    test_write(dir, "big.bin", big);
+    test_git(dir, "add", "big.bin", nullptr);
+    test_git(dir, "commit", "-q", "-m", "big", nullptr);
+    Vec<u8> bytes;
+    CHECK(git_blob_bytes(dir, "HEAD", "big.bin", 0, &bytes, &err) && bytes.count == sizeof(big) - 1);
+    vec_free(&bytes);
+    CHECK(!git_blob_bytes(dir, "HEAD", "big.bin", 1000, &bytes, &err) && strstr(err.msg, "too large"));
+    vec_free(&bytes);
 }
 
 // ---- snapshot -------------------------------------------------------------------------------------------------------

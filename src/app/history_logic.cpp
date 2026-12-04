@@ -46,7 +46,7 @@ i32 hist_list_find(const HistList* l, const char* sha) {
 
 void hist_list_append(HistList* l, GitLog* page, u32 requested) {
     const u32 got = page->commits.count;
-    if (got < requested || !got) l->complete = true;
+    if ((got < requested && !page->truncated) || !got) l->complete = true;     // truncated: stopped at the byte cap
     if (!got || !vec_push(&l->pages, *page)) {
         git_log_free(page);
         *page = {};

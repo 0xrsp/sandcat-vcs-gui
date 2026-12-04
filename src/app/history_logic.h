@@ -36,7 +36,8 @@ struct HistList {
 };
 void hist_list_free(HistList* l);
 // Appends a page; its ownership moves into the list (*page is zeroed). Commits already listed are skipped (a page
-// never repeats rows). A page shorter than `requested` marks the list complete.
+// never repeats rows). A page shorter than `requested` marks the list complete (unless git_log stopped it at its byte
+// cap: GitLog.truncated).
 void hist_list_append(HistList* l, GitLog* page, u32 requested);
 inline u32 hist_list_count(const HistList* l) { return l->rows.count; }
 const GitLog* hist_list_log(const HistList* l, u32 row);

@@ -16,6 +16,7 @@ void git_log_free(GitLog* l) {
     vec_free(&l->parents);
     vec_free(&l->refs);
     vec_free(&l->text);
+    l->truncated = false;
 }
 
 namespace {
@@ -260,8 +261,23 @@ bool git_log(const char* repo, const GitLogOpts* o, GitLog* out, Err* err) {
         g.stdin_data = (const u8*)o->stdin_revs;
         g.stdin_size = o->stdin_len;
     }
+    g.max_stdout = o->max_bytes ? o->max_bytes : GIT_LOG_MAX_BYTES;
     ProcResult r;
-    if (!git_run(&g, &r)) {
+    const bool ran = git_run(&g, &r);
+    if (r.out_limited) {
+        // Records end in NUL: keep the complete ones within the cap (the reader may have read a little past it).
+        u32 keep = r.out.count < g.max_stdout ? r.out.count : (u32)g.max_stdout;
+        while (keep && r.out.data[keep - 1] != 0) --keep;
+        const bool parsed = keep && git_log_parse(r.out.data, keep, o->full_message, out, err) && out->commits.count;
+        proc_result_free(&r);
+        if (!parsed) {
+            err_set(err, "git log: a commit is larger than %llu bytes", (unsigned long long)g.max_stdout);
+            return false;
+        }
+        out->truncated = true;
+        return true;
+    }
+    if (!ran) {
         const bool unborn = !o->rev && !from_stdin && !r.cancelled && is_unborn_error(&r);
         if (!unborn) git_err(err, &r);
         proc_result_free(&r);
@@ -279,7 +295,17 @@ namespace {
 
 bool append_run(Vec<char>* all, const char* repo, const char* const* args, u32 n, bool* ran_ok, Err* err) {
     ProcResult r;
-    *ran_ok = git_simple(repo, args, n, &r);
+    GitRun g = {};
+    g.cwd = repo;
+    g.args = args;
+    g.arg_count = n;
+    g.max_stdout = GIT_LOG_MAX_BYTES;
+    *ran_ok = git_run(&g, &r);
+    if (r.out_limited) {        // keep the complete records within the cap
+        if (r.out.count > GIT_LOG_MAX_BYTES) r.out.count = (u32)GIT_LOG_MAX_BYTES;
+        while (r.out.count && r.out.data[r.out.count - 1] != 0) --r.out.count;
+        *ran_ok = true;
+    }
     if (!*ran_ok && !is_unborn_error(&r)) {
         git_err(err, &r);
         proc_result_free(&r);

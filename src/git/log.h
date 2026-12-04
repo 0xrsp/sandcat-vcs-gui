@@ -40,7 +40,9 @@ struct GitLog {
     Vec<u32> parents;                   // text offsets of parent shas
     Vec<GitCommitRef> refs;
     Vec<char> text;
+    bool truncated;                     // git_log stopped at GitLogOpts.max_bytes: fewer commits than asked, more follow
 };
+constexpr u64 GIT_LOG_MAX_BYTES = 128ull << 20;    // default output cap of one git_log / git_log_search run
 inline const char* git_log_str(const GitLog* l, u32 off) { return git_text_get(&l->text, off); }
 inline const char* git_commit_parent(const GitLog* l, const GitCommit* c, u32 i) {
     return i < c->parent_count && c->parent_first + i < l->parents.count ? git_log_str(l, l->parents.data[c->parent_first + i]) : "";
@@ -64,6 +66,9 @@ struct GitLogOpts {
     // would fall back to HEAD).
     const char* stdin_revs = nullptr;
     u32 stdin_len = 0;
+    // Output cap (0 = GIT_LOG_MAX_BYTES): git is stopped there; the complete commits are kept and `truncated` set. Not
+    // even one complete commit (a hostile multi-MB message): false, "too large".
+    u64 max_bytes = 0;
 };
 
 // Runs git log. An unborn HEAD (no commits yet) gives an empty list, not an error.

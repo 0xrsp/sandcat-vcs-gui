@@ -59,9 +59,10 @@ struct DiffOpts {
     u64 max_bytes;              // a file's diff text over this -> too_large (0 = no limit). The one-file runners stop
                                 // git once its output passes it (status then MODIFIED / RENAMED, no hunks)
     u32 max_lines;              // more diff lines than this -> too_large (0 = no limit)
-    u64 max_total_bytes;        // git_diff_revs_all: stop git once the whole output passes this (0 = no limit); the
-                                // files read completely are kept, DiffSet.truncated set
+    u64 max_total_bytes;        // git_diff_revs_all: stop git once the whole output passes this (0 =
+                                // DIFF_SET_MAX_BYTES); the files read completely are kept, DiffSet.truncated set
 };
+constexpr u64 DIFF_SET_MAX_BYTES = 256ull << 20;
 
 // Several files' diffs (a commit, a stash, two revs).
 struct DiffSet {
@@ -97,7 +98,8 @@ bool git_diff_revs_all(const char* repo, const char* rev_a, const char* rev_b, c
                        Err* err);
 
 // Raw bytes (image diffs): the blob at rev:path (`git cat-file blob`) / the working-tree file. Over max_bytes
-// (0 = no limit) fails with a message. out needs vec_free.
+// (0 = DIFF_BLOB_MAX_BYTES for blobs, no limit for files) fails with a message. out needs vec_free.
+constexpr u64 DIFF_BLOB_MAX_BYTES = 1ull << 30;
 bool git_blob_bytes(const char* repo, const char* rev, const char* path, u64 max_bytes, Vec<u8>* out, Err* err);
 bool git_worktree_bytes(const char* repo, const char* path, u64 max_bytes, Vec<u8>* out, Err* err);
 

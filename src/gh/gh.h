@@ -28,6 +28,7 @@ struct GhRun {
     const char* host;                   // GH_HOST for Enterprise hosts; null = github.com
     // Interactive run (gh auth login) in its own visible console: no capture, prompts enabled, no default timeout.
     bool new_console;
+    u64 max_stdout;                     // 0 = no limit; else ProcOpts.max_stdout (stopped: r->out_limited)
 };
 
 // Runs gh with GH_PROMPT_DISABLED=1 (not with new_console), GH_NO_UPDATE_NOTIFIER=1, NO_COLOR=1, GH_PAGER=cat,
@@ -55,10 +56,14 @@ struct GhApiCall {
     u64 body_size;
     std::atomic<bool>* cancel;
     u32 timeout_ms;                     // 0 = 60 s (180 s with paginate)
+    u64 max_stdout;                     // 0 = GH_API_MAX_BYTES (GH_API_MAX_PAGINATED with paginate)
 };
+constexpr u64 GH_API_MAX_BYTES = 16ull << 20;          // one response (a hostile host can't fill our memory)
+constexpr u64 GH_API_MAX_PAGINATED = 128ull << 20;     // all pages (~20k repositories of the clone list)
 
 // Runs `gh api [--hostname H] [--method M] [--paginate] [--input -] <path>`. True on exit code 0. *http_status
-// (optional) = the status gh printed on failure ("... (HTTP 404)"), 0 when unknown / success.
+// (optional) = the status gh printed on failure ("... (HTTP 404)"), 0 when unknown / success. Output over the limit
+// stops gh: false with r->out_limited and "output larger than N bytes" (gh_error_text).
 bool gh_api(const GhApiCall* c, ProcResult* r, u32* http_status);
 // "gh: Not Found (HTTP 404)" -> 404 (last "(HTTP nnn)" in stderr); 0 when absent.
 u32 gh_http_status(const ProcResult* r);
