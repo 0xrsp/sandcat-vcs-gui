@@ -1,47 +1,25 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <!-- lw-gh-gui icon: a round badge in the inverted colors of a violet / white app badge (lime disc, darker green ring,
-       black figure) with an evil cat bust in the middle: pointed ears, slanted glowing eyes with slit pupils, fanged
-       grin. Master for assets/icon.ico; regenerate it with tools/make_icon.ps1. -->
+  <!-- lw-gh-gui icon: a round badge in the inverted colors of a violet / white app badge - lime disc inside a black
+       outline ring - with a one-color black cat bust: pointed ears, slanted (evil) eyes cut out of the head.
+       Master for assets/icon.ico; regenerate it with tools/make_icon.ps1. -->
   <defs>
-    <radialGradient id="disc" cx="0.38" cy="0.32" r="0.75">
-      <stop offset="0" stop-color="#A6D93A"/>
-      <stop offset="1" stop-color="#6E9E14"/>
-    </radialGradient>
-    <clipPath id="inside">
-      <circle cx="32" cy="32" r="27.5"/>
+    <clipPath id="disc">
+      <circle cx="32" cy="32" r="27"/>
     </clipPath>
   </defs>
-  <circle cx="32" cy="32" r="31" fill="#3F5E0A"/>
-  <circle cx="32" cy="32" r="27.5" fill="url(#disc)"/>
-  <g clip-path="url(#inside)" fill="#0B0D08">
-    <!-- shoulders -->
-    <path d="M13 64 C13 50 21 45 32 45 C43 45 51 50 51 64 Z"/>
-    <!-- head with pointed ears (ear tips lean outwards) -->
-    <path d="M17.5 33
-             L15 11.5 L26.5 22
-             C29.8 21 34.2 21 37.5 22
-             L49 11.5 L46.5 33
-             C46.5 42.5 40 48 32 48
-             C24 48 17.5 42.5 17.5 33 Z"/>
-  </g>
-  <!-- inner ears -->
-  <g fill="#5E1F1F">
-    <path d="M18.6 26 L17.6 16.6 L24.2 22.6 Z"/>
-    <path d="M45.4 26 L46.4 16.6 L39.8 22.6 Z"/>
-  </g>
-  <!-- slanted, angry eyes (brows down towards the nose) -->
-  <g fill="#E6FF3C">
-    <path d="M20.5 30.5 L29.5 33.6 C29 36.8 26.6 38.4 24 37.8 C21.6 37.2 20.3 34.4 20.5 30.5 Z"/>
-    <path d="M43.5 30.5 L34.5 33.6 C35 36.8 37.4 38.4 40 37.8 C42.4 37.2 43.7 34.4 43.5 30.5 Z"/>
-  </g>
-  <g fill="#0B0D08">
-    <ellipse cx="25.6" cy="35.2" rx="0.9" ry="2.3"/>
-    <ellipse cx="38.4" cy="35.2" rx="0.9" ry="2.3"/>
-  </g>
-  <!-- grin with fangs -->
-  <path d="M24.5 40.6 C28.5 44.6 35.5 44.6 39.5 40.6 C35.5 42.6 28.5 42.6 24.5 40.6 Z" fill="#E6FF3C"/>
-  <g fill="#F4F4EC">
-    <path d="M27.4 42.0 L28.3 44.6 L29.3 42.4 Z"/>
-    <path d="M36.6 42.0 L35.7 44.6 L34.7 42.4 Z"/>
+  <circle cx="32" cy="32" r="31" fill="#000000"/>
+  <circle cx="32" cy="32" r="27" fill="#8FC31F"/>
+  <g clip-path="url(#disc)" fill="#000000" fill-rule="evenodd">
+    <path d="M14 64 C14 51 21.5 46 32 46 C42.5 46 50 51 50 64 Z"/>
+    <path d="M17.5 30
+             L17 13 L27 21.8
+             C30.3 21 33.7 21 37 21.8
+             L47 13 L46.5 30
+             C49 34 48.5 40 45 43.5
+             C41.5 46.8 37 48 32 48
+             C27 48 22.5 46.8 19 43.5
+             C15.5 40 15 34 17.5 30 Z
+             M21 31 L29.5 34.8 L28.4 37.8 L22.2 36.2 Z
+             M43 31 L34.5 34.8 L35.6 37.8 L41.8 36.2 Z"/>
   </g>
 </svg>
