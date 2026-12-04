@@ -82,7 +82,9 @@ writer thread, `PROC_THREAD_ATTRIBUTE_HANDLE_LIST` so concurrent children never 
 thread polls the process handle every 20 ms for cancel / timeout; cancel and timeout terminate the job (whole tree:
 ssh, credential helpers, hooks). After the child exits the readers get 3 s for grandchildren holding the pipes, then
 the job is terminated. Executables are resolved on PATH ourselves (absolute dirs only, `.exe` / `.com` only): never
-the current directory, never a repository's directory, never `.bat` / `.cmd`.
+the current directory, never a repository's directory, never `.bat` / `.cmd` (not even by full path). stderr is kept
+to 8 MiB (head + `[...]` + latest tail); stdout that can't be stored fails the call (`out_limited`). Security
+review and threat model: [SECURITY.md](SECURITY.md).
 
 ### 6.2 git layer (`src/git`)
 
@@ -90,9 +92,12 @@ the current directory, never a repository's directory, never `.bat` / `.cmd`.
 
 - `-c core.quotepath=false -c color.ui=false -c core.editor=: -c advice.detachedHead=false`
 - `GIT_TERMINAL_PROMPT=0 GIT_OPTIONAL_LOCKS=0 GIT_PAGER=cat GIT_EDITOR=: GIT_SEQUENCE_EDITOR=: LC_ALL=C LANGUAGE=C`,
-  `GIT_ASKPASS` / `SSH_ASKPASS` cleared (no console to prompt on: auth failures come back as errors).
+  `GIT_ASKPASS` / `SSH_ASKPASS` cleared (no console to prompt on: auth failures come back as errors), and inherited
+  variables that would redirect the call cleared (`GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`,
+  `GIT_OBJECT_DIRECTORY`, `GIT_*_PATHSPECS`, `GIT_EXTERNAL_DIFF`, ...: SECURITY.md).
 - Optional per-call credential override for one host (§6.3): `-c credential.https://<host>.helper=` (resets the
-  list for that host) then `-c credential.https://<host>.helper=!"<gh>" auth git-credential`.
+  list for that host) then `-c credential.https://<host>.helper=!'<gh>' auth git-credential` (host checked, gh's
+  path single-quoted for git's sh).
 
 Read side (fast, run often, never take locks): `status --porcelain=v2 --branch -z --untracked-files=all`
 (+ `--ignore-submodules=dirty`), `log -z --format=<fields %x1e-separated>`, `for-each-ref --format`,
@@ -353,7 +358,8 @@ shared header. Everything that runs git / gh is in `toolbar_logic.*` / `github_l
 - `LC_ALL=C` keeps git's messages English for the few we must recognise (e.g. "CONFLICT", "non-fast-forward").
 - Progress comes on stderr with `\r` updates; only with `--progress` when stderr isn't a terminal.
 - A git that waits for credentials on a console would hang forever without `GIT_TERMINAL_PROMPT=0`.
-- The `gh` credential helper string is run by git's shell: forward slashes and quotes keep `C:\Program Files\...` intact.
+- The `gh` credential helper string is run by git's shell (sh): forward slashes and *single* quotes keep
+  `C:\Program Files\...` intact; inside double quotes sh would still expand `$` and backticks of a folder name.
 - gh 2.103: `gh auth status --json hosts` -> `{"hosts":{"<host>":[{state success|error|timeout, active, host, login,
   tokenSource, scopes "a, b", gitProtocol, error}]}}`, always exit 0 with `--json` (unknown `--hostname`: `{"hosts":{}}`
   plus a stderr note). Without `--json` (older gh) the text goes to stdout / stderr and exits 1 on any problem or when
@@ -433,6 +439,22 @@ shared header. Everything that runs git / gh is in `toolbar_logic.*` / `github_l
   paths by what git says, not by string.
 - A remote branch is "remote only" when no local branch tracks it and none has its name; `git switch -c x --track
   origin/x` then creates the local one.
+- CreateProcess runs a `.bat` / `.cmd` through cmd.exe, which re-parses the whole command line: `&`, `|`, `%` in an
+  argument (a file name) run commands whatever the quoting. Only `.exe` / `.com` are started, even by full path.
+- Windows drops trailing dots / spaces of a name (`a.exe.` opens `a.exe`) and maps `CON`, `NUL`, `COM1`, `LPT1.txt`
+  (any extension, also below a folder) to devices; `name:stream` is an alternate data stream. Git trees can carry
+  all of these (and `..\` inside one name): paths from git are checked (`core/pathsafe.h`) before the file system,
+  Explorer or the shell sees them.
+- `SetFileAttributes` and `CreateFile` follow links; `FindFirstFile` on `link\*` lists the target. Deleting code
+  checks every folder on the way for reparse points and removes a link itself instead of descending into it.
+- An environment inherited from a git hook or alias carries `GIT_DIR` / `GIT_INDEX_FILE` / `GIT_WORK_TREE`: every
+  git call would then work on that repository. `GIT_GLOB_PATHSPECS=1` plus our `GIT_LITERAL_PATHSPECS=1` makes git
+  refuse ("incompatible"). `git_run` clears them.
+- `ext::<command>` remote URLs run the command (git's default `protocol.ext.allow` is never, but a user config may
+  allow it); clone adds `-c protocol.ext.allow=never`, which reaches submodule clones through
+  `GIT_CONFIG_PARAMETERS`.
+- Unprivileged symlinks need Developer Mode; junctions (FSCTL_SET_REPARSE_POINT on an empty folder) don't, which is
+  how `tests/test_security.cpp` builds "a folder in the repository that points outside".
 
 ## 10. Decision log
 
@@ -478,10 +500,17 @@ shared header. Everything that runs git / gh is in `toolbar_logic.*` / `github_l
   squash merge commits right away with git's SQUASH_MSG (as Desktop); "update from default branch" fetches first;
   fork behaviour lives in the repository's git config (`lwgh.forkBehavior`), not in our settings; time-based work
   wakes the idle loop with a WM_TIMER (`repo_wake_at`) instead of drawing frames.
+- 2026-12-04 - Security review (P3, [SECURITY.md](SECURITY.md)): untrusted names are checked by kind in one place
+  (`core/pathsafe.h`: repository-relative paths, absolute paths for the shell, "would run" file types, web URLs) and
+  every launch / delete / write path goes through it; deletes refuse links on the way (`git_worktree_path_w`);
+  `git_run` clears redirecting `GIT_*` variables; no batch files ever; `ext::` / `fd::` URLs refused; format
+  functions are compiler-checked (`PRINTF_FMT`). Repository config / hooks stay "as git runs them" (documented).
+- 2026-12-04 - No askpass mode: SSH passphrases and host-key confirmations stay with ssh-agent / a terminal
+  (`ssh-add`, `ssh -T git@host` once). GitHub over HTTPS needs no prompt; an in-app prompt would show
+  server-controlled text (keyboard-interactive) in trusted-looking UI and pop up during background fetches; and it
+  can't be tested without an SSH server. Failures keep ssh's message (`GF_AUTH` for publickey).
 
 ## 11. Open questions
 
-- SSH passphrase / host-key prompts: an askpass helper mode of `lw-gh-gui.exe` (`--askpass`, showing a dialog) vs
-  leaving it to ssh-agent. Today: fails with ssh's message.
 - Stash model: Desktop's one-stash-per-branch vs a general stash list - starting with a general list plus a
   per-branch "stashed changes" entry when a stash's message marks it as ours.
