@@ -45,7 +45,12 @@ void proc_result_free(ProcResult* r);
 bool proc_find_exe(const char* name, char* out, u32 cap);
 // Appends `arg` to a command line with Windows (CommandLineToArgvW / MSVC CRT) quoting rules. Exposed for tests.
 void proc_quote_arg(Vec<wchar_t>* cmdline, const wchar_t* arg);
-// Opens a URL or file with the shell (browser, Explorer); true on success.
+// stderr is kept up to this many bytes: the first half, "[...]", then the latest output (git's "fatal:" comes last).
+constexpr u32 PROC_STDERR_KEEP = 8u << 20;
+// Appends s to b keeping at most `cap` bytes that way (*cut: the marker is in place). Exposed for tests.
+void proc_append_capped(Vec<char>* b, bool* cut, const char* s, u32 n, u32 cap);
+// Opens a URL or file with the shell (browser, Explorer); true on success. Callers check what they open
+// (core/pathsafe.h: url_web_safe, path_abs_safe, path_opens_as_program).
 bool shell_open(const char* url_or_path);
 // Starts a detached process (editor, terminal) and returns at once: no wait, no capture, no job (it outlives us).
 // Uses exe (PATH search as proc_run), args, cwd, env and new_console (own visible console; else console programs

@@ -1,5 +1,6 @@
 #include "gh/gh.h"
 #include "core/text.h"
+#include "gh/remote_url.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -58,13 +59,40 @@ bool gh_run(const GhRun* g, ProcResult* r) {
 
 bool gh_git_credential(char* out, u32 cap) {
     if (!g_gh.ok || !cap) return false;
-    // Git runs helpers starting with '!' through its shell: forward slashes and quotes keep a path with spaces intact.
-    char path[1024];
-    strncpy_s(path, g_gh.exe, _TRUNCATE);
-    for (char* p = path; *p; ++p)
-        if (*p == '\\') *p = '/';
-    const int n = snprintf(out, cap, "!\"%s\" auth git-credential", path);
-    return n > 0 && (u32)n < cap;
+    return gh_credential_helper_for(g_gh.exe, out, cap);
+}
+
+bool gh_credential_helper_for(const char* exe, char* out, u32 cap) {
+    if (!cap) return false;
+    out[0] = 0;
+    // Git runs helpers starting with '!' through its shell (sh): the path goes in single quotes, where nothing ($,
+    // backticks, backslashes) is special; a quote in the path becomes '\''. Forward slashes for sh.
+    u32 n = 0;
+    auto put = [&](const char* s) {
+        for (; *s; ++s) {
+            if (n + 1 >= cap) return false;
+            out[n++] = *s;
+        }
+        return true;
+    };
+    bool ok = put("!'");
+    for (const char* p = exe; ok && *p; ++p) {
+        const char c = *p;
+        if ((u8)c < 0x20) return false;
+        if (c == '\'') ok = put("'\\''");
+        else if (c == '\\') ok = put("/");
+        else {
+            const char s[2] = { c, 0 };
+            ok = put(s);
+        }
+    }
+    ok = ok && put("' auth git-credential");
+    if (!ok) {
+        out[0] = 0;
+        return false;
+    }
+    out[n] = 0;
+    return true;
 }
 
 void gh_err(Err* err, const ProcResult* r) {
@@ -105,9 +133,14 @@ bool gh_api(const GhApiCall* c, ProcResult* r, u32* http_status) {
     g.cancel = c->cancel;
     g.timeout_ms = c->timeout_ms ? c->timeout_ms : c->paginate ? 180000 : 60000;
     g.host = c->host;
-    if (!c->path || !c->path[0] || c->path[0] == '-') {
+    // Values that become arguments / GH_HOST: a host by GitHub's rules, a plain method word, a path that isn't an
+    // option and has no control characters.
+    bool valid = c->path && c->path[0] && c->path[0] != '-' && (!c->host || !c->host[0] || gh_valid_host(c->host));
+    for (const char* p = c->path; valid && *p; ++p) valid = (u8)*p >= 0x20 && *p != 0x7F;
+    for (const char* p = c->method; valid && p && *p; ++p) valid = *p >= 'A' && *p <= 'Z';
+    if (!valid) {
         *r = {};
-        snprintf(r->error, sizeof(r->error), "invalid API path");
+        snprintf(r->error, sizeof(r->error), "invalid API path, host or method");
         return false;
     }
     const bool ok = gh_run(&g, r);

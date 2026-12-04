@@ -88,3 +88,6 @@ bool git_op_bad_arg(const char* what, const char* s, GitOpResult* out, Err* err)
 // A ref / remote / URL argument that can't be mistaken for an option: non-null, non-empty, no leading '-', no
 // control characters.
 bool git_arg_ok(const char* s);
+// A remote URL / clone source: git_arg_ok and not a transport that runs a command (`ext::<command>`, `fd::`).
+// Every place that hands a URL from the user or from GitHub to git (clone, remote add, set-url) checks it.
+bool git_url_ok(const char* url);

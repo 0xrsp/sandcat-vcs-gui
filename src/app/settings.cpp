@@ -117,24 +117,39 @@ static void apply_all(ImGuiContext*, ImGuiSettingsHandler*) {
     if (g_settings.selected_repo >= (i32)g_settings.repo_count) g_settings.selected_repo = g_settings.repo_count ? 0 : -1;
 }
 
+// One ini line per value: a line break inside a value (a pasted alias / command) would start a line of its own
+// ("Editor=..." injected through an alias). Control characters become spaces. Returns a rotating buffer.
+static const char* ini_value(const char* s) {
+    static char bufs[6][1100];
+    static u32 next;
+    char* b = bufs[next++ % ARRAY_COUNT(bufs)];
+    u32 n = 0;
+    for (; s && *s && n + 1 < sizeof(bufs[0]); ++s) b[n++] = (u8)*s < 0x20 || *s == 0x7F ? ' ' : *s;
+    b[n] = 0;
+    return b;
+}
+
 static void write_all(ImGuiContext*, ImGuiSettingsHandler* h, ImGuiTextBuffer* out) {
     const Settings& s = g_settings;
     out->appendf("[%s][Settings]\n", h->TypeName);
-    out->appendf("Theme=%s\n", s.theme);
+    out->appendf("Theme=%s\n", ini_value(s.theme));
     out->appendf("Zoom=%.2f\n", s.zoom);
     if (s.has_placement) out->appendf("Window=%d,%d,%d,%d,%d\n", s.x, s.y, s.w, s.h, s.maximized ? 1 : 0);
-    out->appendf("GitPath=%s\nGhPath=%s\nEditor=%s\nShell=%s\n", s.git_path, s.gh_path, s.editor_cmd, s.shell_cmd);
+    out->appendf("GitPath=%s\n", ini_value(s.git_path));
+    out->appendf("GhPath=%s\n", ini_value(s.gh_path));
+    out->appendf("Editor=%s\n", ini_value(s.editor_cmd));
+    out->appendf("Shell=%s\n", ini_value(s.shell_cmd));
     out->appendf("SidebarWidth=%.0f\n", s.sidebar_width);
     out->appendf("DiffSplit=%d\nDiffHideWhitespace=%d\nDiffTabSize=%u\n", s.diff_split ? 1 : 0, s.diff_hide_whitespace ? 1 : 0,
                  s.diff_tab_size);
     out->appendf("ConfirmDiscard=%d\nConfirmForcePush=%d\n", s.confirm_discard ? 1 : 0, s.confirm_force_push ? 1 : 0);
     out->appendf("AutoFetchMinutes=%u\n", s.auto_fetch_minutes);
     out->appendf("SelectedRepo=%d\n", s.selected_repo);
-    out->appendf("CloneDir=%s\n", s.clone_dir);
+    out->appendf("CloneDir=%s\n", ini_value(s.clone_dir));
     out->append("\n");
     out->appendf("[%s][Repos]\n", h->TypeName);
     for (u32 i = 0; i < s.repo_count; ++i)
-        out->appendf("Repo=%s%s%s\n", s.repos[i].path, s.repos[i].alias[0] ? "|" : "", s.repos[i].alias);
+        out->appendf("Repo=%s%s%s\n", ini_value(s.repos[i].path), s.repos[i].alias[0] ? "|" : "", ini_value(s.repos[i].alias));
     out->append("\n");
 }
 
