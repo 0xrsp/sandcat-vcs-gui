@@ -256,7 +256,9 @@ bool git_push(const char* repo, const GitPushOpts* o, const GitNetOpts* net, Git
     if (!git_arg_ok(dst)) return bad_arg("remote branch", dst, out, err);
     if (o->lease_sha && !git_arg_ok(o->lease_sha)) return bad_arg("lease", o->lease_sha, out, err);
     char refspec[1100], lease[700];
-    snprintf(refspec, sizeof(refspec), "refs/heads/%s:refs/heads/%s", branch, dst);
+    // A cut refspec / lease would push to (or lease on) another branch: refuse names that don't fit.
+    const int rn = snprintf(refspec, sizeof(refspec), "refs/heads/%s:refs/heads/%s", branch, dst);
+    if (rn <= 0 || (u32)rn >= sizeof(refspec)) return bad_arg("remote branch", dst, out, err);
     Args a = {};
     add(&a, "push");
     add(&a, "--porcelain");
@@ -264,8 +266,9 @@ bool git_push(const char* repo, const GitPushOpts* o, const GitNetOpts* net, Git
     if (o->set_upstream) add(&a, "--set-upstream");
     if (o->follow_tags) add(&a, "--follow-tags");
     if (o->force_with_lease) {
-        if (o->lease_sha) snprintf(lease, sizeof(lease), "--force-with-lease=refs/heads/%s:%s", dst, o->lease_sha);
-        else snprintf(lease, sizeof(lease), "--force-with-lease=refs/heads/%s", dst);
+        const int ln = o->lease_sha ? snprintf(lease, sizeof(lease), "--force-with-lease=refs/heads/%s:%s", dst, o->lease_sha)
+                                    : snprintf(lease, sizeof(lease), "--force-with-lease=refs/heads/%s", dst);
+        if (ln <= 0 || (u32)ln >= sizeof(lease)) return bad_arg("lease", o->lease_sha ? o->lease_sha : dst, out, err);
         add(&a, lease);
     }
     add(&a, "--");

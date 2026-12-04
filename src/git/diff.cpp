@@ -102,8 +102,7 @@ u32 read_path_token(Span s, bool cut_at_tab, Vec<char>* out) {
         const char* tab = (const char*)memchr(s.p, '\t', s.n);
         if (tab) n = (u32)(tab - s.p);
     }
-    if (n) {
-        vec_reserve(out, n);
+    if (n && vec_reserve(out, n)) {
         memcpy(out->data, s.p, n);
         out->count = n;
     }
@@ -571,13 +570,19 @@ bool finish(const ProcResult* r, const char* path, const char* old_path, const D
     return ok;
 }
 
-bool file_size(const char* repo, const char* path, u64* size) {
-    char full[2048];
-    snprintf(full, sizeof(full), "%s\\%s", repo, path);
-    wchar_t w[2048];
-    if (!wide_from_utf8(w, ARRAY_COUNT(w), full)) return false;
-    for (wchar_t* c = w; *c; ++c)
+// repo\path as UTF-16 with backslashes; false when it doesn't fit (never a cut path: that could name another file).
+bool worktree_path_w(const char* repo, const char* path, wchar_t* out, u32 cap) {
+    char full[4096];
+    const int n = snprintf(full, sizeof(full), "%s\\%s", repo, path);
+    if (n <= 0 || (u32)n >= sizeof(full) || !wide_from_utf8(out, cap, full)) return false;
+    for (wchar_t* c = out; *c; ++c)
         if (*c == L'/') *c = L'\\';
+    return true;
+}
+
+bool file_size(const char* repo, const char* path, u64* size) {
+    wchar_t w[4096];
+    if (!worktree_path_w(repo, path, w, ARRAY_COUNT(w))) return false;
     WIN32_FILE_ATTRIBUTE_DATA a;
     if (!GetFileAttributesExW(w, GetFileExInfoStandard, &a) || (a.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) return false;
     *size = ((u64)a.nFileSizeHigh << 32) | a.nFileSizeLow;
@@ -826,15 +831,11 @@ bool git_worktree_bytes(const char* repo, const char* path, u64 max_bytes, Vec<u
         err_set(err, "invalid path");
         return false;
     }
-    char full[2048];
-    snprintf(full, sizeof(full), "%s\\%s", repo, path);
-    wchar_t w[2048];
-    if (!wide_from_utf8(w, ARRAY_COUNT(w), full)) {
+    wchar_t w[4096];
+    if (!worktree_path_w(repo, path, w, ARRAY_COUNT(w))) {
         err_set(err, "path too long");
         return false;
     }
-    for (wchar_t* c = w; *c; ++c)
-        if (*c == L'/') *c = L'\\';
     HANDLE h = CreateFileW(w, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
                            OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (h == INVALID_HANDLE_VALUE) {

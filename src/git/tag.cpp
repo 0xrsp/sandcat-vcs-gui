@@ -63,7 +63,8 @@ bool git_tag_push(const char* repo, const char* remote, const char* name, const 
                   Err* err) {
     if (!git_arg_ok(name)) return tag_bad_arg("tag name", name, out, err);
     char spec[1100];
-    snprintf(spec, sizeof(spec), "refs/tags/%s:refs/tags/%s", name, name);
+    const int sn = snprintf(spec, sizeof(spec), "refs/tags/%s:refs/tags/%s", name, name);
+    if (sn <= 0 || (u32)sn >= sizeof(spec)) return tag_bad_arg("tag name", name, out, err);    // never a cut name
     const char* specs[] = { spec };
     return git_push_refspecs(repo, remote, specs, 1, net, out, err);
 }
@@ -72,7 +73,8 @@ bool git_tag_delete_remote(const char* repo, const char* remote, const char* nam
                            GitOpResult* out, Err* err) {
     if (!git_arg_ok(name)) return tag_bad_arg("tag name", name, out, err);
     char spec[600];
-    snprintf(spec, sizeof(spec), ":refs/tags/%s", name);
+    const int sn = snprintf(spec, sizeof(spec), ":refs/tags/%s", name);
+    if (sn <= 0 || (u32)sn >= sizeof(spec)) return tag_bad_arg("tag name", name, out, err);
     const char* specs[] = { spec };
     return git_push_refspecs(repo, remote, specs, 1, net, out, err);
 }

@@ -139,7 +139,8 @@ void git_error_text(const ProcResult* r, char* out, u32 cap) {
         while (len && (s[len - 1] == '\r' || s[len - 1] == '\n' || s[len - 1] == ' ')) --len;
         if (!len) return;
         if (n && n + 1 < cap) out[n++] = '\n';
-        const u32 take = n + len < cap ? len : cap - 1 - n;
+        u32 take = n + len < cap ? len : cap - 1 - n;
+        while (take && take < len && ((u8)s[take] & 0xC0) == 0x80) --take;    // don't cut a UTF-8 sequence
         memcpy(out + n, s, take);
         n += take;
         out[n] = 0;
@@ -166,7 +167,14 @@ void git_error_text(const ProcResult* r, char* out, u32 cap) {
             line = *end ? end + 1 : end;
         }
     }
-    if (!n && r->out.data) put(r->out.data, r->out.count > 2000 ? 2000 : r->out.count);
+    if (!n && r->out.data) {
+        u32 len = r->out.count;
+        if (len > 2000) {
+            len = 2000;
+            while (len && ((u8)r->out.data[len] & 0xC0) == 0x80) --len;     // don't cut a UTF-8 sequence
+        }
+        put(r->out.data, len);
+    }
     if (!n) put(r->error, (u32)strlen(r->error));
     if (!n && r->started) {
         char tmp[64];

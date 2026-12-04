@@ -107,7 +107,8 @@ bool git_merge_update_from_default(const char* repo, const char* remote, const c
     if (!git_arg_ok(remote)) return bad_arg("remote", remote, out, err);
     if (!git_arg_ok(default_branch)) return bad_arg("branch", default_branch, out, err);
     char ref[1024];
-    snprintf(ref, sizeof(ref), "refs/remotes/%s/%s", remote, default_branch);
+    const int rn = snprintf(ref, sizeof(ref), "refs/remotes/%s/%s", remote, default_branch);
+    if (rn <= 0 || (u32)rn >= sizeof(ref)) return bad_arg("branch", default_branch, out, err);
     return git_merge(repo, ref, out, err);
 }
 

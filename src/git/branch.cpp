@@ -79,7 +79,8 @@ bool git_branch_delete_remote(const char* repo, const char* remote, const char* 
                               GitOpResult* out, Err* err) {
     if (!git_arg_ok(name)) return bad_arg("branch name", name, out, err);
     char spec[1024];
-    snprintf(spec, sizeof(spec), ":refs/heads/%s", name);
+    const int sn = snprintf(spec, sizeof(spec), ":refs/heads/%s", name);
+    if (sn <= 0 || (u32)sn >= sizeof(spec)) return bad_arg("branch name", name, out, err);     // never a cut name
     const char* specs[] = { spec };
     return git_push_refspecs(repo, remote, specs, 1, net, out, err);
 }
