@@ -23,19 +23,8 @@
 #include <string.h>
 #include <time.h>
 
-// "now", "5m", "3h", "2d", "3w", "4mo", "2y" (detail column: short so the names keep the width).
-static const char* short_age(i64 t, char* buf, u32 cap) {
-    if (t <= 0) { snprintf(buf, cap, "%s", ""); return buf; }
-    const i64 d = (i64)_time64(nullptr) - t;
-    if (d < 60) snprintf(buf, cap, "now");
-    else if (d < 3600) snprintf(buf, cap, "%lldm", (long long)(d / 60));
-    else if (d < 86400) snprintf(buf, cap, "%lldh", (long long)(d / 3600));
-    else if (d < 86400 * 14) snprintf(buf, cap, "%lldd", (long long)(d / 86400));
-    else if (d < 86400 * 60) snprintf(buf, cap, "%lldw", (long long)(d / (86400 * 7)));
-    else if (d < 86400 * 365) snprintf(buf, cap, "%lldmo", (long long)(d / (86400 * 30)));
-    else snprintf(buf, cap, "%lldy", (long long)(d / (86400 * 365)));
-    return buf;
-}
+// "now", "5m", "3h", "2d", ... (detail column: short so the names keep the width).
+static const char* short_age(i64 t, char* buf, u32 cap) { return t > 0 ? ui_time_short(t, buf, cap) : ""; }
 
 static void menu_title(const char* text) {
     ImGui::TextDisabled("%s", text);
@@ -603,25 +592,26 @@ void nav_content() {
     const GitStashEntry& e = s->stashes.entries.data[row];
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 a = ImGui::GetCursorScreenPos();
-    const f32 w = ImGui::GetContentRegionAvail().x, h = floorf(ImGui::GetFrameHeight() + ui_px(8));
+    const f32 w = ImGui::GetContentRegionAvail().x, h = theme_header_height();
     dl->AddRectFilled(a, ImVec2(a.x + w, a.y + h), theme_mix_u32(g_pal.card, g_pal.primary, theme_is_dark() ? 0.10f : 0.06f));
     dl->AddRectFilled(ImVec2(a.x, a.y + h - 1.0f), ImVec2(a.x + w, a.y + h), ImGui::GetColorU32(ImGuiCol_Border));
-    icon_draw(dl, ICONX_STASH, ImVec2(floorf(a.x + ui_px(16)), floorf(a.y + h * 0.5f)), ui_px(14), ui_col(g_pal.primary));
+    icon_draw(dl, ICONX_STASH, ImVec2(floorf(a.x + theme_section_pad() + theme_icon_size() * 0.5f), floorf(a.y + h * 0.5f)), theme_icon_size(),
+              ui_col(g_pal.primary));
     // Buttons from the right.
     static const char* const labels[] = { "Apply", "Pop", "Drop...", "Close" };
-    const f32 gap = ui_px(6), pad = 2.0f * floorf(8.0f * theme_scale());
-    f32 bx = a.x + w - ui_px(8);
+    const f32 gap = theme_gap();
+    f32 bx = a.x + w - theme_section_pad();
     f32 xs[4];
     for (i32 i = 3; i >= 0; --i) {
-        bx -= ImGui::CalcTextSize(labels[i]).x + pad;
+        bx -= theme_tool_button_width(labels[i]);
         xs[i] = bx;
         bx -= gap;
     }
     char title[400], t2[300], ago[64];
     snprintf(title, sizeof(title), "stash@{%u}   %s   %s", e.index, stash_title(s, e, t2, sizeof(t2)), ui_time_ago(e.time, ago, sizeof(ago)));
     ImGui::PushFont(g_fonts.medium, 0.0f);
-    ui_text_ellipsis(dl, ImVec2(a.x + ui_px(30), floorf(a.y + (h - ImGui::GetTextLineHeight()) * 0.5f)), bx - a.x - ui_px(34), title,
-                     ui_col(g_pal.on_surface));
+    const f32 tx = a.x + theme_section_pad() + theme_icon_size() + theme_gap();
+    ui_text_ellipsis(dl, ImVec2(tx, floorf(a.y + (h - ImGui::GetTextLineHeight()) * 0.5f)), bx - tx - theme_gap(), title, ui_col(g_pal.on_surface));
     ImGui::PopFont();
     const bool blocked = s->state.op != 0;
     const char* sha = git_stash_str(&s->stashes, e.sha);
@@ -642,7 +632,7 @@ void nav_content() {
 }
 
 void nav_dialogs() {
-    if (!ui_modal_begin("##nav_drop", "Drop stash?", &s_drop_open, ui_px(480))) return;
+    if (!ui_modal_begin("##nav_drop", "Drop stash?", &s_drop_open, ui_px(420))) return;
     ImGui::PushTextWrapPos(0.0f);
     ImGui::Text("Drop \"%s\"?", s_drop_text);
     ImGui::Dummy(ImVec2(0.0f, ui_px(4)));

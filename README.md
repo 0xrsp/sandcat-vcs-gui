@@ -25,10 +25,14 @@ Status: in development, see [docs/PLAN.md](docs/PLAN.md). Design: [docs/DESIGN.m
   with sizes — in Changes, History and stashes.
 - **History**: infinite list, filter by message or author, commit details and diffs; revert, cherry-pick,
   create branch / tag, reset, check out, amend; compare to a branch with merge / squash / rebase.
-- **Branches**: picker with default / recent / other / remote branches; new, rename, delete (also on the remote),
-  switch with "leave my changes here" or "bring them along", merge, squash and merge, rebase, update from default.
-- **Sync**: one button for publish repository / publish branch / pull / push / fetch with progress and cancel,
-  force push with lease, auto fetch, diverged-branch and rejected-push guidance; one sync per repository at a time.
+- **Navigation pane**: repositories, branches, remotes with their branches, tags and stashes always visible, with a
+  filter (Ctrl+T / Ctrl+B), counts, context menus and a "+" per section; new, rename, delete (also on the remote),
+  switch with "leave my changes here" or "bring them along", check out remote branches, merge, squash and merge,
+  rebase, compare, update from default; push / check out / delete tags; show / apply / pop / drop any stash.
+- **Toolbar + status bar**: Fetch, Pull ↓N, Push ↑N / Publish, New branch, Merge, Rebase, Stash, Pop, Terminal,
+  Explorer, Editor and Pull request in one row, CI checks and the gh account at its end; progress and cancel, force
+  push with lease, auto fetch, diverged-branch and rejected-push guidance. The status bar shows path, branch ->
+  upstream, ahead / behind, operation in progress, last fetch, the running task and the git / gh state.
 - **Conflicts**: merge, rebase, cherry-pick, revert, `git am` and stash conflicts listed with the branch names; take
   either version, open in your editor, continue / skip / abort.
 - **GitHub**: publish to your account or an organization (github.com or Enterprise), forks with an `upstream`
@@ -41,7 +45,7 @@ Status: in development, see [docs/PLAN.md](docs/PLAN.md). Design: [docs/DESIGN.m
 <img src="docs/img/conflicts.png" alt="Resolving merge conflicts" width="49%">
 </p>
 
-![The branch picker](docs/img/branches.png)
+![The navigation pane with a branch's context menu](docs/img/branches.png)
 
 ## Requirements
 
@@ -67,14 +71,15 @@ build\release\lw-gh-tests.exe
 ## Usage
 
 Start `lw-gh-gui.exe`, then clone, create or add a repository (or drop a folder on the window). Changes shows what
-you changed: tick files or click lines in the diff gutter, write a summary, Ctrl+Enter commits. The toolbar's third
-button does whatever sync is due (publish, pull, push or fetch). Settings are kept in `lw-gh-gui.ini` in your
+you changed: tick files or click lines in the diff gutter, write a summary, Ctrl+Enter commits. The toolbar row has
+fetch / pull / push (or publish); the navigation pane on the left switches repositories and branches (double-click or
+Enter in its filter) and has a context menu on everything. Settings are kept in `lw-gh-gui.ini` in your
 roaming app data folder (or next to the exe when a `lw-gh-gui.ini` is already there: portable).
 
 | Shortcut | Action | Shortcut | Action |
 |---|---|---|---|
 | Ctrl+Enter | Commit | Ctrl+1 / Ctrl+2 | Changes / History |
-| Ctrl+T | Repository list | Ctrl+B | Branch list |
+| Ctrl+T | Filter repositories | Ctrl+B | Filter branches (Enter switches) |
 | Ctrl+Shift+N | New branch | Ctrl+Shift+M | Merge into current branch |
 | Ctrl+P | Push | Ctrl+Shift+P | Pull |
 | Ctrl+Shift+T | Fetch | F5 | Refresh (also CI checks) |

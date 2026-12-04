@@ -29,7 +29,7 @@ struct AbButton {
 
 static bool s_force_menu_request;
 
-f32 actionbar_height() { return floorf(ImGui::GetTextLineHeight() + ui_px(14)); }
+f32 actionbar_height() { return theme_toolbar_height(); }
 
 f32 chrome_chip_width(const char* text) { return floorf(ui_px(8) + ui_px(13) + ui_px(5) + ImGui::CalcTextSize(text).x + ui_px(9)); }
 
@@ -105,7 +105,7 @@ static bool draw_button(const AbButton& b, bool labels, bool enabled, f32 x, f32
 u8 actionbar_draw(const AbState* st, ImVec2 size) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 a = ImGui::GetCursorScreenPos();
-    const f32 h = size.y, bh = h - ui_px(6), y = a.y + ui_px(3);
+    const f32 h = size.y, bh = h - theme_px(6), y = a.y + floorf((h - bh) * 0.5f);
     char tip_fetch[160], tip_pull[160], tip_push[160], tip_force[160], tip_pr[160];
     const char* remote = st->remote && st->remote[0] ? st->remote : "origin";
     snprintf(tip_fetch, sizeof(tip_fetch), "Fetch %s: get its new commits without changing your branch", remote);

@@ -15,7 +15,8 @@
 #include <stdio.h>
 #include <string.h>
 
-f32 statusbar_height() { return floorf(theme_font_size(0.85f) * ImGui::GetStyle().FontScaleMain * theme_scale() + ui_px(8)); }
+f32 statusbar_height() { return theme_statusbar_height(); }
+static f32 status_font() { return floorf(theme_font_size(0.93f) * ImGui::GetStyle().FontScaleMain * theme_scale()); }
 
 namespace {
 struct SbCursor {
@@ -78,7 +79,7 @@ u8 statusbar_draw(const SbState* st, ImVec2 size) {
     const ImVec2 a = ImGui::GetCursorScreenPos();
     dl->AddRectFilled(a, ImVec2(a.x + size.x, a.y + size.y), ui_col(g_pal.page));
     dl->AddRectFilled(a, ImVec2(a.x + size.x, a.y + 1.0f), ImGui::GetColorU32(ImGuiCol_Border));
-    const f32 fs = theme_font_size(0.85f) * ImGui::GetStyle().FontScaleMain * theme_scale();
+    const f32 fs = status_font();
     const ImU32 dim = ui_col(g_pal.on_surface_variant), fg = ui_col(g_pal.on_surface);
     const ImU32 warn = ui_col(g_pal.warn), err = ui_col(g_pal.error);
     u8 click = SB_NONE;

@@ -136,7 +136,7 @@ static bool listed(const char* path) {
 }
 
 static void add_dialog() {
-    if (!ui_modal_begin("##add_repo", "Add local repository", &s_add_open, ui_px(560))) return;
+    if (!ui_modal_begin("##add_repo", "Add local repository", &s_add_open, ui_px(480))) return;
     ui_form_label("Local path");
     if (ui_path_field("##add_path", "C:\\path\\to\\repository", s_add_path, sizeof(s_add_path)))
         app_pick_folder("Add an existing repository", s_add_path[0] ? s_add_path : g_settings.clone_dir, add_picked, nullptr);
@@ -232,7 +232,7 @@ static void create_picked(void*, const char* path) {
 }
 
 static void create_dialog() {
-    if (!ui_modal_begin("##create_repo", "Create a new repository", &s_create_open, ui_px(560))) return;
+    if (!ui_modal_begin("##create_repo", "Create a new repository", &s_create_open, ui_px(480))) return;
     ui_form_label("Name");
     ImGui::SetNextItemWidth(-FLT_MIN);
     if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
@@ -306,7 +306,7 @@ void alias_dialog_open(u32 index) {
 }
 
 static void remove_dialog() {
-    if (!ui_modal_begin("##remove_repo", "Remove repository", &s_remove_open, ui_px(500))) return;
+    if (!ui_modal_begin("##remove_repo", "Remove repository", &s_remove_open, ui_px(440))) return;
     if (s_target >= g_settings.repo_count) {
         s_remove_open = false;
         ui_modal_end();
@@ -330,7 +330,7 @@ static void remove_dialog() {
 }
 
 static void alias_dialog() {
-    if (!ui_modal_begin("##alias", "Repository alias", &s_alias_open, ui_px(460))) return;
+    if (!ui_modal_begin("##alias", "Repository alias", &s_alias_open, ui_px(400))) return;
     if (s_target >= g_settings.repo_count) {
         s_alias_open = false;
         ui_modal_end();

@@ -83,11 +83,12 @@ static bool begin_pane(const char* id, ImVec2 pos, ImVec2 size, ImVec4 bg) {
     return open;
 }
 
-// "Changes (N) | History": compact tabs at the top of the middle pane, left-aligned.
+// "Changes (N) | History": compact tabs at the top of the middle pane, left-aligned; as tall as the header strips of
+// the other panes (navigation filter, diff / commit header), so their bottom lines meet.
 static void tab_strip(const ViewTable* v, f32 w) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 a = ImGui::GetCursorScreenPos();
-    const f32 h = floorf(ImGui::GetTextLineHeight() + ui_px(11));
+    const f32 h = theme_header_height();
     dl->AddRectFilled(ImVec2(a.x, a.y + h - 1.0f), ImVec2(a.x + w, a.y + h), ui_col(g_pal.outline_variant));
     static const char* const labels[] = { "Changes", "History" };
     const u32 counts[] = { v->changes_count(), 0 };

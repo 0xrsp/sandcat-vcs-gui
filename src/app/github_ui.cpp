@@ -202,7 +202,7 @@ static bool check_url_host(const char* url, char* host, u32 cap) {
 
 static void checks_popover(ImVec2 pos) {
     ImGui::SetNextWindowPos(pos, ImGuiCond_Always, ImVec2(1.0f, 0.0f));
-    ImGui::SetNextWindowSizeConstraints(ImVec2(ui_px(440), 0.0f), ImVec2(ui_px(440), ui_px(460)));
+    ImGui::SetNextWindowSizeConstraints(ImVec2(ui_px(440), 0.0f), ImVec2(ui_px(440), ui_px(400)));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(ui_px(12), ui_px(12)));
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ui_px(8), ui_px(6)));
     ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, ui_px(6));
@@ -397,11 +397,11 @@ static void signin_done(TaskCtx* t) {
 static void signin_dialog() {
     char title[300];
     snprintf(title, sizeof(title), "Sign in to %s##signin", s_signin_host);
-    if (!ui_modal_begin("##signin", title, &s_signin_open, ui_px(560))) return;
+    if (!ui_modal_begin("##signin", title, &s_signin_open, ui_px(480))) return;
     ImGui::PushTextWrapPos(0.0f);
     if (s_signin_step == SIGNIN_INTRO) {
         ImGui::TextUnformatted("A console window opens and runs the GitHub CLI's sign-in:");
-        ImGui::PushFont(g_fonts.mono, theme_font_size(0.9333f));
+        ImGui::PushFont(g_fonts.mono, theme_mono_size());
         ImGui::TextColored(g_pal.on_surface_variant, "gh auth login --web --git-protocol https --hostname %s", s_signin_host);
         ImGui::PopFont();
         ImGui::Dummy(ImVec2(0.0f, ui_px(4)));
@@ -451,7 +451,7 @@ void github_auth_failed(const char* host, const char* message) {
 }
 
 static void auth_dialog() {
-    if (!ui_modal_begin("##auth_failed", "Authentication failed", &s_auth_open, ui_px(560))) return;
+    if (!ui_modal_begin("##auth_failed", "Authentication failed", &s_auth_open, ui_px(480))) return;
     const GhAuthStatus* auth = repo_gh_auth();
     const GhAccount* acc = auth ? gh_auth_active(auth, s_auth_host) : nullptr;
     ImGui::PushTextWrapPos(0.0f);
@@ -462,7 +462,7 @@ static void auth_dialog() {
         ImGui::Text("%s needs you to sign in. Sign in with the GitHub CLI and try again.", s_auth_host);
     ImGui::PopTextWrapPos();
     ImGui::Dummy(ImVec2(0.0f, ui_px(4)));
-    ImGui::PushFont(g_fonts.mono, theme_font_size(0.9333f));
+    ImGui::PushFont(g_fonts.mono, theme_mono_size());
     ImGui::PushStyleColor(ImGuiCol_Text, g_pal.on_surface_variant);
     ImGui::PushTextWrapPos(0.0f);
     ImGui::TextUnformatted(s_auth_msg);
@@ -521,7 +521,7 @@ void fork_dialog_open() {
 }
 
 static void fork_dialog() {
-    if (!ui_modal_begin("##fork", "How are you planning to use this fork?", &s_fork_open, ui_px(540))) return;
+    if (!ui_modal_begin("##fork", "How are you planning to use this fork?", &s_fork_open, ui_px(470))) return;
     const RepoGitHub* gh = repo_github();
     ImGui::PushTextWrapPos(0.0f);
     if (gh->has_info && gh->info.has_parent) ImGui::Text("This repository is a fork of %s.", gh->info.parent.full_name);
@@ -619,7 +619,7 @@ void github_dialogs() {
     signin_dialog();
     auth_dialog();
     fork_dialog();
-    if (ui_modal_begin("##publish_first", "Publish the branch first", &s_publish_first_open, ui_px(480))) {
+    if (ui_modal_begin("##publish_first", "Publish the branch first", &s_publish_first_open, ui_px(420))) {
         ImGui::PushTextWrapPos(0.0f);
         ImGui::TextUnformatted("A pull request needs the branch on GitHub. Publish it, then create the pull request.");
         ImGui::PopTextWrapPos();

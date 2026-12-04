@@ -260,7 +260,7 @@ void toolbar_dialogs() {
     const RepoSnap* s = repo_snap();
     const char* branch = s ? repo_branch_name(s) : "";
     const char* remote = tbui_main_remote(s);
-    if (ui_modal_begin("##diverged", "Your branch and the remote have diverged", &s_diverged_open, ui_px(520))) {
+    if (ui_modal_begin("##diverged", "Your branch and the remote have diverged", &s_diverged_open, ui_px(450))) {
         ImGui::PushTextWrapPos(0.0f);
         ImGui::Text("%s and %s/%s both have commits the other doesn't have (%u to pull, %u to push).", branch, remote,
                     s ? repo_upstream_branch(s) : "", s ? s->status.behind : 0, s ? s->status.ahead : 0);
@@ -275,7 +275,7 @@ void toolbar_dialogs() {
         ui_modal_end();
     }
     const bool stale = s_rejected_kind == GF_STALE_LEASE;
-    if (ui_modal_begin("##rejected", stale ? "The remote branch changed" : "Push rejected", &s_rejected_open, ui_px(560))) {
+    if (ui_modal_begin("##rejected", stale ? "The remote branch changed" : "Push rejected", &s_rejected_open, ui_px(480))) {
         ImGui::PushTextWrapPos(0.0f);
         if (stale)
             ImGui::Text("%s/%s moved since you last fetched, so the force push was stopped to keep those commits. Fetch, look at "
@@ -284,7 +284,7 @@ void toolbar_dialogs() {
             ImGui::Text("%s has commits that aren't on your branch yet. Pull them first (merge or rebase), then push again.", remote);
         ImGui::PopTextWrapPos();
         ImGui::Dummy(ImVec2(0.0f, ui_px(4)));
-        ImGui::PushFont(g_fonts.mono, theme_font_size(0.9333f));
+        ImGui::PushFont(g_fonts.mono, theme_mono_size());
         ImGui::PushStyleColor(ImGuiCol_Text, g_pal.on_surface_variant);
         ImGui::PushTextWrapPos(0.0f);
         ImGui::TextUnformatted(s_rejected_msg);
@@ -298,7 +298,7 @@ void toolbar_dialogs() {
         if (r == 2) sync_start(TBO_PULL, GPULL_CONFIG);
         ui_modal_end();
     }
-    if (ui_modal_begin("##force", "Force push?", &s_force_open, ui_px(500))) {
+    if (ui_modal_begin("##force", "Force push?", &s_force_open, ui_px(440))) {
         ImGui::PushTextWrapPos(0.0f);
         ImGui::Text("Are you sure you want to force push %s to %s/%s?", branch, remote, s ? repo_upstream_branch(s) : "");
         ImGui::Dummy(ImVec2(0.0f, ui_px(4)));

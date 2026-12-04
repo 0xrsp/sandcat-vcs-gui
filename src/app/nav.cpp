@@ -32,6 +32,9 @@ static Vec<u64> s_closed_groups;        // collapsed group rows: hash of section
 static u8 s_menu_sec, s_add_sec;
 static char s_menu_key[512];
 static bool s_menu_request, s_add_request;
+static ImVec2 s_add_pos;                // under the "+" that opened the add popup
+static bool s_menu_dev;                 // opened by nav_dev_menu: placed at its row (scripts have no mouse)
+static ImVec2 s_menu_anchor;
 static NavSectionDesc* s_last;
 static u32 s_last_count;
 
@@ -173,8 +176,10 @@ static i32 find_key(const NavSectionDesc& d, const char* key) {
 static void filter_box(NavSectionDesc* secs, u32 n, f32 w) {
     static const char* const hints[NAV_SECTION_COUNT] = { "Filter repositories", "Filter branches", "Filter remote branches",
                                                           "Filter tags", "Filter stashes" };
-    const f32 pad = ui_px(6);
-    ImGui::SetCursorPos(ImVec2(pad, pad));
+    // A strip as tall as the other panes' header strips (theme_header_height), the field centered in it.
+    const f32 pad = theme_px(5), strip = theme_header_height();
+    const ImVec2 strip_a = ImGui::GetCursorScreenPos();
+    ImGui::SetCursorPos(ImVec2(pad, floorf((strip - ImGui::GetFrameHeight()) * 0.5f)));
     const bool clear = s_filter[0] || s_scope < NAV_SECTION_COUNT;
     const f32 xw = clear ? ImGui::GetFrameHeight() : 0.0f;
     ImGui::SetNextItemWidth(w - pad * 2.0f - xw);
@@ -219,7 +224,9 @@ static void filter_box(NavSectionDesc* secs, u32 n, f32 w) {
         icon_draw(ImGui::GetWindowDrawList(), ICON_X, ImVec2(floorf(a.x + b * 0.5f), floorf(a.y + b * 0.5f)), ui_px(10),
                   ui_col(hov ? g_pal.on_surface : g_pal.on_surface_variant));
     }
-    ImGui::SetCursorPosY(ImGui::GetCursorPosY() + pad - ImGui::GetStyle().ItemSpacing.y);
+    ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(strip_a.x, strip_a.y + strip - 1.0f), ImVec2(strip_a.x + w, strip_a.y + strip),
+                                              ui_col(g_pal.outline_variant));
+    ImGui::SetCursorScreenPos(ImVec2(strip_a.x, strip_a.y + strip));
 }
 
 static void draw_header(NavSectionDesc& d, u8 si, u32 count, f32 w, f32 rh) {
@@ -257,6 +264,7 @@ static void draw_header(NavSectionDesc& d, u8 si, u32 count, f32 w, f32 rh) {
             if (d.add_popup) {
                 s_add_sec = si;
                 s_add_request = true;
+                s_add_pos = ImVec2(b.x, b.y + rh);
             } else {
                 d.add();
             }
@@ -288,13 +296,14 @@ static void draw_item(NavSectionDesc* secs, const NavRowRef& r, f32 w, f32 rh, b
     ImGui::PopID();
     ImGui::PopID();
     const bool is_cursor = s_has_cursor && s_cursor_sec == r.section && !strcmp(s_cursor_key, item_key(it));
+    if (s_menu_dev && s_menu_sec == r.section && !strcmp(s_menu_key, item_key(it))) s_menu_anchor = ImVec2(a.x + w * 0.4f, a.y + rh);
     const bool selected = d.selected == (i32)r.row || is_cursor;
     if (selected) dl->AddRectFilled(a, ImVec2(a.x + w, a.y + rh), ui_col(focused || d.selected == (i32)r.row ? g_pal.secondary_container : theme_mix(g_pal.card, g_pal.on_surface, 0.07f)));
     else if (hov) dl->AddRectFilled(a, ImVec2(a.x + w, a.y + rh), ui_col(theme_mix(g_pal.card, g_pal.on_surface, 0.05f)));
     const ImU32 fg = ui_col(it.dim ? g_pal.on_surface_variant : selected && focused ? g_pal.on_secondary_container : g_pal.on_surface);
     const ImU32 dim = ui_col(g_pal.on_surface_variant);
-    const f32 is = ui_px(13);
-    f32 x = a.x + ui_px(10) + (f32)it.depth * ui_px(14);
+    const f32 is = theme_icon_size();
+    f32 x = a.x + theme_section_pad() + (f32)it.depth * ui_px(14);
     const f32 cy = floorf(a.y + rh * 0.5f);
     if (it.group) {
         const bool closed = !s_filter[0] && group_closed(r.section, item_key(it));
@@ -375,7 +384,7 @@ void nav_draw(const char* id, NavSectionDesc* secs, u32 n) {
     build_rows(secs, n, counts);
     keyboard(secs, focused, 0.0f);
 
-    const f32 rh = floorf(ImGui::GetTextLineHeight() + ui_px(5));
+    const f32 rh = theme_row_height();
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0.0f, 0.0f));
     ImGui::BeginChild("##nav_list", ImVec2(w, fmaxf(ImGui::GetContentRegionAvail().y, 1.0f)), ImGuiChildFlags_None, ImGuiWindowFlags_None);
     const f32 lw = ImGui::GetContentRegionAvail().x;
@@ -417,6 +426,10 @@ void nav_draw(const char* id, NavSectionDesc* secs, u32 n) {
         ImGui::OpenPopup("##nav_menu");
         s_menu_request = false;
     }
+    if (s_menu_dev) {
+        ImGui::SetNextWindowPos(s_menu_anchor, ImGuiCond_Appearing);
+        s_menu_dev = false;
+    }
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ui_px(8), ui_px(4)));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(ui_px(6), ui_px(6)));
     if (ImGui::BeginPopup("##nav_menu")) {
@@ -429,6 +442,7 @@ void nav_draw(const char* id, NavSectionDesc* secs, u32 n) {
         ImGui::OpenPopup("##nav_add");
         s_add_request = false;
     }
+    ImGui::SetNextWindowPos(s_add_pos, ImGuiCond_Appearing);
     if (ImGui::BeginPopup("##nav_add")) {
         if (s_add_sec < n && secs[s_add_sec].add_popup) secs[s_add_sec].add_popup();
         else ImGui::CloseCurrentPopup();
@@ -487,5 +501,6 @@ bool nav_dev_menu(const char* spec) {
     s_menu_sec = (u8)s;
     snprintf(s_menu_key, sizeof(s_menu_key), "%s", item_key(it));
     s_menu_request = true;
+    s_menu_dev = true;
     return true;
 }

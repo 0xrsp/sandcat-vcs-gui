@@ -363,20 +363,30 @@ static void demo_tag_item(u32 i, NavItem* o, bool) { demo_row(s_nav_tags, i, ICO
 static void demo_stash_item(u32 i, NavItem* o, bool) { demo_row(s_nav_stashes, i, ICONX_STASH, o); }
 static void demo_stash_click(u32 i) { s_demo_stash = (i32)i; }
 static void demo_todo(u32) { app_todo("This action in the demo"); }
+// The real menus' items (nothing runs in the demo).
+static void demo_menu_items(const char* title, const char* const* items, u32 n) {
+    ImGui::TextDisabled("%s", title);
+    ImGui::Separator();
+    for (u32 i = 0; i < n; ++i) {
+        if (!items[i][0]) ImGui::Separator();
+        else if (ImGui::MenuItem(items[i])) app_todo("This action in the demo");
+    }
+}
+static void demo_branch_menu(u32 i) {
+    static const char* const items[] = { "Switch to this branch", "New branch from here...", "", "Merge into feature/diff-view...",
+                                         "Squash and merge into feature/diff-view...", "Rebase feature/diff-view onto this...",
+                                         "Compare with feature/diff-view", "", "Push", "Rename...", "Delete...", "", "Copy branch name" };
+    demo_menu_items(s_nav_branches[i].label, items, ARRAY_COUNT(items));
+}
 static void demo_menu(u32) {
-    ImGui::TextDisabled("Demo");
-    ImGui::Separator();
-    if (ImGui::MenuItem("Switch to this branch")) app_todo("Switching in the demo");
-    ImGui::MenuItem("Merge into feature/diff-view...");
-    ImGui::MenuItem("Rebase feature/diff-view onto this...");
-    ImGui::Separator();
-    ImGui::MenuItem("Copy name");
+    static const char* const items[] = { "Show", "Apply", "Pop (apply and drop)", "Drop...", "", "Copy" };
+    demo_menu_items("Demo", items, ARRAY_COUNT(items));
 }
 static void demo_add() { app_todo("Adding in the demo"); }
 
 static NavSectionDesc s_demo_nav[NAV_SECTION_COUNT] = {
     { "REPOSITORIES", ARRAY_COUNT(s_repos), demo_repo_item, nullptr, demo_todo, demo_menu, "Add a repository", demo_add, nullptr, false, -1 },
-    { "BRANCHES", ARRAY_COUNT(s_nav_branches), demo_branch_item, nullptr, demo_todo, demo_menu, "New branch", demo_add, nullptr, false, -1 },
+    { "BRANCHES", ARRAY_COUNT(s_nav_branches), demo_branch_item, nullptr, demo_todo, demo_branch_menu, "New branch", demo_add, nullptr, false, -1 },
     { "REMOTES", ARRAY_COUNT(s_nav_remotes), demo_remote_item, nullptr, demo_todo, demo_menu, "Edit remotes", demo_add, nullptr, false, -1 },
     { "TAGS", ARRAY_COUNT(s_nav_tags), demo_tag_item, nullptr, nullptr, demo_menu, nullptr, nullptr, nullptr, false, -1 },
     { "STASHES", ARRAY_COUNT(s_nav_stashes), demo_stash_item, demo_stash_click, demo_stash_click, demo_menu, "Stash all changes", demo_add, nullptr,
