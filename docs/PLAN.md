@@ -181,17 +181,10 @@ seconds on busy repos (~2 MB for cli/cli): poll only on a worker, only while vis
   runs them - by design), gh output.
 - Image diffs (WIC: PNG / JPG / GIF / BMP side by side), word-level diff emphasis if not done.
 - SSH askpass dialog (DESIGN.md §11), app icon, README with screenshots, debug preset warning-free.
-- Cleanup: move the shared text-buffer / string-list helpers (`git_text_add`, `GitStrList`, `git_read_file` in
-  `git/repo.h`, `gh_text_add` / `gh_copy` in `gh/gh.h`, and any static copies in B / C) into one `core/text.h`.
 - `git_branches` asks `%(upstream:track)` for every branch: measure on repos with hundreds of branches.
-- Dedupe C vs A: `git_seq_in_progress` / C's current-branch helper -> A's `git_repo_state_read` / `GitRepoInfo`.
-  `GitFailKind` / `GitOpResult` move from `git/progress.h` to `git/git.h` (they are general results).
-- `gh_auth_for_url` returns a `GitRemoteAuth` directly; the CLI's host check (`cmd_remote.cpp`) uses it; a small
-  `src/cli/cli_net.h` replaces the extern declarations shared by `cmd_branch.cpp` / `cmd_tag.cpp` / `cmd_remote.cpp`.
-- Parallel test runner (`-j N`, one process per test like peregrine-decomp): the suite takes ~75 s serially.
-- ODR test (like peregrine-decomp `tests/test_odr.cpp`): fail on a type name defined in two headers / non-anonymous
-  `.cpp` scopes (B and A both defined `GitIdentity`; caught at merge).
-- `g_checks` / `g_failures` atomic (B's tests check from 4 threads).
-- Commit / rev diffs: honour `max_bytes` before reading all of git's output (stream + stop), not after.
-- Dedupe B's `diff_head_unborn` / `diff_empty_tree` with A's `GitRepoInfo.unborn` / object format.
+- `git_diff_revs_all` (a whole commit / stash as a DiffSet) still buffers all of git's output; per-file `max_bytes`
+  applies after parsing (the one-file runners stop git early via `ProcOpts.max_stdout`). Needs a total cap or a
+  streaming parser.
+- One serial test run hung ~6 min in "remote clone cancel removes partial dir" (test process idle in a kernel wait,
+  no git child left; 40 isolated reruns passed). Watch for it; the parallel runner now fails such a test after 300 s.
 - GUI: label conflict choices by branch name, not "ours / theirs" (they swap meaning in a rebase).
