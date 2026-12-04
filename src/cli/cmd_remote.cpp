@@ -1,9 +1,11 @@
-// Network commands: fetch, pull, push, clone, remote. Also defines the helpers the other network-using commands
-// (cmd_branch.cpp, cmd_tag.cpp) declare locally: cli_git_net_init, cli_git_progress_end.
+// Network commands: fetch, pull, push, clone, remote. Also defines the helpers of cli_net.h shared with the other
+// network-using commands (cmd_branch.cpp, cmd_tag.cpp).
 #include "cli/cli.h"
+#include "cli/cli_net.h"
+#include "gh/auth.h"
 #include "gh/gh.h"
+#include "gh/remote_url.h"
 #include "git/git.h"
-#include "git/remote.h"
 #include <windows.h>
 #include <stdio.h>
 #include <string.h>
@@ -12,8 +14,7 @@
 
 static std::atomic<bool> s_cancel;
 static std::atomic<bool> s_progress_shown;
-static char s_cred_host[256];
-static char s_cred_helper[1200];
+static GhCredBuf s_cred;
 static GitRemoteAuth s_auth;
 
 static BOOL WINAPI on_ctrl(DWORD type) {
@@ -31,27 +32,6 @@ static void print_progress(void*, f32 fraction, const char* text) {
     fflush(stderr);
 }
 
-// Host of an https URL ("https://user@host:443/o/r.git" -> "host"); false for other schemes.
-static bool https_host(const char* url, char* host, u32 cap) {
-    const char* p = nullptr;
-    if (!_strnicmp(url, "https://", 8)) p = url + 8;
-    if (!p) return false;
-    const char* end = p;
-    while (*end && *end != '/') ++end;
-    const char* at = p;
-    for (const char* q = p; q < end; ++q)
-        if (*q == '@') at = q + 1;
-    const char* colon = at;
-    while (colon < end && *colon != ':') ++colon;
-    const u32 n = (u32)(colon - at);
-    if (!n || n >= cap) return false;
-    memcpy(host, at, n);
-    host[n] = 0;
-    return true;
-}
-
-// Network options for a CLI command: live progress on stderr (unless --quiet), Ctrl+C cancels, and for https remotes
-// on github.com / *.ghe.com the gh credential helper (unless --no-gh). remote_or_url: a remote name of repo, or a URL.
 void cli_git_net_init(GitNetOpts* net, int argc, char** argv, const char* repo, const char* remote_or_url) {
     *net = {};
     s_cancel.store(false);
@@ -64,26 +44,15 @@ void cli_git_net_init(GitNetOpts* net, int argc, char** argv, const char* repo, 
         strncpy_s(url, remote_or_url, _TRUNCATE);
     } else if (repo && git_arg_ok(remote_or_url)) {
         const char* args[] = { "remote", "get-url", "--", remote_or_url };
-        ProcResult r;
-        if (git_simple(repo, args, ARRAY_COUNT(args), &r)) {
-            u32 len = r.out.count < sizeof(url) ? r.out.count : 0;
-            while (len && (r.out.data[len - 1] == '\n' || r.out.data[len - 1] == '\r')) --len;
-            memcpy(url, r.out.data, len);
-            url[len] = 0;
-        }
-        proc_result_free(&r);
+        git_out_line(repo, args, ARRAY_COUNT(args), url, sizeof(url), nullptr);
     }
-    if (!https_host(url, s_cred_host, sizeof(s_cred_host))) return;
-    const u32 hl = (u32)strlen(s_cred_host);
-    const bool github = !_stricmp(s_cred_host, "github.com") || (hl > 8 && !_stricmp(s_cred_host + hl - 8, ".ghe.com"));
-    if (!github || (!g_gh.ok && !gh_env_init(nullptr))) return;
-    if (!gh_git_credential(s_cred_helper, sizeof(s_cred_helper))) return;
-    s_auth.cred_host = s_cred_host;
-    s_auth.cred_helper = s_cred_helper;
-    net->auth = &s_auth;
+    // Only https remotes use a credential helper; gh is started only for them.
+    GhRemoteUrl u;
+    if (!gh_remote_url_parse(url, &u) || u.kind != GH_URL_HTTPS) return;
+    if (!g_gh.ok && !gh_env_init(nullptr)) return;
+    if (gh_auth_for_url(nullptr, url, &s_cred, &s_auth)) net->auth = &s_auth;
 }
 
-// Ends the progress line (if one was printed).
 void cli_git_progress_end() {
     if (s_progress_shown.exchange(false)) fputc('\n', stderr);
 }

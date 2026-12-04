@@ -1,13 +1,10 @@
 // tag: create / delete / push / delete-remote.
 #include "cli/cli.h"
+#include "cli/cli_net.h"
 #include "git/git.h"
 #include "git/tag.h"
 #include <stdio.h>
 #include <string.h>
-
-// Defined in cmd_remote.cpp.
-void cli_git_net_init(GitNetOpts* net, int argc, char** argv, const char* repo, const char* remote_or_url);
-void cli_git_progress_end();
 
 static const char* const k_valued[] = { "--at", "--message", nullptr };
 
