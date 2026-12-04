@@ -1,12 +1,15 @@
 #pragma once
 // Minimal test harness: self-registering tests and CHECK macros that count and report failures.
-// lw-gh-tests [filter...] [-v] [-l]: runs every test whose label contains one of the filters (all without one).
+// lw-gh-tests [filter...] [-j N] [-v] [-k] [-l]: runs every test whose label contains one of the filters (all without
+// one). By default each test runs in a child process of its own, N at a time (tests/test_parallel.cpp); -j 1 runs
+// them one after another in this process.
 //
 // Isolation: main() points GIT_CONFIG_GLOBAL at an empty file in the test temp dir, sets GIT_CONFIG_NOSYSTEM=1 and a
 // fixed author / committer identity + dates, so the user's git config never affects (or is touched by) a test.
 #include "core/vec.h"
+#include <atomic>
 
-extern u32 g_checks, g_failures;
+extern std::atomic<u32> g_checks, g_failures;      // CHECK may run on a test's worker threads
 extern bool g_verbose;
 
 void check_failed(const char* file, int line, const char* fmt, ...);
