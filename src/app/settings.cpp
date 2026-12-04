@@ -19,6 +19,7 @@ static void defaults() {
     g_settings.sidebar_width = 320.0f;
     g_settings.nav_width = 210.0f;
     g_settings.nav_collapsed = 0;
+    g_settings.nav_split = 0.3f;
     g_settings.diff_tab_size = 4;
     g_settings.confirm_discard = true;
     g_settings.confirm_force_push = true;
@@ -105,6 +106,10 @@ static void read_line(ImGuiContext*, ImGuiSettingsHandler*, void* entry, const c
         const f32 w = (f32)atof(v);
         g_settings.nav_width = w >= 120.0f && w <= 1000.0f ? w : 210.0f;
     } else if (key("NavCollapsed")) g_settings.nav_collapsed = (u32)strtoul(v, nullptr, 10);
+    else if (key("NavSplit")) {
+        const f32 r = (f32)atof(v);
+        g_settings.nav_split = r >= 0.05f && r <= 0.95f ? r : 0.3f;
+    }
     else if (key("DiffSplit")) g_settings.diff_split = atoi(v) != 0;
     else if (key("DiffHideWhitespace")) g_settings.diff_hide_whitespace = atoi(v) != 0;
     else if (key("DiffTabSize")) {
@@ -146,7 +151,7 @@ static void write_all(ImGuiContext*, ImGuiSettingsHandler* h, ImGuiTextBuffer* o
     out->appendf("Editor=%s\n", ini_value(s.editor_cmd));
     out->appendf("Shell=%s\n", ini_value(s.shell_cmd));
     out->appendf("SidebarWidth=%.0f\n", s.sidebar_width);
-    out->appendf("NavWidth=%.0f\nNavCollapsed=%u\n", s.nav_width, s.nav_collapsed);
+    out->appendf("NavWidth=%.0f\nNavCollapsed=%u\nNavSplit=%.3f\n", s.nav_width, s.nav_collapsed, s.nav_split);
     out->appendf("DiffSplit=%d\nDiffHideWhitespace=%d\nDiffTabSize=%u\n", s.diff_split ? 1 : 0, s.diff_hide_whitespace ? 1 : 0,
                  s.diff_tab_size);
     out->appendf("ConfirmDiscard=%d\nConfirmForcePush=%d\n", s.confirm_discard ? 1 : 0, s.confirm_force_push ? 1 : 0);
