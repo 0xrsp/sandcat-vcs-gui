@@ -1,7 +1,9 @@
 #pragma once
 // One file's diff, parsed from `git diff` unified output into flat tables (docs/DESIGN.md §6.4). The GUI's diff view
 // renders it; partial staging / discarding builds patches from a line selection over it (git/patch.h).
-// Types are fixed here (Phase 0); the functions are implemented in git/diff.cpp.
+// Runners: `git diff --no-ext-diff --no-textconv --patch [-w] [-U<n>] [-M] <revs> -- <paths>` (working tree vs HEAD,
+// untracked via `--no-index -- NUL <path>`, commit vs first parent, any two revs) and `git cat-file blob` for raw bytes.
+#include "core/err.h"
 #include "core/vec.h"
 
 enum DiffLineKind : u8 {
@@ -47,3 +49,59 @@ struct DiffFile {
 
 inline const char* diff_str(const DiffFile* f, u32 off) { return off < f->text.count ? f->text.data + off : ""; }
 void diff_file_free(DiffFile* f);
+
+// ---- additions (workstream B) ----
+
+struct DiffOpts {
+    bool ignore_whitespace;     // -w
+    bool no_renames;            // --no-renames (default: -M rename detection)
+    i32 context;                // -U<n>; negative = git's default (3)
+    u64 max_bytes;              // a file's diff text over this -> too_large (0 = no limit)
+    u32 max_lines;              // more diff lines than this -> too_large (0 = no limit)
+};
+
+// Several files' diffs (a commit, a stash, two revs).
+struct DiffSet {
+    Vec<DiffFile> files;
+};
+void diff_set_free(DiffSet* s);
+
+// Parses the first file of unified `git diff` output in data[0..size) (bytes; need not be NUL-terminated).
+// Empty input gives an empty DiffFile (no hunks, path ""). On malformed / truncated input returns false with a
+// message; `out` still holds what was parsed and must be freed either way. opts may be null (no limits).
+bool diff_parse(const char* data, u64 size, const DiffOpts* opts, DiffFile* out, Err* err);
+// Parses every file ("diff --git" section) of the output; bytes before the first section are skipped. A section
+// that fails to parse is kept (partially) and the call returns false with the first message.
+bool diff_parse_all(const char* data, u64 size, const DiffOpts* opts, DiffSet* out, Err* err);
+
+// Working-tree file vs HEAD (`git diff HEAD -- [old_path] path`; unborn HEAD: vs the empty tree). old_path (may be
+// null) = the source of a staged rename, diffed with -M so the result is one renamed file. No changes: an empty
+// DiffFile with path set.
+bool git_diff_worktree(const char* repo, const char* path, const char* old_path, const DiffOpts* opts, DiffFile* out,
+                       Err* err);
+// Untracked file vs nothing (`git diff --no-index -- NUL path`); status DFS_UNTRACKED.
+bool git_diff_untracked(const char* repo, const char* path, const DiffOpts* opts, DiffFile* out, Err* err);
+// One file of a commit vs its first parent (root commit: vs the empty tree).
+bool git_diff_commit(const char* repo, const char* sha, const char* path, const char* old_path, const DiffOpts* opts,
+                     DiffFile* out, Err* err);
+// One file between two revisions (rev_a null = the empty tree).
+bool git_diff_revs(const char* repo, const char* rev_a, const char* rev_b, const char* path, const char* old_path,
+                   const DiffOpts* opts, DiffFile* out, Err* err);
+// Every file between two revisions (rev_a null = the empty tree), or of a commit vs its first parent when rev_b is
+// null (rev_a = the commit).
+bool git_diff_revs_all(const char* repo, const char* rev_a, const char* rev_b, const DiffOpts* opts, DiffSet* out,
+                       Err* err);
+
+// Raw bytes (image diffs): the blob at rev:path (`git cat-file blob`) / the working-tree file. Over max_bytes
+// (0 = no limit) fails with a message. out needs vec_free.
+bool git_blob_bytes(const char* repo, const char* rev, const char* path, u64 max_bytes, Vec<u8>* out, Err* err);
+bool git_worktree_bytes(const char* repo, const char* path, u64 max_bytes, Vec<u8>* out, Err* err);
+
+// The empty tree's object id for this repository's hash (sha1 / sha256), via `git hash-object -t tree --stdin`.
+bool diff_empty_tree(const char* repo, char* out, u32 cap, Err* err);
+// Whether `rev` is safe to pass as a git argument (non-empty, no leading '-', no control characters).
+bool diff_rev_ok(const char* rev);
+// Whether `path` is a plain repository-relative path (non-empty, not absolute, no drive / stream ':', no "..").
+bool diff_path_ok(const char* path);
+// HEAD has no commit yet (unborn branch): `git rev-parse --verify -q HEAD` exits 1 without a message.
+bool diff_head_unborn(const char* repo);

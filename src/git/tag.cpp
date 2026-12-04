@@ -33,7 +33,7 @@ bool git_tag_create(const char* repo, const GitTagOpts* o, GitOpResult* out, Err
         args[n++] = "-a";
         args[n++] = "-F";
         args[n++] = "-";
-        args[n++] = "--cleanup=strip";
+        args[n++] = "--cleanup=whitespace";
     }
     args[n++] = "--";
     args[n++] = o->name;

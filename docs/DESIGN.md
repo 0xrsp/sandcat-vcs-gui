@@ -145,7 +145,7 @@ set of selected `+` / `-` lines. Commit = rebuild the index for exactly that sel
 3. Partially selected files: build a patch (`git/patch.h`) - selected `+` lines kept, unselected `+` lines dropped,
    selected `-` lines kept, unselected `-` lines turned into context; hunk headers recounted; new files get
    `new file mode` + `--- /dev/null` - and `git apply --cached --recount --whitespace=nowarn -` it.
-4. `git commit -F - --cleanup=strip` with the message on stdin.
+4. `git commit -F - --cleanup=whitespace` with the message on stdin.
 
 Discarding selected lines is the inverse: a patch of only the selected lines applied with `git apply -R` to the
 working tree. Whole-file discards of untracked files go to the Recycle Bin, never a hard delete.
@@ -280,6 +280,19 @@ branch, undo of the last commit, gh not signed in, git / gh missing.
   stays in progress until `--skip` / `--abort`.
 - Commands taking paths run with `GIT_LITERAL_PATHSPECS=1` (file names like `:(glob)x` stay literal); refs / remotes /
   URLs starting with `-` are refused and positionals follow `--` (every porcelain command we use accepts it).
+- `git diff --no-index` also exits 1 on errors ("error: Could not access 'x'"): exit 1 with empty stdout = failure.
+- `---` / `+++` lines get a trailing TAB when the name contains a space; quoted names ("a/\303\244") still appear
+  for control characters, `"` and `\` despite `core.quotepath=false`. Diff runs pin `--src-prefix=a/ --dst-prefix=b/
+  --no-relative --no-textconv --no-ext-diff --submodule=short` against user config (noprefix, mnemonicPrefix,
+  diff.relative, textconv, diff.submodule=log) and `diff.suppressBlankEmpty` makes empty context lines bare "\n".
+- Pathspecs are globs by default (`[x].txt` matches `x.txt`): path lists run with `GIT_LITERAL_PATHSPECS=1`. Never
+  run `git add -A` / `reset` / `restore` with an empty `--pathspec-from-file` (= the whole tree).
+- `git apply` (working tree, no `--index`) converts through autocrlf / filters, so discard patches built from the
+  LF diff apply to CRLF working files.
+- Partial staging and the no-newline marker: a source line without a final newline that is no longer last in the
+  resulting image is emitted as `-x \ No newline` + `+x` (it gains a newline instead of running into the next line).
+- `git update-ref -d HEAD` would delete HEAD itself on a detached HEAD; undoing a root commit deletes the branch ref
+  (`symbolic-ref HEAD`) with the old sha as a guard.
 
 ## 10. Decision log
 
@@ -296,6 +309,9 @@ branch, undo of the last commit, gh not signed in, git / gh missing.
   pull requests only as browser links (create / view).
 - 2026-12-04 - Fixed Desktop-like layout instead of docking: fewer, larger panes; docking adds nothing here.
 - 2026-12-04 - Fonts embedded as plain RCDATA (ez-pc-bench style), not peregrine's zstd-packed resources.
+- 2026-12-04 - Commits and annotated tags use `--cleanup=whitespace`, not `strip`: there is no comment template in
+  a GUI, and `strip` silently drops message lines starting with `#` ("#123 fixes ...").
+- 2026-12-04 - One `GitIdentity` (git/config.h); commit.h reuses it (two same-named structs = silent ODR corruption).
 
 ## 11. Open questions
 
