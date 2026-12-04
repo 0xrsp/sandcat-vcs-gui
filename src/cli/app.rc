@@ -1,2 +1,4 @@
 // 1 = CREATEPROCESS_MANIFEST_RESOURCE_ID, 24 = RT_MANIFEST
 1 24 "../app/app.manifest"
+// App icon (assets/icon.ico from tools/make_icon.ps1), shown by Explorer for the exe.
+1 ICON "../../assets/icon.ico"

@@ -27,6 +27,13 @@ bool ghl_pr_target(const GhRemoteUrl* origin, const GhRepoInfo* info, u8 fork_be
 // info or "main".
 bool ghl_pr_compare_url(const GhlPrTarget* t, const char* branch, char* out, u32 cap);
 
+// ---- hosts ------------------------------------------------------------------------------------------------------------------
+
+// The GitHub hosts to offer in clone / publish: github.com first (always), then every other host gh has an account
+// on (GitHub Enterprise), each once, in gh's order. Returns the count (at most cap).
+constexpr u32 GHL_HOSTS_MAX = 8;
+u32 ghl_hosts(const GhAuthStatus* s, char (*out)[256], u32 cap);
+
 // ---- publish ----------------------------------------------------------------------------------------------------------------
 
 // GitHub's repository name rule: runs of characters outside [A-Za-z0-9-_.] become '-' ("My Project!" -> "My-Project-").

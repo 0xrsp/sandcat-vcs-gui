@@ -22,6 +22,7 @@
 #include "app/changes_ui.h"
 #include "app/dev_script.h"
 #include "app/hotkeys.h"
+#include "app/image_view.h"
 #include "app/toolbar_logic.h"
 #include "app/toolbar_ui.h"
 #include "app/views.h"
@@ -188,9 +189,22 @@ DEV_ACTION(act_dialog, "changes.dialog") {
         stash_all();
     } else if (!strcmp(arg, "abort")) {
         conflicts_abort_ask();
+    } else if (!strcmp(arg, "recycle-refused")) {
+        i = changes_selected();
+        if (i < 0) return DEV_PENDING;
+        discard_refused_dev((u32)i);
     } else {
         return dev_fail("changes.dialog: unknown dialog \"%s\"", arg);
     }
+    return DEV_DONE;
+}
+
+// image.mode:<2up|swipe|onion> - the image diff's display mode.
+DEV_ACTION(act_image_mode, "image.mode") {
+    if (!strcmp(arg, "2up")) image_diff_set_mode(0);
+    else if (!strcmp(arg, "swipe")) image_diff_set_mode(1);
+    else if (!strcmp(arg, "onion")) image_diff_set_mode(2);
+    else return dev_fail("image.mode: unknown mode \"%s\"", arg);
     return DEV_DONE;
 }
 

@@ -10,6 +10,7 @@
 // --script-file <path> + --script-timeout <ms> (scripted input for end-to-end tests, app/dev_script.h; the exit code
 // is the script's).
 #include "app/dev_script.h"
+#include "app/image_view.h"
 #include "app/settings.h"
 #include "app/theme.h"
 #include "app/ui.h"
@@ -84,7 +85,10 @@ static bool create_device(HWND hwnd) {
     return true;
 }
 
+void* gui_d3d_device() { return s_gfx.device; }     // image_view.h (image diff textures)
+
 static void destroy_device() {
+    image_diff_free();
     release_rtv();
     if (s_gfx.swapchain) s_gfx.swapchain->Release();
     if (s_gfx.ctx) s_gfx.ctx->Release();

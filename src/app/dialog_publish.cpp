@@ -21,6 +21,7 @@ static u32 s_task;
 
 namespace {
 struct PublishOrgsReq {
+    char host[256];
     GhOrgList orgs;
 };
 struct PublishTask {
@@ -30,23 +31,25 @@ struct PublishTask {
 };
 }  // namespace
 
-static const char* HOST = "github.com";
+// github.com, or an Enterprise host gh is signed in to (the host selector only shows with more than one).
+static char s_host[256] = "github.com";
+static char s_orgs_host[256];           // host of s_orgs / the load in flight
 
 static const char* login() {
     const GhAuthStatus* a = repo_gh_auth();
-    const GhAccount* acc = a ? gh_auth_active(a, HOST) : nullptr;
+    const GhAccount* acc = a ? gh_auth_active(a, s_host) : nullptr;
     return acc ? gh_auth_str(a, acc->login) : nullptr;
 }
 
 static void orgs_work(TaskCtx* t) {
     PublishOrgsReq* r = (PublishOrgsReq*)t->user;
-    t->ok = gh_orgs_list(HOST, &t->cancel, &r->orgs, &t->err);
+    t->ok = gh_orgs_list(r->host, &t->cancel, &r->orgs, &t->err);
 }
 
 static void orgs_done(TaskCtx* t) {
     PublishOrgsReq* r = (PublishOrgsReq*)t->user;
     s_orgs_loading = false;
-    if (t->ok) {
+    if (t->ok && !_stricmp(r->host, s_host)) {
         gh_org_list_free(&s_orgs);
         s_orgs = r->orgs;
         r->orgs = {};
@@ -68,12 +71,29 @@ void publish_dialog_open() {
     s_owner = 0;
     s_replace_origin = false;
     s_open = true;
-    if (!s_orgs_loaded && !s_orgs_loading && g_gh.ok && login()) {
-        PublishOrgsReq* r = (PublishOrgsReq*)calloc(1, sizeof(PublishOrgsReq));
-        const TaskDesc d = { "Loading your organizations", "", TASK_READ, orgs_work, orgs_done, r };
-        if (r && task_start(&d)) s_orgs_loading = true;
-        else free(r);
-    }
+}
+
+// The signed-in user's organizations on s_host, once per host.
+static void orgs_poll() {
+    if (s_orgs_loading || !g_gh.ok || !login()) return;
+    if (s_orgs_loaded && !_stricmp(s_orgs_host, s_host)) return;
+    PublishOrgsReq* r = (PublishOrgsReq*)calloc(1, sizeof(PublishOrgsReq));
+    if (!r) return;
+    snprintf(r->host, sizeof(r->host), "%s", s_host);
+    snprintf(s_orgs_host, sizeof(s_orgs_host), "%s", s_host);
+    gh_org_list_free(&s_orgs);
+    s_orgs_loaded = false;
+    s_owner = 0;
+    const TaskDesc d = { "Loading your organizations", "", TASK_READ, orgs_work, orgs_done, r };
+    if (task_start(&d)) s_orgs_loading = true;
+    else free(r);
+}
+
+void publish_dialog_host(const char* host) {
+    char h[256];
+    snprintf(h, sizeof(h), "%s", host && host[0] ? host : "github.com");
+    snprintf(s_host, sizeof(s_host), "%s", h);
+    s_owner = 0;
 }
 
 static void publish_work(TaskCtx* t) {
@@ -103,6 +123,15 @@ void publish_dialog_draw() {
     if (!ui_modal_begin("##publish", "Publish repository", &s_open, ui_px(560))) return;
     const RepoSnap* s = repo_snap();
     const bool running = s_task != 0;
+    // Enterprise accounts: where to create it (only drawn with more than one host).
+    if (g_gh.ok && repo_gh_auth()) {
+        if (running) ImGui::BeginDisabled();
+        const f32 y0 = ImGui::GetCursorPosY();
+        if (github_host_combo("##publish_host", "GitHub host", s_host, sizeof(s_host))) s_owner = 0;
+        if (ImGui::GetCursorPosY() > y0 + 1.0f) ui_form_gap();
+        if (running) ImGui::EndDisabled();
+    }
+    orgs_poll();
     const char* me = g_gh.ok ? login() : nullptr;
     bool note = true;
     if (!g_gh.ok) {
@@ -113,9 +142,12 @@ void publish_dialog_draw() {
         ImGui::SameLine();
         ImGui::TextUnformatted("Checking your GitHub sign-in...");
     } else if (!me) {
-        ui_form_note(BANNER_INFO, "Sign in to GitHub with the GitHub CLI to publish this repository.");
+        char text[400], button[300];
+        snprintf(text, sizeof(text), "Sign in to %s with the GitHub CLI to publish this repository.", s_host);
+        snprintf(button, sizeof(button), "Sign in to %s", s_host);
+        ui_form_note(BANNER_INFO, text);
         ImGui::Dummy(ImVec2(0.0f, ui_px(4)));
-        if (ImGui::Button("Sign in to GitHub.com")) github_sign_in_open(HOST);
+        if (ImGui::Button(button)) github_sign_in_open(s_host);
     } else {
         note = false;
     }
@@ -180,13 +212,13 @@ void publish_dialog_draw() {
         if (p) {
             p->req = s_form;
             snprintf(p->req.repo, sizeof(p->req.repo), "%s", repo_path());
-            snprintf(p->req.host, sizeof(p->req.host), "%s", HOST);
+            snprintf(p->req.host, sizeof(p->req.host), "%s", s_host);
             snprintf(p->req.name, sizeof(p->req.name), "%s", clean);
             if (s_owner && s_owner <= s_orgs.logins.count) snprintf(p->req.org, sizeof(p->req.org), "%s", gh_org_str(&s_orgs, s_orgs.logins.data[s_owner - 1]));
             p->req.replace_origin = s_replace_origin;
             snprintf(p->req.branch, sizeof(p->req.branch), "%s", s->status.initial ? "" : repo_branch_name(s));
             char url[600];
-            snprintf(url, sizeof(url), "https://%s/x/y.git", HOST);
+            snprintf(url, sizeof(url), "https://%s/x/y.git", s_host);
             tbui_net_for_url(url, &p->req.net);
             const TaskDesc d = { "Publishing to GitHub", repo_path(), TASK_WRITE, publish_work, publish_done, p };
             s_task = task_start(&d);

@@ -29,10 +29,12 @@ enum CloneTab : u8 { CLONE_TAB_GITHUB, CLONE_TAB_URL };
 void clone_dialog_open(u8 tab, const char* url);
 void clone_dialog_draw();
 void clone_dev_run(const char* url);            // dev: open the URL tab and start cloning right away
+void clone_dialog_host(const char* host);       // the GitHub host whose repositories the list shows (github.com default)
 
 // ---- dialog_publish.cpp ----
 void publish_dialog_open();
 void publish_dialog_draw();
+void publish_dialog_host(const char* host);     // the GitHub host to create the repository on (github.com default)
 
 // ---- dialog_repo_settings.cpp ----
 enum RepoSettingsPage : u8 { RSP_REMOTE, RSP_FORK, RSP_IGNORE, RSP_IDENTITY, RSP_COUNT };
@@ -50,6 +52,10 @@ void branch_merge_open(u8 op, const char* preselect);       // TBB_MERGE / TBB_S
 void github_sign_in_open(const char* host);     // explains, then runs gh auth login in its console
 void github_auth_failed(const char* host, const char* message);
 void fork_dialog_open();                        // "How are you planning to use this fork?"
+// "GitHub host" combo (github.com + the Enterprise hosts gh is signed in to); nothing is drawn with only github.com
+// (an unknown *host falls back to it); `label` (may be null) is a form label above it. True when another host was
+// picked.
+bool github_host_combo(const char* id, const char* label, char* host, u32 cap);
 
 // ---- dev (layout.cpp: --open <name>) ----
 bool toolbar_dev_open(const char* name);

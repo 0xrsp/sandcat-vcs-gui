@@ -121,14 +121,14 @@ static void switch_dialog() {
     ImGui::Text("You have changes on %s. What would you like to do with them?", cur);
     ImGui::PopTextWrapPos();
     ui_form_gap();
-    char label[400];
-    snprintf(label, sizeof(label), "Leave my changes on %s", cur);
+    char label[400], esc[300];
+    snprintf(label, sizeof(label), "Leave my changes on %s", ui_label_esc(cur, esc, sizeof(esc)));
     if (ImGui::RadioButton(label, s_switch_mode == 0)) s_switch_mode = 0;
     ImGui::Indent(ui_px(26));
     ui_form_hint("They are stashed and offered back when you return to this branch.");
     ImGui::Unindent(ui_px(26));
     ImGui::Dummy(ImVec2(0.0f, ui_px(4)));
-    snprintf(label, sizeof(label), "Bring my changes to %s", target);
+    snprintf(label, sizeof(label), "Bring my changes to %s", ui_label_esc(target, esc, sizeof(esc)));
     if (ImGui::RadioButton(label, s_switch_mode == 1)) s_switch_mode = 1;
     ImGui::Indent(ui_px(26));
     ui_form_hint("They stay in the working files (git refuses when they collide with the other branch).");
@@ -190,16 +190,16 @@ static void new_dialog() {
     char clean[256];
     const bool ok = name_field("##name", s_new_name, sizeof(s_new_name), clean, sizeof(clean), nullptr);
     ui_form_gap();
-    char label[400];
+    char label[400], esc[300];
     const char* base = s_new_start;
     if (s_new_start[0]) {
         snprintf(label, sizeof(label), "Based on %s.", s_new_start);
         ui_form_hint(label);
     } else if (cur[0] && def[0] && strcmp(cur, def) && git_refs_find(&s->refs, def, false) != ~0u && !s->status.initial) {
         ui_form_label("Based on");
-        snprintf(label, sizeof(label), "%s (current branch)", cur);
+        snprintf(label, sizeof(label), "%s (current branch)", ui_label_esc(cur, esc, sizeof(esc)));
         if (ImGui::RadioButton(label, s_new_base == 0)) s_new_base = 0;
-        snprintf(label, sizeof(label), "%s (default branch)", def);
+        snprintf(label, sizeof(label), "%s (default branch)", ui_label_esc(def, esc, sizeof(esc)));
         if (ImGui::RadioButton(label, s_new_base == 1)) s_new_base = 1;
         base = s_new_base ? def : "";
     } else {
@@ -211,9 +211,9 @@ static void new_dialog() {
     if (dirty) {
         ui_form_gap();
         ui_form_label("Your uncommitted changes");
-        snprintf(label, sizeof(label), "Bring them to %s", clean[0] ? clean : "the new branch");
+        snprintf(label, sizeof(label), "Bring them to %s", clean[0] ? ui_label_esc(clean, esc, sizeof(esc)) : "the new branch");
         if (ImGui::RadioButton(label, s_new_dirty == 0)) s_new_dirty = 0;
-        snprintf(label, sizeof(label), "Leave them on %s", cur);
+        snprintf(label, sizeof(label), "Leave them on %s", ui_label_esc(cur, esc, sizeof(esc)));
         if (ImGui::RadioButton(label, s_new_dirty == 1)) s_new_dirty = 1;
     }
     if (s_new_running) {
@@ -332,7 +332,8 @@ static void delete_dialog() {
     }
     if (published) {
         ui_form_gap();
-        snprintf(line, sizeof(line), "Also delete %s/%s from the remote", remote, rbranch);
+        char er[200], eb[300];
+        snprintf(line, sizeof(line), "Also delete %s/%s from the remote", ui_label_esc(remote, er, sizeof(er)), ui_label_esc(rbranch, eb, sizeof(eb)));
         ImGui::Checkbox(line, &s_delete_remote);
     }
     static const char* const buttons[] = { "Cancel", "Delete" };
@@ -429,8 +430,8 @@ static void merge_dialog() {
     const u8 kind = s_merge_op == TBB_SQUASH ? 1 : s_merge_op == TBB_REBASE ? 2 : 0;
     const RepoSnap* s = repo_snap();
     const char* cur = s ? repo_branch_name(s) : "";
-    char title[400];
-    snprintf(title, sizeof(title), "%s %s##merge", titles[kind], cur);
+    char title[400], esc[300];
+    snprintf(title, sizeof(title), "%s %s##merge", titles[kind], ui_label_esc(cur, esc, sizeof(esc)));
     if (!ui_modal_begin("##merge", title, &s_merge_open, ui_px(560))) return;
     if (!s) {
         s_merge_open = false;

@@ -4,6 +4,7 @@
 #include "app/changes_ui.h"
 #include "app/diff_view.h"
 #include "app/file_list.h"
+#include "app/image_view.h"
 #include "app/modal.h"
 #include "app/settings.h"
 #include "app/widgets.h"
@@ -332,6 +333,13 @@ void stash_content() {
             DiffViewOpts o = {};
             o.file = s_diff;
             o.split = g_settings.diff_split;
+            // Images: the stash's base vs the stash (untracked files: only the untracked-files commit).
+            const GitStashFile& sf = s_files.files.data[s_flist.selected];
+            char old_rev[96];
+            snprintf(old_rev, sizeof(old_rev), "%s^1", s_files.sha);
+            const ImageDiffSrc img = { repo_path(), sf.untracked ? nullptr : old_rev, it.old_path, sf.untracked ? s_files.untracked_sha : s_files.sha,
+                                       it.path, 0 };
+            o.image = &img;
             diff_view_draw("##stash_dv", &o, &s_dv, ImGui::GetContentRegionAvail());
         } else {
             const ImVec2 p = ImGui::GetCursorScreenPos();

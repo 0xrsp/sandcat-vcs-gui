@@ -38,6 +38,7 @@ void discard_files_ask(const u32* indices, u32 count);
 void discard_all_ask();
 // Discard the given lines of file `index` (a selection over its loaded diff).
 void discard_lines_ask(u32 index, const DiffSelection* lines, const char* what);
+void discard_refused_dev(u32 index);        // dev: the "can't be recycled, delete permanently?" prompt for row `index`
 void ignore_files(const char* const* paths, u32 count, bool by_extension);
 void identity_prompt_open(bool retry_commit);
 void open_default_program(const char* path);    // refuses programs / scripts (they would run)
@@ -58,6 +59,9 @@ void stash_all();                           // cmd_stash_all (asks to overwrite 
 void stash_dialogs_draw();
 
 // ---- view_conflicts.cpp ----
+// An operation is in progress or files are unmerged: the conflicts view's Continue commits, so the commit box and the
+// include checkboxes are hidden.
+bool conflicts_resolving();
 // The in-progress operation / conflicts banner (buttons continue / abort / resolve).
 void conflicts_banner();
 void conflicts_show();                      // the content shows the conflicts view again

@@ -453,6 +453,7 @@ void chg_discard_req_free(ChgDiscardReq* r) {
     if (!r) return;
     vec_free(&r->files);
     vec_free(&r->text);
+    vec_free(&r->not_recycled);
     free(r);
 }
 
@@ -496,7 +497,30 @@ static bool delete_permanently(const char* repo, const GitDiscardFile* files, u3
     return true;
 }
 
-bool chg_discard_run(const ChgDiscardReq* r, Err* err) {
+// Recycle-kind files to the Recycle Bin without any permanent delete; false when some can't go there (listed in r).
+static bool recycle_first(ChgDiscardReq* r, const GitDiscardFile* files, u32 count, Err* err) {
+    Vec<const char*> paths = {};
+    Vec<u32> which = {}, refused = {};
+    for (u32 i = 0; i < count; ++i)
+        if (recycles(files[i].status)) {
+            vec_push(&paths, files[i].path);
+            vec_push(&which, i);
+        }
+    bool ok = git_recycle_paths_ex(r->repo, paths.data, paths.count, nullptr, &refused, err);
+    if (ok && refused.count) {
+        for (u32 k = 0; k < refused.count; ++k)
+            if (refused.data[k] < which.count) vec_push(&r->not_recycled, which.data[refused.data[k]]);
+        err_set(err, "%u file%s can't be moved to the Recycle Bin.", refused.count, refused.count == 1 ? "" : "s");
+        ok = false;
+    }
+    vec_free(&paths);
+    vec_free(&which);
+    vec_free(&refused);
+    return ok;
+}
+
+bool chg_discard_run(ChgDiscardReq* r, Err* err) {
+    r->not_recycled.count = 0;
     Vec<GitDiscardFile> files = {};
     for (u32 i = 0; i < r->files.count; ++i) {
         const ChgDiscardItem& it = r->files.data[i];
@@ -506,7 +530,7 @@ bool chg_discard_run(const ChgDiscardReq* r, Err* err) {
         f.status = it.status;
         vec_push(&files, f);
     }
-    bool ok = !r->permanent || delete_permanently(r->repo, files.data, files.count, err);
+    bool ok = r->permanent ? delete_permanently(r->repo, files.data, files.count, err) : recycle_first(r, files.data, files.count, err);
     if (ok) ok = git_discard_files(r->repo, files.data, files.count, err);
     vec_free(&files);
     return ok;

@@ -86,6 +86,11 @@ f32 theme_scale();                          // DPI scale of the last theme_apply
 f32 theme_int_input_width(u32 digits);      // an InputInt with its - / + buttons that shows `digits` digits
 
 bool theme_button_primary(const char* label);   // filled primary
+// Colors (+ alpha) of a filled primary button for the next ImGui::Button; inside BeginDisabled a muted, readable
+// variant instead of the faded primary. Always pair with theme_primary_pop().
+void theme_primary_push();
+void theme_primary_pop();
+ImVec4 theme_primary_text();                    // its text color (icons drawn on top of it)
 bool theme_button(const char* label);           // outlined
 void theme_progress(f32 fraction, f32 height, f32 width = -FLT_MIN);  // linear indicator
 // One warning banner, one line per warning.

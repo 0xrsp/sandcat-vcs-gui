@@ -94,6 +94,7 @@ static void op_done(TaskCtx* t) {
                     snprintf(text, sizeof(text), "The changes of %s are staged: commit them in the Changes tab.", op.name);
                     history_notice(text);
                     g_app.tab = TAB_CHANGES;
+                    commit_box_prefill_squash();
                 }
                 break;
             case HOP_MERGE:
@@ -423,6 +424,14 @@ void history_commit_menu(const HistMenuCtx* m) {
     ImGui::TextDisabled("%.7s", sha);
     ImGui::PopFont();
     ImGui::Separator();
+    const RepoSnap* snap = repo_snap();
+    if (snap && !snap->status.detached && !strcmp(sha, git_status_str(&snap->status, snap->status.branch_oid))) {
+        const bool pushed = snap->has_upstream && !git_str_list_contains(&snap->unpushed, sha);     // as the commit box
+        if (ImGui::MenuItem("Amend commit\xE2\x80\xA6", nullptr, false, !pushed && !blocked)) commit_box_amend();
+        if (pushed && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+            ImGui::SetTooltip("This commit is already pushed: amend it from the Changes tab (it then needs a force push).");
+        ImGui::Separator();
+    }
     if (ImGui::MenuItem("Revert changes in commit", nullptr, false, m->on_head && !blocked)) {
         prepare(log, c);
         s_dlg.op.kind = HOP_REVERT;
@@ -443,7 +452,8 @@ void history_commit_menu(const HistMenuCtx* m) {
         if (r.kind != GIT_REF_TAG || tags >= 6) continue;
         ++tags;
         char label[300];
-        snprintf(label, sizeof(label), "Delete tag %s\xE2\x80\xA6##del%u", git_log_str(log, r.name), i);
+        char esc[260];
+        snprintf(label, sizeof(label), "Delete tag %s\xE2\x80\xA6##del%u", ui_label_esc(git_log_str(log, r.name), esc, sizeof(esc)), i);
         if (ImGui::MenuItem(label, nullptr, false, !blocked)) {
             prepare(log, c);
             snprintf(s_dlg.op.name, sizeof(s_dlg.op.name), "%s", git_log_str(log, r.name));
@@ -470,7 +480,8 @@ void history_commit_menu(const HistMenuCtx* m) {
         const GitCommitRef& r = log->refs.data[c->ref_first + i];
         if (r.kind != GIT_REF_TAG) continue;
         char label[300];
-        snprintf(label, sizeof(label), "Copy tag %s##copy%u", git_log_str(log, r.name), i);
+        char esc[260];
+        snprintf(label, sizeof(label), "Copy tag %s##copy%u", ui_label_esc(git_log_str(log, r.name), esc, sizeof(esc)), i);
         if (ImGui::MenuItem(label)) ImGui::SetClipboardText(git_log_str(log, r.name));
     }
     char url[1024];

@@ -174,8 +174,8 @@ u8 git_seq_in_progress(const char* repo) {
         return GSEQ_NONE;
     u8 op = GSEQ_NONE;
     switch (s.op) {
-    case GIT_OP_REBASE:
-    case GIT_OP_AM: op = GSEQ_REBASE; break;            // rebase-apply/ (git rebase --continue / --abort)
+    case GIT_OP_REBASE: op = GSEQ_REBASE; break;
+    case GIT_OP_AM: op = GSEQ_AM; break;                // rebase-apply/applying: `git rebase --continue` refuses it
     case GIT_OP_CHERRY_PICK: op = GSEQ_CHERRY_PICK; break;
     case GIT_OP_REVERT: op = GSEQ_REVERT; break;
     case GIT_OP_MERGE: op = GSEQ_MERGE; break;
@@ -194,7 +194,7 @@ u8 git_seq_in_progress(const char* repo) {
 }
 
 const char* git_seq_name(u8 op) {
-    static const char* names[] = { "auto", "merge", "rebase", "cherry-pick", "revert", "none" };
+    static const char* names[] = { "auto", "merge", "rebase", "cherry-pick", "revert", "none", "am" };
     return op < ARRAY_COUNT(names) ? names[op] : "?";
 }
 
