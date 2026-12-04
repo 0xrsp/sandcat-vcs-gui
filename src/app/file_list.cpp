@@ -22,11 +22,25 @@ static void header_row(const FileListDesc* d, FileListResult* r, f32 w) {
     dl->AddRectFilled(ImVec2(a.x, a.y + h - 1.0f), ImVec2(a.x + w, a.y + h), ImGui::GetColorU32(ImGuiCol_Border));
 }
 
+static bool multi(const FileListDesc* d) { return d->is_marked && d->mark; }
+
+static void mark_range(const FileListDesc* d, u8 op, i32 a, i32 b) {
+    if (!multi(d) || a < 0 || b < 0) return;
+    if (a > b) { const i32 t = a; a = b; b = t; }
+    if (b >= (i32)d->count) b = (i32)d->count - 1;
+    if (a <= b) d->mark(d->user, op, (u32)a, (u32)b);
+}
+
 // Moves the selection with the keyboard while the list has the focus. True when it moved.
 static bool keyboard(const FileListDesc* d, FileListState* st, FileListResult* r, f32 page_rows) {
     if (!d->count) return false;
     const i32 last = (i32)d->count - 1;
     i32 sel = st->selected;
+    const ImGuiIO& io = ImGui::GetIO();
+    if (multi(d) && io.KeyCtrl && !io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_A, false) && !io.WantTextInput) {
+        mark_range(d, FLM_ONLY, 0, last);
+        st->anchor = 0;
+    }
     auto key = [](ImGuiKey k) { return ImGui::IsKeyPressed(k, true) && !ImGui::GetIO().KeyCtrl && !ImGui::GetIO().KeyAlt; };
     if (key(ImGuiKey_DownArrow)) sel = sel < 0 ? 0 : sel + 1;
     if (key(ImGuiKey_UpArrow)) sel = sel < 0 ? 0 : sel - 1;
@@ -42,6 +56,12 @@ static bool keyboard(const FileListDesc* d, FileListState* st, FileListResult* r
     if (sel == st->selected) return false;
     st->selected = sel;
     r->selection_changed = true;
+    if (io.KeyShift && st->anchor >= 0) {
+        mark_range(d, FLM_ONLY, st->anchor, sel);
+    } else {
+        mark_range(d, FLM_ONLY, sel, sel);
+        st->anchor = sel;
+    }
     return true;
 }
 
@@ -95,6 +115,18 @@ FileListResult file_list_draw(const char* id, const FileListDesc* d, FileListSta
                 if (on_box && !right) {
                     r.toggled = i;
                 } else {
+                    const ImGuiIO& io = ImGui::GetIO();
+                    if (right) {
+                        if (multi(d) && !d->is_marked(d->user, (u32)i)) { mark_range(d, FLM_ONLY, i, i); st->anchor = i; }
+                    } else if (io.KeyShift && st->anchor >= 0) {
+                        mark_range(d, FLM_ONLY, st->anchor, i);
+                    } else if (io.KeyCtrl) {
+                        mark_range(d, FLM_TOGGLE, i, i);
+                        st->anchor = i;
+                    } else {
+                        mark_range(d, FLM_ONLY, i, i);
+                        st->anchor = i;
+                    }
                     if (st->selected != i) { st->selected = i; r.selection_changed = true; }
                     if (right && d->context_menu) open_menu = i;
                 }
@@ -102,7 +134,9 @@ FileListResult file_list_draw(const char* id, const FileListDesc* d, FileListSta
             if (hov && !right && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && !on_box) r.activated = i;
 
             const bool sel = st->selected == i, accent = sel && st->focused;
+            const bool marked = !sel && multi(d) && d->is_marked(d->user, (u32)i);
             if (sel) dl->AddRectFilled(a, ImVec2(a.x + w, a.y + rh), ui_col(accent ? g_pal.primary : g_pal.secondary_container));
+            else if (marked) dl->AddRectFilled(a, ImVec2(a.x + w, a.y + rh), ui_col(st->focused ? theme_mix(g_pal.card, g_pal.primary, 0.35f) : g_pal.secondary_container));
             else if (hov) dl->AddRectFilled(a, ImVec2(a.x + w, a.y + rh), ui_col(theme_mix(g_pal.card, g_pal.on_surface, 0.05f)));
             if (d->checkboxes) ui_draw_check(dl, box_a, box, it.check, on_box);
             const ImU32 name_col = ui_col(accent ? g_pal.on_primary : g_pal.on_surface);

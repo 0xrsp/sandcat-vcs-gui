@@ -16,6 +16,17 @@ struct FileListItem {
 typedef void (*FileListGetFn)(void* user, u32 index, FileListItem* out);
 typedef void (*FileListMenuFn)(void* user, u32 index);     // body of the row's context menu (inside BeginPopup)
 
+// Multi-selection (optional, for bulk actions): rows are "marked" through the caller's callbacks, so the caller keeps
+// the marks wherever it likes (by path across refreshes). Click marks only the clicked row, Ctrl+click toggles it,
+// Shift+click / Shift+Up / Down mark the range from the anchor, Ctrl+A marks every row. Right-clicking an unmarked
+// row marks only it, so a context menu always acts on the marked rows.
+enum FileListMarkOp : u8 {
+    FLM_ONLY,                       // clear every mark, then mark first..last
+    FLM_TOGGLE,                     // toggle first
+};
+typedef bool (*FileListIsMarkedFn)(void* user, u32 index);
+typedef void (*FileListMarkFn)(void* user, u8 op, u32 first, u32 last);    // FileListMarkOp; first <= last
+
 struct FileListDesc {
     u32 count;
     FileListGetFn get;
@@ -25,13 +36,16 @@ struct FileListDesc {
     bool header;                    // "N changed files" row with a tri-state checkbox (with checkboxes)
     u8 header_check;                // CheckState of the header
     const char* empty_text;         // shown when count == 0 (null = nothing)
+    FileListIsMarkedFn is_marked;   // both set = multi-selection
+    FileListMarkFn mark;
 };
 
 struct FileListState {              // caller-owned, one per list
-    i32 selected;                   // row, -1 = none
+    i32 selected;                   // row, -1 = none (the focused row; with multi-selection also marked)
     bool scroll_to_selected;        // set by the caller after changing `selected` itself
     bool focused;                   // the list had the keyboard focus last frame (selection drawn in the accent color)
     i32 menu_row;                   // row of the open context menu
+    i32 anchor;                     // multi-selection: start of Shift ranges
 };
 
 struct FileListResult {
