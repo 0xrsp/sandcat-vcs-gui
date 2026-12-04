@@ -59,11 +59,14 @@ struct DiffOpts {
     u64 max_bytes;              // a file's diff text over this -> too_large (0 = no limit). The one-file runners stop
                                 // git once its output passes it (status then MODIFIED / RENAMED, no hunks)
     u32 max_lines;              // more diff lines than this -> too_large (0 = no limit)
+    u64 max_total_bytes;        // git_diff_revs_all: stop git once the whole output passes this (0 = no limit); the
+                                // files read completely are kept, DiffSet.truncated set
 };
 
 // Several files' diffs (a commit, a stash, two revs).
 struct DiffSet {
     Vec<DiffFile> files;
+    bool truncated;             // stopped at DiffOpts.max_total_bytes: more files follow
 };
 void diff_set_free(DiffSet* s);
 

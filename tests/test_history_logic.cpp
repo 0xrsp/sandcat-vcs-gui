@@ -162,6 +162,102 @@ TEST(test_hist_paging, "history: pages of a fixed tip line up (no gaps, no dupli
     hist_list_free(&l);
 }
 
+// Pages continued from the frontier (hist_load_after) until the list is complete; checks the rows against `full`
+// (same order when `same_order`, else the same set) and returns the number of pages.
+static u32 hl_continue_all(const char* dir, const char* rev, const GitLog* full, bool same_order) {
+    HistList l = {};
+    Err e = {};
+    u32 pages = 0, dup_rows = 0;
+    while (!l.complete && pages < 200) {
+        const u32 want = hist_page_size(hist_list_count(&l));
+        GitLog page = {};
+        if (!pages) {
+            CHECK(hist_load_page(dir, rev, 0, want, nullptr, &page, &e));
+        } else if (!l.frontier_count) {
+            break;
+        } else {
+            CHECKF(hist_load_after(dir, rev, l.frontier.data, l.frontier.count, want, nullptr, &page, &e), "%s", e.msg);
+        }
+        const u32 before = hist_list_count(&l), got = page.commits.count;
+        hist_list_append(&l, &page, want);
+        dup_rows += got - (hist_list_count(&l) - before);
+        ++pages;
+    }
+    CHECKF(hist_list_count(&l) == full->commits.count, "continued %u vs full %u (%u duplicate rows dropped)",
+           hist_list_count(&l), full->commits.count, dup_rows);
+    u32 bad = 0;
+    for (u32 i = 0; i < full->commits.count && i < hist_list_count(&l); ++i) {
+        const char* want = git_log_str(full, full->commits.data[i].sha);
+        if (same_order ? strcmp(hist_list_sha(&l, i), want) != 0 : hist_list_find(&l, want) < 0) ++bad;
+    }
+    CHECKF(bad == 0, "%u rows differ from the unpaged log", bad);
+    hist_list_free(&l);
+    return pages;
+}
+
+TEST(test_hist_continue, "history: pages continued from the frontier match the unpaged log (merges, ranges, skew)") {
+    char dir[1024];
+    test_repo("hist_continue", false, dir, sizeof(dir));
+    if (!hl_make_history(dir, 2400)) return;
+    char tip[72], side[72], range[160];
+    hl_rev_parse(dir, "HEAD", tip, sizeof(tip));
+    hl_rev_parse(dir, "side", side, sizeof(side));
+    GitLog full = {};
+    GitLogOpts o;
+    o.rev = tip;
+    Err e = {};
+    CHECK(git_log(dir, &o, &full, &e));
+    CHECK(hl_continue_all(dir, tip, &full, true) >= 4);
+    git_log_free(&full);
+    // A range continues with ^left.
+    snprintf(range, sizeof(range), "%s..%s", side, tip);
+    o.rev = range;
+    CHECK(git_log(dir, &o, &full, &e));
+    hl_continue_all(dir, range, &full, true);
+    git_log_free(&full);
+    // Symmetric ranges and empty frontiers are refused (the feed uses --skip / stops).
+    GitLog page = {};
+    snprintf(range, sizeof(range), "%s...%s", side, tip);
+    CHECK(!hist_can_continue(range) && !hist_load_after(dir, range, "abc\n", 4, 10, nullptr, &page, &e));
+    CHECK(!hist_load_after(dir, tip, "", 0, 10, nullptr, &page, &e));
+    CHECK(!hist_load_after(dir, "-x", "abc\n", 4, 10, nullptr, &page, &e));
+    git_log_free(&page);
+
+    // Clock skew: side commits dated far in the future and the past. Order may differ from one walk; the set may not.
+    char skew[1024];
+    test_repo("hist_skew", false, skew, sizeof(skew));
+    Vec<char> s = {};
+    for (u32 i = 1; i <= 1500; ++i) {
+        const u64 t = i % 7 == 0 ? 1900000000ull + i : i % 11 == 0 ? 1500000000ull + i : 1700000000ull + (u64)i * 60;
+        char msg[64];
+        snprintf(msg, sizeof(msg), "Skewed %u", i);
+        if (i % 40 == 0) {
+            hl_commit(&s, "refs/heads/side", 100000 + i, t + 5, msg, i - 30, 0, "s.txt");
+            hl_commit(&s, "refs/heads/main", i, t, msg, i - 1, 100000 + i, "m.txt");
+        } else {
+            hl_commit(&s, "refs/heads/main", i, t, msg, i > 1 ? i - 1 : 0, 0, "m.txt");
+        }
+    }
+    const char* args[] = { "fast-import", "--quiet" };
+    GitRun g = {};
+    g.cwd = skew;
+    g.args = args;
+    g.arg_count = 2;
+    g.stdin_data = (const u8*)s.data;
+    g.stdin_size = s.count;
+    ProcResult r;
+    CHECK(git_run(&g, &r));
+    proc_result_free(&r);
+    vec_free(&s);
+    char stip[72];
+    hl_rev_parse(skew, "main", stip, sizeof(stip));
+    o.rev = stip;
+    CHECK(git_log(skew, &o, &full, &e));
+    CHECKF(full.commits.count == 1500 + 1500 / 40, "%u", full.commits.count);
+    hl_continue_all(skew, stip, &full, false);
+    git_log_free(&full);
+}
+
 TEST(test_hist_search, "history: filter by message / author / sha") {
     char dir[1024];
     test_repo("hist_search", false, dir, sizeof(dir));

@@ -75,6 +75,10 @@ inline const char* git_status_str(const GitStatus* s, u32 off) { return git_text
 struct GitStatusOpts {
     bool ignore_submodule_dirty = true;     // --ignore-submodules=dirty (submodule commit changes still show)
     bool no_untracked = false;              // --untracked-files=no instead of =all
+    // --ignored=matching: also '!' entries for paths matching an ignore pattern; a directory matching one is one
+    // "dir/" entry (git doesn't descend; directories holding tracked files are never listed whole). Costs ~nothing:
+    // git checks those paths anyway. The repository session uses them to drop watcher events (app/repo_logic.h).
+    bool ignored_matching = false;
     std::atomic<bool>* cancel = nullptr;
 };
 

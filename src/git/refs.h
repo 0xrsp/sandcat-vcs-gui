@@ -35,7 +35,14 @@ struct GitRefs {
 };
 inline const char* git_refs_str(const GitRefs* r, u32 off) { return git_text_get(&r->text, off); }
 
-bool git_branches(const char* repo, GitRefs* out, Err* err);
+bool git_branches(const char* repo, GitRefs* out, Err* err);     // = git_branches_ex(GIT_TRACK_ALL)
+enum GitTrackMode : u8 {
+    GIT_TRACK_ALL,          // ahead / behind / gone of every local branch (`%(upstream:track)`: a history walk each)
+    GIT_TRACK_GONE_ONLY,    // ahead / behind left 0; upstream_gone = the upstream ref isn't in the list (same answer)
+};
+bool git_branches_ex(const char* repo, u8 track, GitRefs* out, Err* err);
+// upstream_gone of every local branch whose upstream (refs/heads/ or refs/remotes/) isn't listed in r.
+void git_refs_mark_gone(GitRefs* r);
 // Parses the for-each-ref output of git_branches (records "f1 0x1E f2 ... NUL LF").
 bool git_branches_parse(const char* data, u32 len, GitRefs* out, Err* err);
 void git_refs_free(GitRefs* r);
@@ -72,5 +79,7 @@ bool git_ahead_behind(const char* repo, const char* a, const char* b, u32* ahead
 // Local branches most recently checked out (newest first, unique, only existing ones, at most limit). Includes the
 // current branch when it was checked out by a recorded checkout.
 bool git_recent_branches(const char* repo, u32 limit, GitStrList* out, Err* err);
+// Same with the local branch names taken from `refs` (one process less).
+bool git_recent_branches_of(const char* repo, const GitRefs* refs, u32 limit, GitStrList* out, Err* err);
 // The reflog part: from `%gs` messages (NUL-separated, newest first) and the existing local branch names.
 void git_recent_from_reflog(const char* data, u32 len, const GitStrList* existing, u32 limit, GitStrList* out);

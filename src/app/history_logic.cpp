@@ -19,6 +19,7 @@ void hist_list_free(HistList* l) {
     vec_free(&l->pages);
     vec_free(&l->rows);
     hm_free(&l->by_sha);
+    vec_free(&l->frontier);
     *l = {};
 }
 
@@ -54,6 +55,7 @@ void hist_list_append(HistList* l, GitLog* page, u32 requested) {
     *page = {};
     const u32 pi = l->pages.count - 1;
     const GitLog* p = &l->pages.data[pi];
+    const u32 first_row = l->rows.count;
     vec_reserve(&l->rows, l->rows.count + got);
     for (u32 i = 0; i < got; ++i) {
         const char* sha = git_log_str(p, p->commits.data[i].sha);
@@ -61,6 +63,44 @@ void hist_list_append(HistList* l, GitLog* page, u32 requested) {
         if (!vec_push(&l->rows, HistRow{ pi, i })) break;
         hm_put(&l->by_sha, hash64_str(sha), l->rows.count - 1);
     }
+    // New frontier: the old one minus what got listed, plus the unlisted parents of the new rows (unique).
+    Vec<char> nf = {};
+    u32 n = 0;
+    HashMap seen = {};
+    auto add = [&](const char* sha, u32 len) {
+        char buf[80];
+        if (!len || len >= sizeof(buf)) return;
+        memcpy(buf, sha, len);
+        buf[len] = 0;
+        const u64 h = hash64(buf, len);
+        u32 dummy;
+        if (hist_list_find(l, buf) >= 0 || hm_get(&seen, h, &dummy)) return;
+        if (!vec_reserve(&nf, nf.count + len + 2)) {
+            l->frontier_lost = true;
+            return;
+        }
+        memcpy(nf.data + nf.count, buf, len);
+        nf.count += len;
+        nf.data[nf.count++] = '\n';
+        hm_put(&seen, h, n++);
+    };
+    for (u32 i = 0; i < l->frontier.count;) {
+        u32 e = i;
+        while (e < l->frontier.count && l->frontier.data[e] != '\n') ++e;
+        add(l->frontier.data + i, e - i);
+        i = e + 1;
+    }
+    for (u32 r = first_row; r < l->rows.count; ++r) {
+        const GitCommit* c = hist_list_commit(l, r);
+        for (u32 k = 0; k < c->parent_count; ++k) {
+            const char* ps = git_commit_parent(p, c, k);
+            add(ps, (u32)strlen(ps));
+        }
+    }
+    hm_free(&seen);
+    vec_free(&l->frontier);
+    l->frontier = nf;
+    l->frontier_count = n;
 }
 
 void hist_sha_set_build(HistShaSet* s, const GitStrList* list) {
@@ -91,6 +131,50 @@ bool hist_load_page(const char* repo, const char* rev, u32 skip, u32 count, std:
     o.max_count = count;
     o.cancel = cancel;
     return git_log(repo, &o, out, err);
+}
+
+bool hist_can_continue(const char* rev) { return rev && rev[0] && rev[0] != '-' && !strstr(rev, "..."); }
+
+bool hist_load_after(const char* repo, const char* rev, const char* frontier, u32 frontier_len, u32 count,
+                     std::atomic<bool>* cancel, GitLog* out, Err* err) {
+    *out = {};
+    if (!hist_can_continue(rev) || !diff_rev_ok(rev)) {
+        err_set(err, "invalid revision '%s'", rev ? rev : "");
+        return false;
+    }
+    if (!frontier || !frontier_len) {
+        err_set(err, "nothing more to load");
+        return false;
+    }
+    // "left..right": the walk excludes what `left` reaches, as the first page did.
+    const char* dots = strstr(rev, "..");
+    const u32 left_len = dots ? (u32)(dots - rev) : 0;
+    if (dots && (!left_len || rev[0] == '^')) {
+        err_set(err, "invalid revision '%s'", rev);
+        return false;
+    }
+    Vec<char> in = {};
+    if (!vec_reserve(&in, frontier_len + left_len + 4)) {
+        err_set(err, "out of memory");
+        return false;
+    }
+    memcpy(in.data, frontier, frontier_len);
+    in.count = frontier_len;
+    if (in.data[in.count - 1] != '\n') in.data[in.count++] = '\n';
+    if (left_len) {
+        in.data[in.count++] = '^';
+        memcpy(in.data + in.count, rev, left_len);
+        in.count += left_len;
+        in.data[in.count++] = '\n';
+    }
+    GitLogOpts o;
+    o.stdin_revs = in.data;
+    o.stdin_len = in.count;
+    o.max_count = count;
+    o.cancel = cancel;
+    const bool ok = git_log(repo, &o, out, err);
+    vec_free(&in);
+    return ok;
 }
 
 // ---- details -------------------------------------------------------------------------------------------------------

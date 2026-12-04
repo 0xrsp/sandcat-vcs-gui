@@ -44,66 +44,12 @@ static RepoGitHub s_gh_none;
 
 // ---- snapshot ---------------------------------------------------------------------------------------------------
 
-static void snap_free(RepoSnap* s) {
-    if (!s) return;
-    git_status_free(&s->status);
-    git_repo_state_free(&s->state);
-    git_refs_free(&s->refs);
-    git_tags_free(&s->tags);
-    git_stash_list_free(&s->stashes);
-    git_remotes_free(&s->remotes);
-    git_str_list_free(&s->unpushed);
-    git_str_list_free(&s->recent);
-    free(s);
-}
-
-static i64 file_time_unix(const char* path) {
-    wchar_t w[1100];
-    WIN32_FILE_ATTRIBUTE_DATA a;
-    if (!wide_from_utf8(w, ARRAY_COUNT(w), path) || !GetFileAttributesExW(w, GetFileExInfoStandard, &a)) return 0;
-    const u64 t = ((u64)a.ftLastWriteTime.dwHighDateTime << 32) | a.ftLastWriteTime.dwLowDateTime;
-    return (i64)(t / 10000000ull) - 11644473600ll;
-}
-
-// Everything but status is best effort: a failing part leaves its table empty and notes the message.
-static bool build_snapshot(const char* path, const char* git_dir, const char* common_dir, std::atomic<bool>* cancel,
-                           RepoSnap* s, Err* err) {
-    GitStatusOpts so;
-    so.cancel = cancel;
-    if (!git_status(path, &so, &s->status, err)) return false;
-    Err e = {};
-    auto note = [&](bool ok) {
-        if (!ok && !s->partial_error[0]) snprintf(s->partial_error, sizeof(s->partial_error), "%s", e.msg);
-    };
-    auto stop = [&]() { return cancel->load(std::memory_order_relaxed); };
-    note(git_repo_state_read(git_dir, &s->state, &e));
-    if (stop()) return false;
-    note(git_branches(path, &s->refs, &e));
-    snprintf(s->default_branch, sizeof(s->default_branch), "%s", git_refs_default_branch(&s->refs, nullptr));
-    if (stop()) return false;
-    note(git_tags(path, &s->tags, &e));
-    if (stop()) return false;
-    note(git_stash_list(path, &s->stashes, &e));
-    s->our_stash = git_stash_find_ours(&s->stashes, git_status_str(&s->status, s->status.branch_head));
-    if (stop()) return false;
-    note(git_remotes(path, &s->remotes, &e));
-    if (stop()) return false;
-    note(git_unpushed(path, 1000, &s->unpushed, &s->has_upstream, &e));
-    if (stop()) return false;
-    note(git_identity(path, &s->identity, &e));
-    if (stop()) return false;
-    note(git_recent_branches(path, 5, &s->recent, &e));
-    char fetch_head[1100];
-    snprintf(fetch_head, sizeof(fetch_head), "%s/FETCH_HEAD", common_dir && common_dir[0] ? common_dir : git_dir);
-    s->last_fetched = file_time_unix(fetch_head);
-    s->built_at = timer_now();
-    return true;
-}
-
 namespace {
-struct RepoSnapReq {
+struct RepoSnapTaskReq {
     u32 session;
     bool open;                      // open the repository first (git_repo_open)
+    u32 parts;                      // RepoPart bits to run (open: all)
+    RepoSnap* snap;                 // the parts not run already copied in (UI thread), owned until adopted
     char path[1024];
     char git_dir[1024];
     char common_dir[1024];
@@ -117,7 +63,7 @@ struct RepoSnapResult {
 }  // namespace
 
 static void snapshot_work(TaskCtx* t) {
-    RepoSnapReq* r = (RepoSnapReq*)t->user;
+    RepoSnapTaskReq* r = (RepoSnapTaskReq*)t->user;
     RepoSnapResult* res = (RepoSnapResult*)calloc(1, sizeof(RepoSnapResult));
     if (!res) return;
     t->payload = res;
@@ -142,11 +88,18 @@ static void snapshot_work(TaskCtx* t) {
         snprintf(r->git_dir, sizeof(r->git_dir), "%s", git_repo_str(&res->info, res->info.git_dir));
         snprintf(r->common_dir, sizeof(r->common_dir), "%s", git_repo_str(&res->info, res->info.common_dir));
     }
-    RepoSnap* s = (RepoSnap*)calloc(1, sizeof(RepoSnap));
+    RepoSnap* s = r->snap;
+    r->snap = nullptr;
     if (!s) return;
-    s->our_stash = -1;
-    if (!build_snapshot(r->path, r->git_dir, r->common_dir, &t->cancel, s, &t->err)) {
-        snap_free(s);
+    RepoSnapReq q = {};
+    q.repo = r->path;
+    q.git_dir = r->git_dir;
+    q.common_dir = r->common_dir;
+    q.parts = r->parts;
+    q.threads = REPO_SNAP_THREADS;
+    q.cancel = &t->cancel;
+    if (!repo_snap_build(&q, s, &t->err)) {
+        repo_snap_free(s);
         res->state = REPO_ERROR;
         return;
     }
@@ -157,12 +110,13 @@ static void snapshot_work(TaskCtx* t) {
 
 static void watcher_start(const char* dir);
 static void watcher_stop();
+static void watcher_set_ignore(const RepoIgnoreSet* set);
 static void ensure_github(bool force);
-static void start_snapshot(bool open);
+static void start_snapshot(bool open, u32 parts);
 static void wake_poll();
 
 static void snapshot_done(TaskCtx* t) {
-    RepoSnapReq* r = (RepoSnapReq*)t->user;
+    RepoSnapTaskReq* r = (RepoSnapTaskReq*)t->user;
     RepoSnapResult* res = (RepoSnapResult*)t->payload;
     const bool current = r->session == s_session;
     if (current) s_task = 0;
@@ -178,13 +132,15 @@ static void snapshot_done(TaskCtx* t) {
             snprintf(s_error, sizeof(s_error), "%s", t->err.msg);
         }
         if (res->snap) {
-            snap_free(s_snap);
+            RepoSnap* old = s_snap;
             s_snap = res->snap;
             s_snap->gen = ++s_gen;
             res->snap = nullptr;
             s_state = REPO_READY;
             s_error[0] = 0;
             if (r->open) watcher_start(git_repo_str(&s_info, s_info.toplevel));
+            watcher_set_ignore(&s_snap->ignore);       // before `old` (the watcher may use its set) is freed
+            repo_snap_free(old);
             ensure_github(false);       // also notices a new / changed origin
         } else if (!r->open) {
             // A failed refresh keeps the last good snapshot; the message shows in the Changes banner strip.
@@ -193,18 +149,38 @@ static void snapshot_done(TaskCtx* t) {
     }
     if (res) {
         git_repo_info_free(&res->info);
-        snap_free(res->snap);
+        repo_snap_free(res->snap);
         free(res);
     }
+    repo_snap_free(r->snap);        // never started (cancelled while queued)
     free(r);
-    if (current && repo_gate_done(&s_gate)) start_snapshot(false);
+    u32 parts = 0;
+    if (current && repo_gate_done(&s_gate, &parts)) start_snapshot(false, parts);
 }
 
-static void start_snapshot(bool open) {
-    RepoSnapReq* r = (RepoSnapReq*)calloc(1, sizeof(RepoSnapReq));
-    if (!r) return;
+// open, or no snapshot yet: every part; else only `parts`, the rest copied from the current snapshot here (the worker
+// never reads s_snap, which may be replaced or freed while it runs).
+static void start_snapshot(bool open, u32 parts) {
+    RepoSnapTaskReq* r = (RepoSnapTaskReq*)calloc(1, sizeof(RepoSnapTaskReq));
+    RepoSnap* s = repo_snap_new();
+    if (!r || !s) {
+        free(r);
+        repo_snap_free(s);
+        repo_gate_reset(&s_gate);
+        return;
+    }
+    parts &= RP_ALL;
+    if (open || !s_snap) parts = RP_ALL;
+    if (parts != RP_ALL && !repo_snap_copy(s_snap, RP_ALL & ~parts, s)) {     // out of memory: next trigger
+        free(r);
+        repo_snap_free(s);
+        repo_gate_reset(&s_gate);
+        return;
+    }
     r->session = s_session;
     r->open = open;
+    r->parts = parts;
+    r->snap = s;
     snprintf(r->path, sizeof(r->path), "%s", s_path);
     if (s_has_info) {
         snprintf(r->git_dir, sizeof(r->git_dir), "%s", git_repo_str(&s_info, s_info.git_dir));
@@ -213,6 +189,7 @@ static void start_snapshot(bool open) {
     const TaskDesc d = { open ? "Opening the repository" : "Refreshing", s_path, TASK_READ, snapshot_work, snapshot_done, r };
     s_task = task_start(&d);
     if (!s_task) {      // queue full: try again on the next trigger
+        repo_snap_free(r->snap);
         free(r);
         repo_gate_reset(&s_gate);
     }
@@ -345,8 +322,26 @@ static void ensure_github(bool force) {
 // ---- file-system watcher ---------------------------------------------------------------------------------------------
 
 static HANDLE s_watch_thread, s_watch_stop;
-static std::atomic<bool> s_fs_dirty;
+static std::atomic<u32> s_fs_parts;             // RepoPart bits of the changes seen since the last poll
 static wchar_t s_watch_dir[1100];
+static SRWLOCK s_watch_lock = SRWLOCK_INIT;     // guards s_watch_ignore (the current snapshot's set)
+static const RepoIgnoreSet* s_watch_ignore;
+
+static void watcher_set_ignore(const RepoIgnoreSet* set) {
+    AcquireSRWLockExclusive(&s_watch_lock);
+    s_watch_ignore = set;
+    ReleaseSRWLockExclusive(&s_watch_lock);
+}
+
+// RepoPart bits of a change at `rel` (0: doesn't matter), with working files under ignored paths dropped.
+static u32 watch_event_parts(const char* rel) {
+    const u32 parts = repo_watch_parts(rel);
+    if (parts != RP_STATUS) return parts;       // (git never lists .git paths as ignored)
+    AcquireSRWLockShared(&s_watch_lock);
+    const bool ignored = repo_ignore_has(s_watch_ignore, rel);
+    ReleaseSRWLockShared(&s_watch_lock);
+    return ignored ? 0 : parts;
+}
 
 static DWORD WINAPI watch_thread(void*) {
     HANDLE dir = CreateFileW(s_watch_dir, FILE_LIST_DIRECTORY, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
@@ -358,6 +353,7 @@ static DWORD WINAPI watch_thread(void*) {
     const DWORD filter = FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME | FILE_NOTIFY_CHANGE_SIZE | FILE_NOTIFY_CHANGE_LAST_WRITE;
     RepoDebounce db = {};
     bool pending = false;
+    u32 parts = 0;
     for (;;) {
         if (!pending) {
             ResetEvent(ov.hEvent);
@@ -373,7 +369,8 @@ static DWORD WINAPI watch_thread(void*) {
             pending = false;
             if (!GetOverlappedResult(dir, &ov, &bytes, FALSE)) break;
             if (bytes == 0) {
-                repo_debounce_event(&db, timer_now());      // buffer overflow: something changed
+                parts |= RP_ALL;                             // buffer overflow: anything may have changed
+                repo_debounce_event(&db, timer_now());
             } else {
                 for (DWORD off = 0;;) {
                     const FILE_NOTIFY_INFORMATION* n = (const FILE_NOTIFY_INFORMATION*)(buf + off);
@@ -382,14 +379,19 @@ static DWORD WINAPI watch_thread(void*) {
                     memcpy(name, n->FileName, len * sizeof(wchar_t));
                     name[len] = 0;
                     char rel[3100];
-                    if (utf8_from_wide(rel, sizeof(rel), name) && repo_watch_relevant(rel)) repo_debounce_event(&db, timer_now());
+                    const u32 p = utf8_from_wide(rel, sizeof(rel), name) ? watch_event_parts(rel) : RP_STATUS;
+                    if (p) {
+                        parts |= p;
+                        repo_debounce_event(&db, timer_now());
+                    }
                     if (!n->NextEntryOffset || off + n->NextEntryOffset >= bytes) break;
                     off += n->NextEntryOffset;
                 }
             }
         }
         if (repo_debounce_fire(&db, timer_now(), 0.3)) {
-            s_fs_dirty.store(true);
+            s_fs_parts.fetch_or(parts);
+            parts = 0;
             if (s_hwnd) PostMessageW(s_hwnd, WM_NULL, 0, 0);
         }
     }
@@ -410,7 +412,7 @@ static void watcher_stop() {
     CloseHandle(s_watch_thread);
     s_watch_thread = nullptr;
     ResetEvent(s_watch_stop);
-    s_fs_dirty.store(false);
+    s_fs_parts.store(0);
 }
 
 static void watcher_start(const char* dir) {
@@ -438,7 +440,8 @@ static void close_repo() {
     if (s_task) task_cancel(s_task);
     s_task = 0;
     ++s_session;
-    snap_free(s_snap);
+    watcher_set_ignore(nullptr);
+    repo_snap_free(s_snap);
     s_snap = nullptr;
     git_repo_info_free(&s_info);
     s_has_info = false;
@@ -454,7 +457,13 @@ static void open_repo(const char* path) {
     snprintf(s_path, sizeof(s_path), "%s", path);
     s_state = REPO_OPENING;
     repo_gate_request(&s_gate);
-    start_snapshot(true);
+    start_snapshot(true, RP_ALL);
+}
+
+// Watcher-driven: only the parts the changes can affect (RP_FILES alone = re-read the state files).
+static void refresh_parts(u32 parts) {
+    if (!s_path[0] || (s_state != REPO_READY && s_state != REPO_OPENING)) return;
+    if (repo_gate_request(&s_gate, parts)) start_snapshot(false, parts);
 }
 
 void repo_init(void* hwnd) {
@@ -479,8 +488,8 @@ bool repo_poll() {
         open_repo(want);
         changed = true;
     }
-    if (s_fs_dirty.exchange(false)) {
-        repo_refresh();
+    if (const u32 parts = s_fs_parts.exchange(0)) {
+        refresh_parts(parts);
         changed = true;
     }
     return changed;
@@ -497,7 +506,7 @@ void repo_refresh() {
         repo_reopen();
         return;
     }
-    if (repo_gate_request(&s_gate)) start_snapshot(false);
+    if (repo_gate_request(&s_gate, RP_ALL)) start_snapshot(false, RP_ALL);
 }
 
 void repo_reopen() {

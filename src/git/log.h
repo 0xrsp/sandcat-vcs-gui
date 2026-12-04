@@ -60,6 +60,10 @@ struct GitLogOpts {
     bool first_parent = false;
     bool full_message = false;          // fill GitCommit.message (%B; body derived from it)
     std::atomic<bool>* cancel = nullptr;
+    // Revisions on stdin (`--stdin`: one per line, "^sha" excludes) instead of rev / all; must not be empty (git
+    // would fall back to HEAD).
+    const char* stdin_revs = nullptr;
+    u32 stdin_len = 0;
 };
 
 // Runs git log. An unborn HEAD (no commits yet) gives an empty list, not an error.

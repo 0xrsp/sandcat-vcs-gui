@@ -17,6 +17,7 @@ void diff_file_free(DiffFile* f) {
 void diff_set_free(DiffSet* s) {
     for (u32 i = 0; i < s->files.count; ++i) diff_file_free(&s->files.data[i]);
     vec_free(&s->files);
+    s->truncated = false;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -767,13 +768,22 @@ bool git_diff_revs_all(const char* repo, const char* rev_a, const char* rev_b, c
     push_arg(&d, rev_b);
     push_arg(&d, "--");
     ProcResult r;
-    if (!run_diff(repo, &d, 0, 0, &r, err)) {
+    if (!run_diff(repo, &d, 0, o ? o->max_total_bytes : 0, &r, err)) {
         proc_result_free(&r);
         return false;
     }
-    const bool ok = diff_parse_all(r.out.data, r.out.count, o, out, err);
+    if (!r.out_limited) {
+        const bool ok = diff_parse_all(r.out.data, r.out.count, o, out, err);
+        proc_result_free(&r);
+        return ok;
+    }
+    // Cut at the limit: the last section is incomplete (its parse error doesn't count); drop it.
+    Err cut;
+    diff_parse_all(r.out.data, r.out.count, o, out, &cut);
     proc_result_free(&r);
-    return ok;
+    if (out->files.count) diff_file_free(&out->files.data[--out->files.count]);
+    out->truncated = true;
+    return true;
 }
 
 bool git_blob_bytes(const char* repo, const char* rev, const char* path, u64 max_bytes, Vec<u8>* out, Err* err) {

@@ -14,6 +14,8 @@ struct HistFeedReq {
     char rev[200];
     char query[256];
     u32 skip, count;
+    char* frontier;             // continue after the list from here (a copy of HistList.frontier); null: skip
+    u32 frontier_len;
 };
 }  // namespace
 
@@ -22,8 +24,9 @@ static void feed_work(TaskCtx* t) {
     GitLog* page = (GitLog*)calloc(1, sizeof(GitLog));
     if (!page) return;
     t->payload = page;
-    t->ok = r->query[0] ? git_log_search(r->repo, r->rev, r->query, 1000, page, &t->err)
-                        : hist_load_page(r->repo, r->rev, r->skip, r->count, &t->cancel, page, &t->err);
+    if (r->query[0]) t->ok = git_log_search(r->repo, r->rev, r->query, 1000, page, &t->err);
+    else if (r->frontier) t->ok = hist_load_after(r->repo, r->rev, r->frontier, r->frontier_len, r->count, &t->cancel, page, &t->err);
+    else t->ok = hist_load_page(r->repo, r->rev, r->skip, r->count, &t->cancel, page, &t->err);
 }
 
 static void feed_done(TaskCtx* t) {
@@ -57,12 +60,21 @@ static void feed_done(TaskCtx* t) {
         git_log_free(page);
         free(page);
     }
+    free(r->frontier);
     free(r);
 }
 
 static void start(HistFeed* f, bool reload, u32 skip, u32 count) {
     HistFeedReq* r = (HistFeedReq*)calloc(1, sizeof(HistFeedReq));
     if (!r) return;
+    const HistList* l = &f->list;
+    if (skip && !f->query[0] && !l->frontier_lost && l->frontier_count && hist_can_continue(f->rev)) {
+        r->frontier = (char*)malloc(l->frontier.count);
+        if (r->frontier) {
+            memcpy(r->frontier, l->frontier.data, l->frontier.count);
+            r->frontier_len = l->frontier.count;
+        }
+    }
     r->feed = f;
     r->token = ++f->token;
     r->reload = reload;
@@ -76,6 +88,7 @@ static void start(HistFeed* f, bool reload, u32 skip, u32 count) {
         f->loading = true;
         f->reloading = reload;
     } else {
+        free(r->frontier);
         free(r);
     }
 }
@@ -101,6 +114,10 @@ void feed_search(HistFeed* f, const char* repo, const char* rev, const char* que
 
 void feed_more(HistFeed* f) {
     if (f->loading || !f->loaded || f->list.complete || f->query[0] || f->error[0]) return;
+    if (!f->list.frontier_count && !f->list.frontier_lost) {     // every parent is listed: the walk is done
+        f->list.complete = true;
+        return;
+    }
     const u32 n = hist_list_count(&f->list);
     start(f, false, n, hist_page_size(n));
 }

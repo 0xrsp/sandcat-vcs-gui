@@ -239,9 +239,15 @@ bool git_log(const char* repo, const GitLogOpts* o, GitLog* out, Err* err) {
         args[n++] = "--author";
         args[n++] = o->author;
     }
-    if (o->all) args[n++] = "--all";
+    const bool from_stdin = o->stdin_revs != nullptr;
+    if (from_stdin && !o->stdin_len) {
+        err_set(err, "no revisions");
+        return false;
+    }
+    if (from_stdin) args[n++] = "--stdin";
+    else if (o->all) args[n++] = "--all";
     args[n++] = "--end-of-options";
-    if (!o->all) args[n++] = o->rev && o->rev[0] ? o->rev : "HEAD";
+    if (!o->all && !from_stdin) args[n++] = o->rev && o->rev[0] ? o->rev : "HEAD";
     args[n++] = "--";
     if (o->path && o->path[0]) args[n++] = o->path;
 
@@ -250,9 +256,13 @@ bool git_log(const char* repo, const GitLogOpts* o, GitLog* out, Err* err) {
     g.args = args;
     g.arg_count = n;
     g.cancel = o->cancel;
+    if (from_stdin) {
+        g.stdin_data = (const u8*)o->stdin_revs;
+        g.stdin_size = o->stdin_len;
+    }
     ProcResult r;
     if (!git_run(&g, &r)) {
-        const bool unborn = !o->rev && !r.cancelled && is_unborn_error(&r);
+        const bool unborn = !o->rev && !from_stdin && !r.cancelled && is_unborn_error(&r);
         if (!unborn) git_err(err, &r);
         proc_result_free(&r);
         if (unborn) git_text_add(&out->text, "", 0);
@@ -428,6 +438,7 @@ bool git_unpushed(const char* repo, u32 max_count, GitStrList* out, bool* has_up
     }
     return false;
 }
+
 
 // ---- commit detail ----
 
