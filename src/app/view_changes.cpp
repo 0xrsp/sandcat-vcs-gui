@@ -5,6 +5,7 @@
 #include "app/diff_view.h"
 #include "app/file_list.h"
 #include "app/hotkeys.h"
+#include "app/image_view.h"
 #include "app/settings.h"
 #include "app/views.h"
 #include "app/widgets.h"
@@ -288,7 +289,7 @@ static void file_menu(void*, u32 row) {
     else snprintf(label, sizeof(label), "Discard %u files...", n);
     if (ImGui::MenuItem(label)) discard_files_ask(rows.data, n);
     ImGui::Separator();
-    if (n > 1) {
+    if (n > 1 && !conflicts_resolving()) {
         u32 on = 0, off = 0;
         for (u32 i = 0; i < n; ++i) {
             on += s_set.files.data[rows.data[i]].state == DSS_ALL;
@@ -308,7 +309,8 @@ static void file_menu(void*, u32 row) {
         if (ImGui::MenuItem(label)) ignore_files(paths.data, paths.count, false);
         char pat[300];
         if (n == 1 && chg_ignore_pattern(path, true, pat, sizeof(pat))) {
-            snprintf(label, sizeof(label), "Ignore all %s files (add to .gitignore)", pat);
+            char esc[400];
+            snprintf(label, sizeof(label), "Ignore all %s files (add to .gitignore)", ui_label_esc(pat, esc, sizeof(esc)));
             if (ImGui::MenuItem(label)) ignore_files(paths.data, 1, true);
         }
         vec_free(&paths);
@@ -334,13 +336,14 @@ void changes_sidebar() {
     const u32 n = s ? s_set.files.count : 0;
     const ImVec2 avail = ImGui::GetContentRegionAvail();
     const f32 stash_h = s ? stash_entry_height() : 0.0f;
-    FileListDesc d = { n, file_get, file_menu, nullptr, true, true, chg_header_check(&s_set), s ? "No local changes" : "Loading...",
+    const bool checks = !conflicts_resolving();     // the conflicts view's Continue commits: nothing to include
+    FileListDesc d = { n, file_get, file_menu, nullptr, checks, checks, chg_header_check(&s_set), s ? "No local changes" : "Loading...",
                        is_marked, mark };
     const FileListResult r = file_list_draw("##changes", &d, &s_list, ImVec2(avail.x, fmaxf(avail.y - stash_h, 1.0f)));
     if (stash_h > 0.0f) stash_entry(avail.x);
     if (!s) return;
-    if (r.header_toggled) chg_set_all(&s_set, chg_header_check(&s_set) != 1);
-    if (r.toggled >= 0 && (u32)r.toggled < n) {
+    if (r.header_toggled && checks) chg_set_all(&s_set, chg_header_check(&s_set) != 1);
+    if (checks && r.toggled >= 0 && (u32)r.toggled < n) {
         const ChgFile& t = s_set.files.data[r.toggled];
         if (t.marked && chg_marked_count(&s_set) > 1) {
             const bool on = t.state != DSS_ALL;
@@ -432,6 +435,12 @@ static void multi_content(u32 marked) {
         { "Exclude them from the commit", nullptr, nullptr, ICON_X },
         { discard, "Untracked files go to the Recycle Bin", nullptr, ICON_WARN },
     };
+    if (conflicts_resolving()) {        // no commit selection while resolving: only discarding
+        if (ui_empty_state(ICON_FILE, title, "Ctrl+click or Shift+click files to change the selection.", actions + 2, 1) == 0)
+            discard_files_ask(rows.data, rows.count);
+        vec_free(&rows);
+        return;
+    }
     switch (ui_empty_state(ICON_FILE, title, "Ctrl+click or Shift+click files to change the selection.", actions, 3)) {
         case 0: for (u32 k = 0; k < rows.count; ++k) chg_set_included(&s_set, rows.data[k], true); break;
         case 1: for (u32 k = 0; k < rows.count; ++k) chg_set_included(&s_set, rows.data[k], false); break;
@@ -529,6 +538,10 @@ void changes_content() {
     o.show_anyway = show_anyway;
     o.user = (void*)(uintptr_t)i;
     o.context_menu = diff_menu;
+    // Images: HEAD's version (the old name of a rename) vs the working-tree file; reloaded with every snapshot.
+    const ImageDiffSrc img = { s_set_repo, s->status.initial ? nullptr : "HEAD", f.old_path ? chg_str(&s_set, f.old_path) : nullptr,
+                               nullptr, path, s_set_gen };
+    o.image = &img;
     diff_view_draw("##changes_diff", &o, &s_dv, ImGui::GetContentRegionAvail());
 }
 

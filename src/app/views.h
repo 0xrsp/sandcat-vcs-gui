@@ -31,6 +31,7 @@ void cmd_fetch();                           // Ctrl+Shift+T
 void github_toolbar_right(ImVec2 size);     // right end of the toolbar: CI checks of the current branch
 void github_banners();                      // gh missing / not signed in, ... (banner strip)
 void github_dialogs();                      // its popups / dialogs, once per frame
+void github_refresh();                      // F5: CI checks (also finished ones) and the pull request load again
 void cmd_view_on_github();                  // Ctrl+Shift+G
 void cmd_create_pr();                       // Ctrl+R
 void cmd_compare_on_github();               // Ctrl+Shift+C
@@ -72,6 +73,8 @@ void cmd_show_stash();                      // Ctrl+H
 f32 commit_box_height();                    // reserved at the bottom of the Changes sidebar
 void commit_box();                          // summary, description, commit button
 void cmd_commit();                          // Ctrl+Enter
+void commit_box_amend();                    // History "Amend commit": Changes tab, amend on, HEAD's message loaded
+void commit_box_prefill_squash();           // after a staged squash merge: git's SQUASH_MSG into an empty box
 
 // ---- view_conflicts.cpp ----
 bool conflicts_active();                    // the content shows the conflicts view instead of a diff

@@ -96,15 +96,21 @@ i32 ui_modal_buttons(const char* const* labels, u32 count, i32 default_btn, i32 
         const ImVec4 on = danger ? g_pal.card : g_pal.on_primary;
         ImGui::SetCursorScreenPos(ImVec2(x, y));
         if (def && !default_enabled) ImGui::BeginDisabled();
-        ImGui::PushStyleColor(ImGuiCol_Button, def ? fill : ImVec4(0, 0, 0, 0));
-        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, def ? theme_mix(fill, on, 0.10f) : theme_mix(g_pal.card, g_pal.on_surface, 0.08f));
-        ImGui::PushStyleColor(ImGuiCol_ButtonActive, def ? theme_mix(fill, on, 0.18f) : theme_mix(g_pal.card, g_pal.on_surface, 0.14f));
-        ImGui::PushStyleColor(ImGuiCol_Text, def ? on : g_pal.on_surface);
-        ImGui::PushStyleColor(ImGuiCol_Border, def ? fill : g_pal.outline);
+        const bool themed = def && (!danger || !default_enabled);     // filled primary, readable when disabled
+        if (themed) {
+            theme_primary_push();
+        } else {
+            ImGui::PushStyleColor(ImGuiCol_Button, def ? fill : ImVec4(0, 0, 0, 0));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, def ? theme_mix(fill, on, 0.10f) : theme_mix(g_pal.card, g_pal.on_surface, 0.08f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonActive, def ? theme_mix(fill, on, 0.18f) : theme_mix(g_pal.card, g_pal.on_surface, 0.14f));
+            ImGui::PushStyleColor(ImGuiCol_Text, def ? on : g_pal.on_surface);
+            ImGui::PushStyleColor(ImGuiCol_Border, def ? fill : g_pal.outline);
+        }
         ImGui::PushID((int)i);
         if (ImGui::Button(labels[i], ImVec2(widths[i], h))) pressed = (i32)i;
         ImGui::PopID();
-        ImGui::PopStyleColor(5);
+        if (themed) theme_primary_pop();
+        else ImGui::PopStyleColor(5);
         if (def && !default_enabled) ImGui::EndDisabled();
         x += widths[i] + gap;
     }

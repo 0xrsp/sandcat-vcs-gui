@@ -1,4 +1,5 @@
 #include "app/diff_view.h"
+#include "app/image_view.h"
 #include "app/settings.h"
 #include "app/widgets.h"
 #include "imgui_internal.h"
@@ -353,6 +354,10 @@ static void draw_row_text(ImDrawList* dl, const DiffViewOpts* o, const DiffViewS
         while (suf < len - pre && suf < plen - pre && s[len - 1 - suf] == p[plen - 1 - suf]) ++suf;
         while (suf > 0 && ((u8)s[len - suf] & 0xC0) == 0x80) --suf;
         if (pre + suf < len && (pre + suf) * 3 >= (len > plen ? len : plen)) {
+            // Whole words: a change inside an identifier marks the identifier ("foo_bar" -> "foo_baz").
+            auto word = [](char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || (u8)c >= 0x80; };
+            while (pre > 0 && word(s[pre - 1]) && word(s[pre])) --pre;
+            while (suf > 0 && word(s[len - suf - 1]) && word(s[len - suf])) --suf;
             const u32 c0 = col_at_byte(s, len, g.tab, pre), c1 = col_at_byte(s, len, g.tab, len - suf);
             const bool sel = line_selected(o, st, line, row, side);
             if (sel)
@@ -534,6 +539,10 @@ void diff_view_draw(const char* id, const DiffViewOpts* o, DiffViewState* st, Im
     if (size.x <= 0.0f) size.x = fmaxf(avail.x + size.x, 1.0f);
     if (size.y <= 0.0f) size.y = fmaxf(avail.y + size.y, 1.0f);
     const DiffFile* f = o->file;
+    if (f && f->binary && o->image && image_is_image_path(o->image->path)) {
+        image_diff_draw(id, o->image, f->status, size);
+        return;
+    }
     if (!f || f->binary || f->too_large || !f->lines.count) {
         placeholder(id, o, size);
         return;

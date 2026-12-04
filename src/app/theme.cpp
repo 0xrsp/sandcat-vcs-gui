@@ -459,8 +459,46 @@ static bool rect_button(const char* label, ImVec4 bg, ImVec4 fg, ImVec4 border, 
 
 static ImVec2 button_padding() { return ImVec2(14 * s_scale, 5 * s_scale); }
 
+// Disabled primary buttons: BeginDisabled would fade the fill and its text together (low contrast on every theme), so
+// they get a muted fill with dim but readable text at full alpha instead.
+void theme_primary_push() {
+    ImGuiContext& g = *GImGui;
+    if (g.CurrentItemFlags & ImGuiItemFlags_Disabled) {
+        const ImVec4 bg = mix(g_pal.card, g_pal.on_surface, theme_is_dark() ? 0.12f : 0.08f);
+        ImGui::PushStyleColor(ImGuiCol_Button, bg);
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, bg);
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive, bg);
+        ImGui::PushStyleColor(ImGuiCol_Text, mix(g_pal.on_surface_variant, g_pal.card, 0.15f));
+        ImGui::PushStyleColor(ImGuiCol_Border, mix(bg, g_pal.on_surface, 0.10f));
+        ImGui::PushStyleVar(ImGuiStyleVar_Alpha, g.DisabledAlphaBackup);
+        return;
+    }
+    ImGui::PushStyleColor(ImGuiCol_Button, g_pal.primary);
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, mix(g_pal.primary, g_pal.on_primary, 0.10f));
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, mix(g_pal.primary, g_pal.on_primary, 0.18f));
+    ImGui::PushStyleColor(ImGuiCol_Text, g_pal.on_primary);
+    ImGui::PushStyleColor(ImGuiCol_Border, g_pal.primary);
+    ImGui::PushStyleVar(ImGuiStyleVar_Alpha, g.Style.Alpha);
+}
+
+void theme_primary_pop() {
+    ImGui::PopStyleVar();
+    ImGui::PopStyleColor(5);
+}
+
+ImVec4 theme_primary_text() {
+    return (GImGui->CurrentItemFlags & ImGuiItemFlags_Disabled) ? mix(g_pal.on_surface_variant, g_pal.card, 0.15f) : g_pal.on_primary;
+}
+
 bool theme_button_primary(const char* label) {
-    return rect_button(label, g_pal.primary, g_pal.on_primary, g_pal.primary, button_padding());
+    theme_primary_push();
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, button_padding());
+    ImGui::PushFont(g_fonts.medium, 0.0f);
+    const bool pressed = ImGui::Button(label);
+    ImGui::PopFont();
+    ImGui::PopStyleVar();
+    theme_primary_pop();
+    return pressed;
 }
 bool theme_button(const char* label) {
     return rect_button(label, ImVec4(0, 0, 0, 0), g_pal.on_surface, g_pal.outline, button_padding());

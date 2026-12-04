@@ -26,7 +26,8 @@ enum GitResetMode : u8 { GRESET_SOFT, GRESET_MIXED, GRESET_HARD };
 // `git reset -q --soft|--mixed|--hard <rev> --`.
 bool git_reset(const char* repo, u8 mode, const char* rev, Err* err);
 
-enum GitSeqOp : u8 { GSEQ_AUTO, GSEQ_MERGE, GSEQ_REBASE, GSEQ_CHERRY_PICK, GSEQ_REVERT, GSEQ_NONE };
+// GSEQ_AM: `git am` (rebase-apply/applying): `git am --continue` / `--skip` / `--abort`.
+enum GitSeqOp : u8 { GSEQ_AUTO, GSEQ_MERGE, GSEQ_REBASE, GSEQ_CHERRY_PICK, GSEQ_REVERT, GSEQ_NONE, GSEQ_AM };
 // Which operation is in progress, from the files in the git dir (rebase-merge/ rebase-apply/ CHERRY_PICK_HEAD
 // REVERT_HEAD MERGE_HEAD); GSEQ_NONE when none.
 u8 git_seq_in_progress(const char* repo);

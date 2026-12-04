@@ -46,6 +46,13 @@ bool git_discard_lines(const char* repo, const DiffFile* f, const DiffSelection*
 // Moves repo/<path> files to the Recycle Bin (missing files are skipped). Exposed for tests / other areas.
 // Every path goes through git_worktree_path_w first.
 bool git_recycle_paths(const char* repo, const char* const* paths, u32 count, Err* err);
+// Same, but never deletes anything for good and never shows shell UI (safe on worker threads): IFileOperation with
+// FOFX_RECYCLEONDELETE and a progress sink that refuses every item the shell would delete permanently (too big for
+// the bin, a drive without one). Those stay in place and their indices into `paths` go to `not_recycled` (the caller
+// asks the user in-app); the call still succeeds. `owner_hwnd` (HWND, may be null) owns any shell window that still
+// appears. Every path goes through git_worktree_path_w first. (src/git/recycle.cpp)
+bool git_recycle_paths_ex(const char* repo, const char* const* paths, u32 count, void* owner_hwnd, Vec<u32>* not_recycled,
+                          Err* err);
 // repo\rel as a UTF-16 path for deleting / writing / opening a working-tree entry, or false (err says why) when rel
 // isn't a safe working-tree path (core/pathsafe.h path_rel_safe: no "..", drives, streams, device names, .git, ...),
 // doesn't fit, or a folder between the repository root and the entry is a junction / symlink / file. The entry

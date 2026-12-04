@@ -11,6 +11,7 @@
 #include "app/settings.h"
 #include "app/tasks.h"
 #include "app/theme.h"
+#include "app/version.h"
 #include "app/views.h"
 #include "app/widgets.h"
 #include "core/file.h"
@@ -166,6 +167,7 @@ void cmd_zoom_reset() {
 void cmd_refresh() {
     repo_refresh();
     repo_refresh_github();
+    github_refresh();
 }
 void cmd_open_shell() {
     if (const char* p = app_repo_path()) app_open_shell(p);
@@ -397,20 +399,59 @@ static void shortcuts_dialog() {
     ui_modal_end();
 }
 
+// One "name  version / path" row of the About dialog (or the tool's error).
+static void about_tool(const char* name, bool ok, const u32 version[3], const char* exe, const char* error) {
+    ImGui::PushFont(g_fonts.medium, 0.0f);
+    ImGui::TextUnformatted(name);
+    ImGui::PopFont();
+    ImGui::SameLine(ui_px(64));
+    if (!ok) {
+        ImGui::TextColored(g_pal.error, "%s", error[0] ? error : "not found");
+        return;
+    }
+    ImGui::Text("%u.%u.%u", version[0], version[1], version[2]);
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + ui_px(64));
+    ImGui::TextColored(g_pal.on_surface_variant, "%s", exe);
+}
+
+static void about_link(const char* label, const char* url) {
+    if (ImGui::TextLink(label)) app_open_url(url);
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip("%s", url);
+}
+
 static void about_dialog() {
-    if (!ui_modal_begin("##about", "About lw-gh-gui", &g_app.show_about, ui_px(480))) return;
+    if (!ui_modal_begin("##about", "About lw-gh-gui", &g_app.show_about, ui_px(520))) return;
+    ImGui::PushFont(g_fonts.medium, theme_font_size(1.3f));
+    ImGui::TextUnformatted("lw-gh-gui");
+    ImGui::PopFont();
+    ImGui::SameLine();
+    ImGui::TextColored(g_pal.on_surface_variant, "version " LW_VERSION_STR);
     ImGui::PushTextWrapPos(0.0f);
-    ImGui::TextUnformatted("A lightweight native Windows client for git and GitHub. It runs your installed git and GitHub CLI.");
-    ImGui::Dummy(ImVec2(0.0f, ui_px(6)));
-    if (g_git.ok) ImGui::TextColored(g_pal.on_surface_variant, "git %u.%u.%u  %s", g_git.version[0], g_git.version[1], g_git.version[2], g_git.exe);
-    else ImGui::TextColored(g_pal.error, "git: %s", g_git.error);
-    if (g_gh.ok) ImGui::TextColored(g_pal.on_surface_variant, "gh %u.%u.%u  %s", g_gh.version[0], g_gh.version[1], g_gh.version[2], g_gh.exe);
-    else ImGui::TextColored(g_pal.error, "gh: %s", g_gh.error);
-    ImGui::Dummy(ImVec2(0.0f, ui_px(6)));
-    ImGui::TextColored(g_pal.on_surface_variant, "Dear ImGui (MIT), Inter (OFL).");
+    ImGui::TextUnformatted("A lightweight native Windows client for git and GitHub. It runs your installed git and GitHub CLI: "
+                           "logins, credentials and settings stay theirs.");
     ImGui::PopTextWrapPos();
-    static const char* const buttons[] = { "Close" };
-    ui_modal_buttons(buttons, 1, 0, 0);
+    ImGui::Dummy(ImVec2(0.0f, ui_px(6)));
+    ImGui::PushTextWrapPos(0.0f);
+    about_tool("git", g_git.ok, g_git.version, g_git.exe, g_git.error);
+    about_tool("gh", g_gh.ok, g_gh.version, g_gh.exe, g_gh.error);
+    ImGui::PopTextWrapPos();
+    ImGui::Dummy(ImVec2(0.0f, ui_px(6)));
+    ImGui::TextColored(g_pal.on_surface_variant, "lw-gh-gui is MIT licensed. Built with:");
+    about_link("Dear ImGui (MIT)", "https://github.com/ocornut/imgui/blob/master/LICENSE.txt");
+    ImGui::SameLine(0.0f, ui_px(16));
+    about_link("Inter (SIL OFL 1.1)", "https://github.com/rsms/inter/blob/master/LICENSE.txt");
+    ImGui::SameLine(0.0f, ui_px(16));
+    about_link("Git for Windows", "https://gitforwindows.org/");
+    ImGui::SameLine(0.0f, ui_px(16));
+    about_link("GitHub CLI", "https://cli.github.com/");
+    static const char* const buttons[] = { "Copy versions", "Close" };
+    if (ui_modal_buttons(buttons, 2, 1, 1, true, false, 1u << 0) == 0) {
+        char text[2400];
+        snprintf(text, sizeof(text), "lw-gh-gui %s\ngit %u.%u.%u (%s)\ngh %u.%u.%u (%s)", LW_VERSION_STR, g_git.version[0], g_git.version[1],
+                 g_git.version[2], g_git.ok ? g_git.exe : "not found", g_gh.version[0], g_gh.version[1], g_gh.version[2],
+                 g_gh.ok ? g_gh.exe : "not found");
+        ImGui::SetClipboardText(text);
+    }
     ui_modal_end();
 }
 

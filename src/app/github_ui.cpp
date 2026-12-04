@@ -48,11 +48,17 @@ static bool s_checks_have, s_checks_loading;
 static f64 s_checks_time;
 static u32 s_checks_token;
 static char s_checks_error[256];
+static bool s_checks_force;             // F5: load the checks again even when finished (the old ones stay shown)
 
 static GhPull s_pull;
 static char s_pull_key[1000];
 static bool s_pull_loading;
 static u32 s_pull_token;
+
+void github_refresh() {
+    s_checks_force = true;
+    s_pull_key[0] = 0;
+}
 
 static void checks_work(TaskCtx* t) {
     ChecksReq* r = (ChecksReq*)t->user;
@@ -123,7 +129,9 @@ static bool github_poll(const RepoSnap* s, const RepoGitHub* gh) {
     char key[700];
     snprintf(key, sizeof(key), "%s/%s/%s@%s", gh->url.host, gh->url.owner, gh->url.name, sha);
     const bool same = !strcmp(key, s_checks_key);
-    if (ghl_checks_due(same && s_checks_have, s_checks.aggregate, s_checks_loading, repo_window_active(), timer_now(), s_checks_time, CHECKS_POLL_S)) {
+    const bool forced = s_checks_force && !s_checks_loading;
+    if (forced || ghl_checks_due(same && s_checks_have, s_checks.aggregate, s_checks_loading, repo_window_active(), timer_now(), s_checks_time, CHECKS_POLL_S)) {
+        s_checks_force = false;
         if (!same) {
             gh_checks_free(&s_checks);
             s_checks_have = false;
@@ -167,6 +175,29 @@ static u8 outcome_icon(u8 o) {
 
 static bool s_dev_checks_popup;
 
+// The host of an http(s) URL ("ci.example.com"); false for anything else (no link then).
+static bool check_url_host(const char* url, char* host, u32 cap) {
+    host[0] = 0;
+    const char* p = nullptr;
+    if (!_strnicmp(url, "https://", 8)) p = url + 8;
+    else if (!_strnicmp(url, "http://", 7)) p = url + 7;
+    if (!p) return false;
+    const char* at = nullptr;           // user:pass@host
+    const char* e = p;
+    while (*e && *e != '/' && *e != '?' && *e != '#') {
+        if (*e == '@') at = e;
+        ++e;
+    }
+    if (at) p = at + 1;
+    const char* colon = (const char*)memchr(p, ':', (size_t)(e - p));
+    if (colon) e = colon;
+    if (e == p || (u32)(e - p) >= cap) return false;
+    for (const char* c = p; c < e; ++c)
+        if ((u8)*c <= ' ' || *c == '\\') return false;
+    snprintf(host, cap, "%.*s", (int)(e - p), p);
+    return true;
+}
+
 static void checks_popover(ImVec2 pos) {
     ImGui::SetNextWindowPos(pos, ImGuiCond_Always, ImVec2(1.0f, 0.0f));
     ImGui::SetNextWindowSizeConstraints(ImVec2(ui_px(440), 0.0f), ImVec2(ui_px(440), ui_px(460)));
@@ -197,7 +228,10 @@ static void checks_popover(ImVec2 pos) {
         const GhCheck& c = s_checks.checks.data[i];
         const ImVec2 a = ImGui::GetCursorScreenPos();
         ImGui::PushID((int)i);
-        const char* url = gh_checks_str(&s_checks, c.url);
+        // Details URLs come from the check's app (third-party sites): only http(s), and the tooltip names the host.
+        const char* raw_url = gh_checks_str(&s_checks, c.url);
+        char host[256];
+        const char* url = check_url_host(raw_url, host, sizeof(host)) ? raw_url : "";
         if (ImGui::InvisibleButton("##row", ImVec2(w, rh)) && url[0]) app_open_url(url);
         const bool hov = ImGui::IsItemHovered();
         ImGui::PopID();
@@ -214,7 +248,7 @@ static void checks_popover(ImVec2 pos) {
         ui_text_ellipsis(dl, ImVec2(tx, y0), a.x + w - tx - ui_px(8), gh_checks_str(&s_checks, c.name), ui_col(g_pal.on_surface));
         ImGui::PopFont();
         ui_text_ellipsis(dl, ImVec2(tx, y0 + lh), a.x + w - tx - ui_px(8), detail, ui_col(g_pal.on_surface_variant));
-        if (hov && url[0]) ImGui::SetTooltip("Open the details on GitHub");
+        if (hov && url[0]) ImGui::SetTooltip("Open the details on %s", host);
     }
     if (!s_checks.checks.count) ImGui::TextColored(g_pal.on_surface_variant, "%s", s_checks_loading ? "Loading..." : "No checks ran on this commit.");
     ImGui::EndChild();
@@ -610,7 +644,50 @@ void cmd_compare_on_github() {
     if (gh_url_encode(b, true, branch, sizeof(branch)) && snprintf(url, sizeof(url), "%s/compare/%s", base, branch) < (int)sizeof(url)) app_open_url(url);
 }
 
+// ---- GitHub host choice (clone / publish) ----------------------------------------------------------------------------
+
+static char s_dev_extra_host[256];      // dev (--open clone-host:<h> / publish-host:<h>): an extra Enterprise host
+
+bool github_host_combo(const char* id, const char* label, char* host, u32 cap) {
+    char hosts[GHL_HOSTS_MAX][256];
+    const GhAuthStatus* auth = repo_gh_auth();
+    u32 n = ghl_hosts(auth, hosts, GHL_HOSTS_MAX - 1);
+    if (s_dev_extra_host[0]) snprintf(hosts[n++], sizeof(hosts[0]), "%s", s_dev_extra_host);
+    bool known = false;
+    for (u32 i = 0; i < n && !known; ++i) known = !_stricmp(hosts[i], host);
+    if (!known) snprintf(host, cap, "github.com");
+    if (n < 2) return false;
+    bool changed = false;
+    if (label) ui_form_label(label);
+    ImGui::SetNextItemWidth(ui_px(280));
+    if (ImGui::BeginCombo(id, host)) {
+        for (u32 i = 0; i < n; ++i) {
+            const bool on = auth && gh_auth_active(auth, hosts[i]);
+            char label[320];
+            snprintf(label, sizeof(label), "%s%s##%u", hosts[i], on ? "" : "  (not signed in)", i);
+            if (ImGui::Selectable(label, !_stricmp(hosts[i], host)) && _stricmp(hosts[i], host)) {
+                snprintf(host, cap, "%s", hosts[i]);
+                changed = true;
+            }
+        }
+        ImGui::EndCombo();
+    }
+    return changed;
+}
+
 bool github_dev_open(const char* name) {
+    if (!strncmp(name, "clone-host:", 11) || !strncmp(name, "publish-host:", 13)) {
+        const bool clone = name[0] == 'c';
+        snprintf(s_dev_extra_host, sizeof(s_dev_extra_host), "%s", name + (clone ? 11 : 13));
+        if (clone) {
+            clone_dialog_open(CLONE_TAB_GITHUB, nullptr);
+            clone_dialog_host(s_dev_extra_host);
+        } else {
+            publish_dialog_open();
+            publish_dialog_host(s_dev_extra_host);
+        }
+        return true;
+    }
     if (!strcmp(name, "signin")) github_sign_in_open("github.com");
     else if (!strcmp(name, "signin-done")) {
         github_sign_in_open("github.com");

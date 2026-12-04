@@ -62,7 +62,8 @@ endforeach()
 
 # .rc files aren't dependency-scanned: rebuild when the fonts / manifest change.
 set_source_files_properties(src/app/gui.rc PROPERTIES OBJECT_DEPENDS
-    "${CMAKE_SOURCE_DIR}/src/app/app.manifest;${CMAKE_SOURCE_DIR}/third_party/inter/Inter-Regular.ttf;${CMAKE_SOURCE_DIR}/third_party/inter/Inter-Medium.ttf")
+    "${CMAKE_SOURCE_DIR}/src/app/app.manifest;${CMAKE_SOURCE_DIR}/third_party/inter/Inter-Regular.ttf;${CMAKE_SOURCE_DIR}/third_party/inter/Inter-Medium.ttf;${CMAKE_SOURCE_DIR}/assets/icon.ico;${CMAKE_SOURCE_DIR}/src/app/version.h")
+set_source_files_properties(src/cli/app.rc PROPERTIES OBJECT_DEPENDS "${CMAKE_SOURCE_DIR}/src/app/app.manifest;${CMAKE_SOURCE_DIR}/assets/icon.ico")
 
 # GUI: every src/app/*.cpp.
 file(GLOB LW_GUI_SRC CONFIGURE_DEPENDS src/app/*.cpp)

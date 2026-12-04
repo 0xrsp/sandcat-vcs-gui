@@ -30,7 +30,12 @@ static bool s_confirm_abort;
 
 static bool op_active(const RepoSnap* s) {
     const u8 op = s->state.op;
-    return op == GIT_OP_MERGE || op == GIT_OP_REBASE || op == GIT_OP_CHERRY_PICK || op == GIT_OP_REVERT;
+    return op == GIT_OP_MERGE || op == GIT_OP_REBASE || op == GIT_OP_CHERRY_PICK || op == GIT_OP_REVERT || op == GIT_OP_AM;
+}
+
+bool conflicts_resolving() {
+    const RepoSnap* s = repo_snap();
+    return s && (op_active(s) || s->status.conflicted);
 }
 
 bool conflicts_active() {
@@ -209,6 +214,10 @@ static void op_title(const RepoSnap* s, char* out, u32 cap) {
             break;
         case GIT_OP_CHERRY_PICK: snprintf(out, cap, "Cherry-picking %s onto %s", s_names.theirs, cur); break;
         case GIT_OP_REVERT: snprintf(out, cap, "Applying %s on %s", s_names.theirs, cur); break;
+        case GIT_OP_AM:
+            if (s->state.total) snprintf(out, cap, "Applying patches on %s (git am, patch %u of %u)", cur, s->state.step, s->state.total);
+            else snprintf(out, cap, "Applying patches on %s (git am)", cur);
+            break;
         default: snprintf(out, cap, "Restoring the stash on %s", cur); break;
     }
 }
@@ -220,10 +229,6 @@ void conflicts_banner() {
     if (!s) return;
     sync(s);
     char text[700], title[400];
-    if (s->state.op == GIT_OP_AM) {
-        ui_banner("##op_am", BANNER_WARN, "Applying patches (git am) is in progress. Finish or abort it in a terminal.", nullptr, 0, false);
-        return;
-    }
     if (s->state.bisecting)
         ui_banner("##bisect", BANNER_INFO, "A bisect is in progress (git bisect). Finish it with \"git bisect reset\" in a terminal.", nullptr, 0, false);
     if (!op_active(s) && !s->status.conflicted) return;
@@ -402,10 +407,13 @@ void conflicts_content() {
         f32 rx = x + w - cw2;
         const bool ok = can_continue(s) && !s_task && (!merge || s_msg[0]);
         if (!merge) {
-            const f32 sw = chg_button_w("Skip this commit");
+            const bool am = s->state.op == GIT_OP_AM;
+            const char* skip = am ? "Skip this patch" : "Skip this commit";
+            const f32 sw = chg_button_w(skip);
             ImGui::SetCursorScreenPos(ImVec2(rx - ui_px(8) - sw, y));
-            if (theme_button("Skip this commit")) run_action(CONFLICT_SKIP, nullptr);
-            if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip("Leave this commit out and go on with the next one");
+            if (theme_button(skip)) run_action(CONFLICT_SKIP, nullptr);
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+                ImGui::SetTooltip(am ? "Leave this patch out and go on with the next one" : "Leave this commit out and go on with the next one");
         }
         ImGui::SetCursorScreenPos(ImVec2(rx, y));
         if (!ok) ImGui::BeginDisabled();

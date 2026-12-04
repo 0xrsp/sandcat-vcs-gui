@@ -62,15 +62,19 @@ i32 filter_list_draw(const char* id, FilterListState* st, const FilterListDesc* 
 
     // Visible rows: section headers + matching items.
     st->rows.count = 0;
-    u32 last_section = 0xFFFFFFFFu;
+    u32 last_section = 0xFFFFFFFFu, last_any = 0xFFFFFFFFu, headers_all = 0;
+    auto named = [d](u32 sec) { return sec < d->section_count && d->sections[sec] && d->sections[sec][0]; };
     for (u32 i = 0; i < d->count; ++i) {
         FilterListItem it = {};
         d->get(d->user, i, &it);
+        if (it.section != last_any) {           // headers of the unfiltered list (popup height)
+            last_any = it.section;
+            headers_all += named(it.section);
+        }
         if (!ci_find(it.label ? it.label : "", st->filter)) continue;
         if (it.section != last_section) {
             last_section = it.section;
-            if (it.section < d->section_count && d->sections[it.section] && d->sections[it.section][0])
-                vec_push(&st->rows, FILTER_LIST_SECTION | it.section);
+            if (named(it.section)) vec_push(&st->rows, FILTER_LIST_SECTION | it.section);
         }
         vec_push(&st->rows, i);
     }
@@ -78,7 +82,7 @@ i32 filter_list_draw(const char* id, FilterListState* st, const FilterListDesc* 
     if (!is_item(st, st->cursor)) st->cursor = -1;
 
     const f32 rh = floorf(ImGui::GetTextLineHeight() + ui_px(12));
-    const u32 all_rows = d->count + d->section_count;   // unfiltered: the popup keeps its size while typing
+    const u32 all_rows = d->count + headers_all;        // unfiltered: the popup keeps its size while typing
     const f32 fit = (f32)(all_rows < 3 ? 3 : all_rows > 12 ? 12 : all_rows);
     const f32 list_h = d->list_height > 0.0f ? d->list_height : rh * fit;
     bool scroll_to_cursor = false;
