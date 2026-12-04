@@ -172,6 +172,9 @@ seconds on busy repos (~2 MB for cli/cli): poll only on a worker, only while vis
 - Security review: argument handling, paths from git output, untrusted repository content (hooks run as git
   runs them - by design), gh output.
 - Image diffs (WIC: PNG / JPG / GIF / BMP side by side), word-level diff emphasis if not done.
+- UI polish seen in Phase 2 screenshots: hide the commit box (and the include checkboxes) while conflicts are being
+  resolved - the conflicts view has its own Continue; disabled primary buttons have too little text contrast
+  (theme); replace the `LWGH_DEV_CHANGES` env var with the scripted-input harness once it exists.
 - SSH askpass dialog (DESIGN.md §11), app icon, README with screenshots, debug preset warning-free.
 - `git_branches` asks `%(upstream:track)` for every branch: measure on repos with hundreds of branches.
 - `git_diff_revs_all` (a whole commit / stash as a DiffSet) still buffers all of git's output; per-file `max_bytes`
