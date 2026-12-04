@@ -39,6 +39,32 @@ TEST(test_e2e_new_branch_leave, "e2e: new branch leaving changes, switch back + 
     e2e_free(&r);
 }
 
+TEST(test_e2e_new_branch_bring, "e2e: new branch bringing changes") {
+    if (!e2e_gui_available("e2e new branch (bring)")) return;
+    char repo[1024];
+    e2e_repo("e2e-bring", true, repo, sizeof(repo));
+    test_write(repo, "README.md", "# test\ncarried over\n");
+    E2eRun r;
+    e2e_run(repo,
+            "wait:idle\n"
+            "act:cmd:New branch\n"
+            "until:dialog=Create a branch\n"
+            "click:##name\n"
+            "type:carry\n"
+            "click:Bring them to carry\n"
+            "click:Create branch\n"
+            "wait:idle\n"
+            "expect:branch=carry\n"
+            "expect:changes=1\n"
+            "expect:stashes=0",
+            &r);
+    Vec<char> out = {};
+    CHECK(!strcmp(e2e_git(repo, &out, "branch", "--show-current"), "carry"));
+    CHECK(!strcmp(e2e_git(repo, &out, "status", "--porcelain"), " M README.md"));
+    vec_free(&out);
+    e2e_free(&r);
+}
+
 TEST(test_e2e_merge_conflict, "e2e: merge with a conflict, use the branch's version, continue") {
     if (!e2e_gui_available("e2e merge conflict")) return;
     char repo[1024];

@@ -129,6 +129,8 @@ TEST(test_e2e_stash_restore, "e2e: stash all + restore") {
             "expect:changes=0\n"
             "expect:our_stash=true\n"
             "expect:banners~stashed changes\n"
+            "Ctrl+H\n"                          // the "Stashed changes" view (its Restore; the banner's is in e2e new branch)
+            "expect:stash_view=true\n"
             "click:Restore\n"
             "wait:idle\n"
             "expect:our_stash=false\n"

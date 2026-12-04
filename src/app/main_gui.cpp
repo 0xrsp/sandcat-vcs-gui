@@ -27,6 +27,7 @@
 #include <wincodec.h>
 #include <shobjidl.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <wchar.h>
 
@@ -389,6 +390,10 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     }
     s_shot_run = shot_arg[0] != 0;
     s_scripted = s_shot_run || have_script;
+    if (s_scripted) {       // a failed assert in a test run: a message on stderr + exit, no message box
+        _set_error_mode(_OUT_TO_STDERR);
+        _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
+    }
 
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();

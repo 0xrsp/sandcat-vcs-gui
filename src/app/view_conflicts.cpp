@@ -395,7 +395,8 @@ void conflicts_content() {
         snprintf(abort_l, sizeof(abort_l), "Abort %s", verb);
         snprintf(cont, sizeof(cont), "Continue %s", verb);
         ImGui::SetCursorScreenPos(ImVec2(x, y));
-        if (s_task) ImGui::BeginDisabled();
+        const bool busy = s_task != 0;     // Skip / Continue start a task: End must match Begin
+        if (busy) ImGui::BeginDisabled();
         if (theme_button(abort_l)) s_confirm_abort = true;
         const f32 cw2 = chg_button_w(cont);
         f32 rx = x + w - cw2;
@@ -410,7 +411,7 @@ void conflicts_content() {
         if (!ok) ImGui::BeginDisabled();
         if (theme_button_primary(cont)) run_action(CONFLICT_CONTINUE, nullptr);
         if (!ok) ImGui::EndDisabled();
-        if (s_task) ImGui::EndDisabled();
+        if (busy) ImGui::EndDisabled();
         if (!ok && !s_task && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
             ImGui::SetTooltip(merge && !s_msg[0] ? "Enter a commit message." : "Resolve every conflicted file first.");
     }

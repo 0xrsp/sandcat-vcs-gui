@@ -55,7 +55,9 @@ static DWORD WINAPI focus_thread(void* p) {
 
 // ---- running the GUI ----------------------------------------------------------------------------------------------------
 
-bool e2e_run(const char* repo, const char* script, E2eRun* out) {
+bool e2e_run(const char* repo, const char* script, E2eRun* out) { return e2e_run_ex(repo, script, out, 0, 90000); }
+
+bool e2e_run_ex(const char* repo, const char* script, E2eRun* out, int want_exit, u32 timeout_ms) {
     *out = {};
     out->exit_code = -1;
     char exe[MAX_PATH * 3];
@@ -73,6 +75,8 @@ bool e2e_run(const char* repo, const char* script, E2eRun* out) {
     buf_printf(&full, "%s\nstate:%s\nexit", script, state);
     vec_push(&full, '\0');
 
+    char timeout[16];
+    snprintf(timeout, sizeof(timeout), "%u", timeout_ms);
     const char* args[8];
     u32 n = 0;
     args[n++] = "--no-ini";
@@ -83,7 +87,7 @@ bool e2e_run(const char* repo, const char* script, E2eRun* out) {
     args[n++] = "--script";
     args[n++] = full.data;
     args[n++] = "--script-timeout";
-    args[n++] = "90000";
+    args[n++] = timeout;
     const char* env[] = { gh_env, "GH_PROMPT_DISABLED=1", "GIT_TERMINAL_PROMPT=0" };
     ProcOpts o = {};
     o.exe = exe;
@@ -107,6 +111,7 @@ bool e2e_run(const char* repo, const char* script, E2eRun* out) {
     free(watch);
 
     out->exit_code = r.started && !r.timed_out ? (int)r.exit_code : -1;
+    const bool timed_out = r.timed_out;
     buf_append(&out->log, r.err.data ? r.err.data : "", r.err.count);
     vec_push(&out->log, '\0');
     Vec<char> js = {};
@@ -115,10 +120,11 @@ bool e2e_run(const char* repo, const char* script, E2eRun* out) {
     proc_result_free(&r);
     vec_free(&full);
     if (g_verbose) printf("%s", out->log.data);
-    CHECKF(out->exit_code == 0, "the GUI script ended with %d%s\n%s", out->exit_code, r.timed_out ? " (killed after 150 s)" : "", out->log.data);
-    CHECKF(out->has_state || out->exit_code != 0, "no state dump");
+    CHECKF(out->exit_code == want_exit, "the GUI script ended with %d (expected %d)%s\n%s", out->exit_code, want_exit,
+           timed_out ? " (killed after 150 s)" : "", out->log.data);
+    CHECKF(out->has_state || want_exit != 0, "no state dump");
     CHECKF(!out->focus_stolen, "the scripted GUI window took the focus");
-    return out->exit_code == 0 && out->has_state;
+    return out->exit_code == want_exit && (out->has_state || want_exit != 0);
 }
 
 void e2e_free(E2eRun* r) {

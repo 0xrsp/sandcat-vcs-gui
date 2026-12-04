@@ -197,7 +197,7 @@ layout (§6.6).
   Changes tab: `view_changes.cpp` (list + diff + context menus + banners), `commit_box.cpp`, `changes_dialogs.cpp`
   (discard / identity / ignore / undo), `changes_stash.cpp`, `view_conflicts.cpp`, shared through `changes_ui.h`;
   their git work is in `changes_logic.*` / `conflicts_logic.*` (no ImGui, compiled into the tests by
-  `cmake/tests_changes.cmake`). Scripted screenshots can drive them with `LWGH_DEV_CHANGES` (view_changes.cpp).
+  `cmake/tests_changes.cmake`). Scripts drive them through `--script` (§8).
 - **Conflicts**: shown instead of the diff while a merge / rebase / cherry-pick / revert is in progress or unmerged
   files exist (stash restore), unless the user picked a non-conflicted file. Sides are named by branch, never
   "ours / theirs": merge = current branch / the merged branch (MERGE_MSG), rebase = the branch rebased onto (branch
@@ -341,6 +341,36 @@ shared header. Everything that runs git / gh is in `toolbar_logic.*` / `github_l
   half the logical processors, at most 8; `-j 1` = in-process). A child gets its own temp root from the runner
   (`LWGH_TEST_ROOT`), prints a `@@lwgh-test-result <checks> <failures>` last line, and is killed after 300 s; a crash
   / timeout / missing result line is a failure with the child's output. ~24 s parallel vs ~80 s serial (124 tests).
+- **Scripted GUI** (`app/dev_script*.{h,cpp}`): `--script "<steps>"` / `--script-file <path>` runs steps between
+  frames (syntax in `dev_script.h`): key chords (`io.AddKeyEvent`, released the next frame), `type:` text, `click:<label>`,
+  `act:<name>[:<arg>]`, `open:` / `view:` (the `--open` / `--view` hooks), `wait:idle|<ms>`, `until:` / `expect:`
+  conditions on the state, `state:<json>`, `shot:<png>`, `exit`. Exit code 0 ok, 2 failed step / expectation, 3 timeout
+  (`--script-timeout`, 60 s); progress and failures (with the state JSON) go to stderr. While steps are left, real
+  input is ignored and frames run back to back; the window opens at the bottom of the z-order, never activated.
+  - `click:<label>` uses Dear ImGui's test-engine hooks (`IMGUI_ENABLE_TEST_ENGINE` on the imgui target,
+    `cmake/dev_script.cmake`, no vendored edits): every item reports id + label + disabled + popup depth; the step
+    activates the match with `ImGui::ActivateItemByID` (the same path as keyboard activation, so it works for buttons,
+    menu items, radios, tabs, text fields), preferring the deepest popup and never an item behind an open modal. Custom
+    widgets drawn with `InvisibleButton("##id")` name their item with `dev_item_label(text)` (toolbar buttons, tabs,
+    banners' / empty states' actions, file list and filter list rows). `##id` labels match bare ids, `prefix*` a prefix.
+  - Named actions (`dev_script_actions.cpp`, `DEV_ACTION(fn, "name")` self-registration) cover what isn't a labelled
+    item: selecting a changed file / diff lines by text, including / excluding files, discard-lines, commands by menu
+    text, switching branches. A pending action is retried every frame until the script timeout.
+  - `wait:idle` = no task (refreshes, diffs, network) and no repository opening for 3 frames and 400 ms (the watcher's
+    300 ms debounce after a write). The state (`dev_script_state.cpp`) is one flat key table: repository, branch, head,
+    ahead / behind, op, conflicts, changed files with their selection (`file:<path>` = all / none / partial), banners,
+    dialog titles, error dialogs, labelled items; `until` / `expect` compare `key=v`, `key!=v`, `key~part`, `key!~part`.
+  - The clipboard is in-process while scripting; OS file / folder pickers never open; a failed assert prints to stderr
+    and exits instead of showing a message box (`--shot` runs too).
+- **End-to-end tests** (`tests/test_e2e*.cpp`, helpers `tests/e2e.h`): start `lw-gh-gui.exe` from the test runner's
+  folder (skipped with a note when it isn't built) with `--no-ini --repo <temp repo> --script ...`, an empty
+  `GH_CONFIG_DIR` (never the user's GitHub login) and the tests' isolated git config, then check the repository with git
+  and the final state JSON; a watcher thread fails the test if a GUI window becomes the foreground window. Flows: partial
+  commit, amend + undo, discard lines, stash + restore, new branch leaving changes + switching back + restoring, merge
+  conflict resolved with "use <branch> version" + continue, revert from History, fetch / pull / push / publish against a
+  local bare origin, clone from a local path in the clone dialog, new branch bringing changes, and the harness's own
+  exit codes. Run the debug preset too: ImGui's asserts there caught two unbalanced Begin/EndDisabled and a cursor
+  boundary bug the release build hid.
 - `odr: unique type names` scans `src/` and `tests/` (path from `LW_SOURCE_DIR`, `cmake/odr.cmake`) and fails on a
   struct / enum / union / class name defined at namespace scope in two files outside anonymous namespaces.
 
@@ -478,6 +508,10 @@ shared header. Everything that runs git / gh is in `toolbar_logic.*` / `github_l
   squash merge commits right away with git's SQUASH_MSG (as Desktop); "update from default branch" fetches first;
   fork behaviour lives in the repository's git config (`lwgh.forkBehavior`), not in our settings; time-based work
   wakes the idle loop with a WM_TIMER (`repo_wake_at`) instead of drawing frames.
+- 2026-12-04 - Scripted GUI tests click items by label through Dear ImGui's own test-engine hooks + `ActivateItemByID`
+  (compile define only, nothing vendored edited) instead of synthesized mouse positions or per-dialog hooks: robust
+  against layout / DPI, works in every dialog and menu, one `dev_item_label` line for custom widgets. Named actions
+  only where there is no item (diff lines, virtual list rows). `LWGH_DEV_CHANGES` is gone (its options are actions).
 
 ## 11. Open questions
 

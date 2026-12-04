@@ -17,6 +17,8 @@ bool e2e_gui_available(const char* test);
 // Runs the GUI with `--no-ini [--repo <repo>] --script "<script>;state:<file>;exit"` (repo may be null) and an empty
 // gh config (never the user's GitHub login). Fails the test with the GUI's log when it doesn't exit with 0.
 bool e2e_run(const char* repo, const char* script, E2eRun* out);
+// Same with an expected exit code (2 failed step, 3 timeout) and the script timeout; no state dump is required.
+bool e2e_run_ex(const char* repo, const char* script, E2eRun* out, int want_exit, u32 timeout_ms);
 void e2e_free(E2eRun* r);
 // A member of the final state ("" / 0 when missing).
 const char* e2e_str(const E2eRun* r, const char* key);

@@ -166,15 +166,13 @@ Ownership: P1 owns `app/dev_script.*` (new) and `main_gui.cpp` flags, and may ad
 `src/git`, `src/gh` and security-relevant app code it finds (small, listed); P4 owns `theme.*`, the view files and
 dialogs for UI fixes, `diff_view.*` (image diffs), assets / README. Overlaps are merged by the orchestrator.
 
-### P1 `dev-script` - scripted GUI input + end-to-end tests
+### P1 `dev-script` - scripted GUI input + end-to-end tests (done, branch `dev-script`)
 
-- One `--script "<steps>"` dev harness (replaces `LWGH_DEV_CHANGES`, and subsumes `--view` / `--open` /
-  `--demo-dialog` as step kinds): key chords, typing, named dev actions registered by views (select file / line,
-  open dialog, press a dialog button, switch tab, pick a branch ...), `wait:idle` (tasks + refresh done), `shot:<png>`,
-  `state:<file>` (JSON dump of UI + snapshot state), `exit`. Real input ignored while scripting.
-- End-to-end tests driven from `lw-gh-tests` (spawn the GUI on a temp repo + local bare origin, run a script, check
-  the repo with git): partial commit, amend + undo, discard lines, stash + restore, new branch leave / bring, merge
-  conflict resolve + continue, revert from History, fetch / pull / push / publish branch, clone from a local URL.
+Landed: `--script` / `--script-file` (`app/dev_script*.{h,cpp}`, DESIGN.md §8; `LWGH_DEV_CHANGES` replaced by actions,
+`--open` / `--view` also as `open:` / `view:` steps) and `tests/test_e2e*.cpp` (11 tests). Open:
+
+- `--demo-dialog` stays a start-up flag (demo mode is chosen before the first frame), not a step.
+- New views / dialogs: label custom `InvisibleButton` widgets with `dev_item_label` so scripts can click them.
 
 ### P2 `perf` - big repositories
 
