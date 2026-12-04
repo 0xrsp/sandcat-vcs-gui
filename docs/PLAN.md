@@ -131,13 +131,7 @@ lines, hunk, all; Recycle Bin or an explicit permanent delete on drives without 
 path, stash all + "Stashed changes" view (`changes_stash.cpp`), identity prompt (`changes_dialogs.cpp`), conflicts
 view + in-progress banners. Open follow-ups:
 
-- Files too big for the Recycle Bin on a fixed drive: `git_recycle_paths` (B) runs SHFileOperation without an owner
-  window, so the shell's "delete permanently?" prompt comes from the worker thread. Needs an owner hwnd parameter
-  (or IFileOperation with a sink that reports non-recyclable items so the GUI can ask in-app).
-- Conflicted rows in the Changes list still show (inert) checkboxes; `git am` in progress is only reported.
 - Co-authors are plain "Name <email>" lines (no GitHub user lookup); the commit draft is shared by all repositories.
-- G: "Amend commit" from the history context menu can reuse the commit box's amend toggle (needs a small
-  `commit_box_amend()` entry point).
 
 ### G `history` - owns `view_history.cpp`, `view_compare.cpp` (+ new files of its own) (done, branch `history`)
 
@@ -155,9 +149,7 @@ Landed (2026-12-04, branch `toolbar-github`): repository picker, add / create / 
 branch picker + branch dialogs, sync button with auto fetch, CI checks + pull request, gh banners + sign-in, fork
 behaviour, repository settings (DESIGN.md §6.7). Open:
 
-- Clone / publish only talk to github.com (no host choice for Enterprise accounts yet; URL clones work anywhere).
 - Status-only refresh for watcher events (today every file change rebuilds the whole snapshot).
-- F5 doesn't re-poll CI checks of a finished commit (the popover's Refresh does).
 
 ## Phase 3 - hardening and polish (4 workstreams in parallel)
 
@@ -191,20 +183,21 @@ decided against (DESIGN.md §10). Follow-ups for other owners:
 
 - P2: output caps (or streaming) for `git log` pages, `git_diff_revs_all`, `cat-file blob` and `--paginate` calls
   (today only the 4 GiB table limit bounds a hostile commit message / blob).
-- P4: show the target host in the CI check row tooltip (details URLs come from third-party CI apps); escape `##`
-  in ImGui labels built from file / branch names (`Ignore all *.x##y files`), or use `###` IDs.
 
-### P4 `polish` - UI and features
+### P4 `polish` - UI and features (done, branch `polish`)
 
-- Hide the commit box and include checkboxes while resolving conflicts; disabled primary button contrast; empty
-  picker sections leave a blank row; conflicted rows without inert checkboxes; `git am` continue / abort.
-- `git_recycle_paths` with an owner window (IFileOperation + sink, ask in-app for non-recyclable items).
-- `commit_box_amend()` for History's "Amend commit"; squash merge prefill from SQUASH_MSG if still needed.
-- F5 re-polls CI checks; sync of one repository doesn't block another repository's sync button.
-- Image diffs (WIC: PNG / JPG / GIF / BMP side by side / swipe), word-level emphasis review.
-- App icon (assets/icon.svg -> .ico via a tools script like ez-pc-bench's make_icon.ps1), README with screenshots
-  (docs/img), Help > About with versions of git / gh.
-- Clone / publish host choice for Enterprise accounts (gh hosts from auth status).
+Landed: commit box + include checkboxes hidden while resolving (`conflicts_resolving`), readable disabled primary
+buttons (`theme_primary_push`), summary as wide as the description (counter inside), no blank picker rows, `git am`
+continue / skip / abort (`GSEQ_AM`), per-repository sync state, F5 re-polls checks + the pull request,
+`git_recycle_paths_ex` (IFileOperation sink, in-app "delete permanently?"), History "Amend commit"
+(`commit_box_amend`) and SQUASH_MSG prefill after History's staged squash, image diffs (`image_view.*`: 2-up / swipe /
+onion skin), whole-word change emphasis, app icon (`assets/`, `tools/make_icon.ps1`) + version resource + About,
+GitHub Enterprise host choice in clone / publish, README + `docs/img`, checks details host in the tooltip, `##` in
+names kept in labels (`ui_label_esc`). Open:
+
+- Image diffs: animated GIFs show their first frame; no zoom / pan for images larger than the pane (scaled to fit);
+  SVG is text (diffed as text).
+- The clone dialog's URL tab expands `owner/name` on github.com only (the host selector is on the GitHub tab).
 
 ### Not planned yet / notes
 

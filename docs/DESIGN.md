@@ -141,6 +141,11 @@ and its error is shown verbatim.
 | Stash / compare | `git diff <a> <b> -- <path>` |
 
 Files over a size / line limit come back `too_large` (the view offers "show anyway"); binary files `binary`.
+Binary image files (png, jpg / jpeg / jfif, gif, bmp, ico, tif / tiff, webp) are shown by `app/image_view.*` instead
+of the placeholder when the caller passes `DiffViewOpts.image` (where the two versions come from: Changes = `HEAD` vs
+the working file, History = `<sha>^1` vs `<sha>`, stash = `<stash>^1` vs the stash / its untracked commit): bytes
+from `git_blob_bytes` / `git_worktree_bytes` (50 MB cap) on a read task, WIC decode to RGBA there (icons: the largest
+frame; over 4096 px scaled down; over 16384 px refused), D3D11 textures created on the UI thread, one pair cached.
 
 Partial commits (GitHub Desktop's model): every changed file in the Changes list has a selection - all, none, or a
 set of selected `+` / `-` lines. Commit = rebuild the index for exactly that selection, then `git commit`:
@@ -197,7 +202,8 @@ layout (§6.6).
   `layout.*` (regions, filled through a `ViewTable` of view functions: the real `g_views` or the demo's),
   `views.h` (every view function + command handler Phase 2 fills, one file per view), `hotkeys.*` (command table with
   handlers + key chords; menus print from it), `tasks.*`, widgets (`widgets.*` small ones, `file_list.*`,
-  `diff_view.*`, `filter_list.*`, `modal.*` incl. the error dialog), `options_ui.cpp`, `external.*` (editor / shell /
+  `diff_view.*`, `image_view.*` (image diffs), `filter_list.*`, `modal.*` incl. the error dialog), `version.h` (About,
+  version resource), `options_ui.cpp`, `external.*` (editor / shell /
   Explorer / browser via `proc_spawn`), `demo.*` (`--demo`: sample data through the real widgets).
   Changes tab: `view_changes.cpp` (list + diff + context menus + banners), `commit_box.cpp`, `changes_dialogs.cpp`
   (discard / identity / ignore / undo), `changes_stash.cpp`, `view_conflicts.cpp`, shared through `changes_ui.h`;
@@ -208,11 +214,13 @@ layout (§6.6).
   "ours / theirs": merge = current branch / the merged branch (MERGE_MSG), rebase = the branch rebased onto (branch
   at `onto`) / the branch being rebased (`head_name`), cherry-pick / revert = current branch / the commit, stash
   pop = current branch / the stash. Text conflicts without markers count as resolved and are staged by Continue;
-  delete conflicts need a choice.
+  delete conflicts need a choice. `git am` sessions get the same view (continue / skip this patch / abort). While
+  resolving, the commit box and the include checkboxes are hidden (`conflicts_resolving`).
 - **Diff view**: rows are precomputed per file (unified: one per line; split: context on both sides, a removed run
   paired with the following added run, empty filler cells); only visible rows are drawn, and only the visible
   columns of each line are expanded (tabs, control characters), so 100k-line files and very long lines cost the same
-  as small ones. Changed-word emphasis = the paired lines minus their common prefix / suffix. The line selection is
+  as small ones. Changed-word emphasis = the paired lines minus their common prefix / suffix, widened to whole words
+  (a change inside an identifier marks the identifier). The line selection is
   the caller's (callbacks), so the view never owns commit state.
 - **History** (`view_history.cpp`, `view_compare.cpp`, `history_*.cpp`, `commit_list.*`): the list is `git log
   --skip=N --max-count=M <sha>` pages of a fixed tip sha (never `HEAD`, so pages line up while commits arrive), page
@@ -282,7 +290,8 @@ shared header. Everything that runs git / gh is in `toolbar_logic.*` / `github_l
   (GF_DIVERGED) opens Merge / Rebase. GF_REJECTED / GF_STALE_LEASE open "pull first" / "fetch first" guidance,
   GF_AUTH on an https GitHub URL the sign-in suggestion. Force push = `--force-with-lease` with the snapshot's sha of
   the upstream tracking ref, confirmed unless `confirm_force_push` is off. While running, the button shows the task's
-  label + git's progress line, a bar, and a cancel x.
+  label + git's progress line, a bar, and a cancel x. One sync per repository (a small slot table keyed by path): a
+  running sync of one repository doesn't block another's button.
 - **Auto fetch**: every `auto_fetch_minutes` since FETCH_HEAD's time (or the last attempt) for the selected
   repository, silent (an auth failure is shown once per session). Opening a repository that wasn't fetched for that
   long fetches right away (as Desktop).
@@ -290,7 +299,9 @@ shared header. Everything that runs git / gh is in `toolbar_logic.*` / `github_l
   (earliest due wins) instead of drawing frames: auto fetch, checks polling.
 - **CI checks**: for HEAD when it is on the remote (upstream, not ahead) and gh has an account for origin's host;
   loaded once per sha and re-polled every 45 s only while pending and the window is in the foreground
-  (`ghl_checks_due`). Nothing ran -> no indicator. The popover lists name, state, duration and opens details URLs.
+  (`ghl_checks_due`); F5 loads them again (also finished ones) together with the pull request. Nothing ran -> no
+  indicator. The popover lists name, state, duration and opens details URLs (http / https only; the tooltip names
+  the host: they come from third-party CI apps).
 - **Pull requests**: the open PR of the branch is looked up (read task) when the branch or its remote sha changes and
   shown as a "#N" chip; Ctrl+R opens it, else the compare URL (`ghl_pr_target`: forks with behaviour "parent" target
   the parent's default branch, everything else origin's). An unpublished branch asks to publish first.
@@ -301,6 +312,9 @@ shared header. Everything that runs git / gh is in `toolbar_logic.*` / `github_l
 - **Publish**: owner = the signed-in user or one of their orgs (`gh_orgs_list`), name cleaned to GitHub's
   characters, private by default. An existing "origin" must be explicitly re-pointed (checkbox) and is checked before
   anything is created on GitHub. Unborn branches only get the remote.
+- **GitHub Enterprise**: when gh has accounts on other hosts, the clone dialog's list tab and the publish dialog
+  show a host selector (`ghl_hosts`: github.com first, then gh's hosts); the list, orgs, sign-in and credentials
+  follow the chosen host.
 - **Sign-in**: an explanation dialog (the command, the one-time code, gh's "Authenticate Git" question), then
   `gh_auth_login` on a task with a waiting state (cancel kills the console), then the re-checked outcome; the app-wide
   login state is refreshed after.
@@ -330,7 +344,7 @@ shared header. Everything that runs git / gh is in `toolbar_logic.*` / `github_l
 | Create / view pull request (browser) | P2 |
 | Open in editor / shell / Explorer, view on GitHub | P1 (external) + P2 menus |
 | Options: editor, shell, theme, git identity | P1 + P2 |
-| Image diffs, split diff | split P1; image diff P3 |
+| Image diffs, split diff | split P1; image diff P3 (2-up / swipe / onion skin) |
 | Avatars, PR list, issues, interactive history rewriting | not planned |
 
 ## 8. Testing
@@ -455,6 +469,19 @@ shared header. Everything that runs git / gh is in `toolbar_logic.*` / `github_l
   `GIT_CONFIG_PARAMETERS`.
 - Unprivileged symlinks need Developer Mode; junctions (FSCTL_SET_REPARSE_POINT on an empty folder) don't, which is
   how `tests/test_security.cpp` builds "a folder in the repository that points outside".
+- SHFileOperation with FOF_ALLOWUNDO deletes files it can't recycle (too big for the bin, network / removable drive)
+  for good under FOF_NOCONFIRMATION, or asks with a shell dialog (FOF_WANTNUKEWARNING) owned by the calling thread.
+  IFileOperation calls the sink's PreDeleteItem first: TSF_DELETE_RECYCLE_IF_POSSIBLE is missing exactly when the item
+  would be destroyed, and a failing return stops the operation before it (`tests/test_recycle.cpp` checks this on
+  `\\localhost\<drive>$`, which has no Recycle Bin).
+- `git rebase --continue` refuses a `git am` session ("It looks like 'git am' is in progress"), although both use
+  `rebase-apply/`: `rebase-apply/applying` tells them apart and `git am --continue / --skip / --abort` drive it.
+- ImGui labels end at "##" (the rest is the ID; "###" replaces the whole ID): a branch named `a##b` in a MenuItem /
+  Button label shows "a" and changes the ID. A zero-width space between the '#' (Inter has U+200B, zero advance)
+  keeps the display and defuses the marker. Modal titles here are drawn up to "##" too.
+- ImGui's BeginDisabled fades a filled button and its text together (alpha 0.38): primary buttons became unreadable
+  on every theme. Pushing Style.Alpha back to `DisabledAlphaBackup` inside the disabled block restores full alpha for
+  custom muted colors.
 
 ## 10. Decision log
 
@@ -509,6 +536,12 @@ shared header. Everything that runs git / gh is in `toolbar_logic.*` / `github_l
   (`ssh-add`, `ssh -T git@host` once). GitHub over HTTPS needs no prompt; an in-app prompt would show
   server-controlled text (keyboard-interactive) in trusted-looking UI and pop up during background fetches; and it
   can't be tested without an SSH server. Failures keep ssh's message (`GF_AUTH` for publickey).
+- 2026-12-04 - Polish (P4): while an operation is in progress or files are unmerged the commit box and the include
+  checkboxes are hidden (the conflicts view's Continue commits). Recycle Bin moves from the GUI use
+  `git_recycle_paths_ex` (IFileOperation + progress sink vetoing permanent deletes) and ask in-app; the old
+  SHFileOperation function stays for other callers. Image diffs decode with WIC on a worker and keep one texture pair
+  (the one on screen); one sync per repository instead of one app-wide. Disabled primary buttons get their own muted
+  colors instead of ImGui's alpha fade. User strings in ImGui labels go through `ui_label_esc`.
 
 ## 11. Open questions
 
