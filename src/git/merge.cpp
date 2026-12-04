@@ -1,7 +1,6 @@
 #include "git/merge.h"
-#include "core/file.h"
 #include "git/git.h"
-#include <windows.h>
+#include "git/repo.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -60,14 +59,6 @@ u8 merge_outcome(const ProcResult* r) {
     if (has(r->out, "Already up to date") || has(r->out, "Already up-to-date")) return GO_UP_TO_DATE;
     if (has(r->out, "Fast-forward")) return GO_FAST_FORWARD;
     return GO_MERGED;
-}
-
-bool git_dir_has(const char* git_dir, const char* rel) {
-    char p[2048];
-    snprintf(p, sizeof(p), "%s/%s", git_dir, rel);
-    wchar_t w[2048];
-    if (!wide_from_utf8(w, ARRAY_COUNT(w), p)) return false;
-    return GetFileAttributesW(w) != INVALID_FILE_ATTRIBUTES;
 }
 
 u8 resolve_op(const char* repo, u8 op) { return op == GSEQ_AUTO ? git_seq_in_progress(repo) : op; }
@@ -186,38 +177,29 @@ bool git_reset(const char* repo, u8 mode, const char* rev, Err* err) {
 
 u8 git_seq_in_progress(const char* repo) {
     const char* args[] = { "rev-parse", "--absolute-git-dir" };
-    ProcResult r;
-    if (!git_simple(repo, args, ARRAY_COUNT(args), &r)) {
-        proc_result_free(&r);
+    char dir[4096];
+    GitRepoState s;
+    if (!git_out_line(repo, args, ARRAY_COUNT(args), dir, sizeof(dir), nullptr) || !git_repo_state_read(dir, &s, nullptr))
         return GSEQ_NONE;
+    u8 op = GSEQ_NONE;
+    switch (s.op) {
+    case GIT_OP_REBASE:
+    case GIT_OP_AM: op = GSEQ_REBASE; break;            // rebase-apply/ (git rebase --continue / --abort)
+    case GIT_OP_CHERRY_PICK: op = GSEQ_CHERRY_PICK; break;
+    case GIT_OP_REVERT: op = GSEQ_REVERT; break;
+    case GIT_OP_MERGE: op = GSEQ_MERGE; break;
     }
-    char dir[1024];
-    u32 len = r.out.count < sizeof(dir) ? r.out.count : 0;
-    memcpy(dir, r.out.data, len);
-    while (len && (dir[len - 1] == '\n' || dir[len - 1] == '\r')) --len;
-    dir[len] = 0;
-    proc_result_free(&r);
-    if (!len) return GSEQ_NONE;
-    if (git_dir_has(dir, "rebase-merge") || git_dir_has(dir, "rebase-apply")) return GSEQ_REBASE;
-    if (git_dir_has(dir, "CHERRY_PICK_HEAD")) return GSEQ_CHERRY_PICK;
-    if (git_dir_has(dir, "REVERT_HEAD")) return GSEQ_REVERT;
-    if (git_dir_has(dir, "MERGE_HEAD")) return GSEQ_MERGE;
-    // A multi-commit cherry-pick / revert stopped between picks keeps only the sequencer directory.
-    // Its todo lines are "pick <sha> ..." or "revert <sha> ...".
-    if (git_dir_has(dir, "sequencer/todo")) {
-        char p[1100];
+    if (op == GSEQ_NONE && s.sequencer) {
+        // A multi-commit cherry-pick / revert stopped between picks keeps only the sequencer directory. Its todo
+        // lines are "pick <sha> ..." or "revert <sha> ...".
+        char p[4200];
+        Vec<char> todo = {};
         snprintf(p, sizeof(p), "%s/sequencer/todo", dir);
-        wchar_t w[1100];
-        char head[8] = {};
-        if (wide_from_utf8(w, ARRAY_COUNT(w), p)) {
-            if (FILE* f = _wfopen(w, L"rb")) {
-                fread(head, 1, sizeof(head) - 1, f);
-                fclose(f);
-            }
-        }
-        return strncmp(head, "revert", 6) == 0 ? GSEQ_REVERT : GSEQ_CHERRY_PICK;
+        if (git_read_file(p, 16, &todo)) op = todo.count >= 6 && !memcmp(todo.data, "revert", 6) ? GSEQ_REVERT : GSEQ_CHERRY_PICK;
+        vec_free(&todo);
     }
-    return GSEQ_NONE;
+    git_repo_state_free(&s);
+    return op;
 }
 
 const char* git_seq_name(u8 op) {

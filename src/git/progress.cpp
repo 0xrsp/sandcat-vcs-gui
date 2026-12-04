@@ -1,4 +1,5 @@
 #include "git/progress.h"
+#include "core/text.h"
 #include "git/git.h"
 #include <string.h>
 
@@ -93,16 +94,6 @@ u32 clean_line(const char* s, u32 len, char* out, u32 cap) {
     while (n && out[n - 1] == ' ') --n;
     out[n] = 0;
     return n;
-}
-
-// Copies at most cap-1 bytes without cutting a UTF-8 sequence.
-void copy_utf8(char* out, u32 cap, const char* s, u32 len) {
-    if (len >= cap) {
-        len = cap - 1;
-        while (len && ((u8)s[len] & 0xC0) == 0x80) --len;
-    }
-    memcpy(out, s, len);
-    out[len] = 0;
 }
 
 bool starts(const char* s, u32 len, const char* p) {
@@ -218,7 +209,7 @@ static void finish_line(GitProgress* p) {
             }
         }
     }
-    copy_utf8(p->text, sizeof(p->text), clean, n);
+    text_copy(p->text, sizeof(p->text), clean, n);
     if (p->fn) p->fn(p->user, p->fraction, p->text);
 }
 

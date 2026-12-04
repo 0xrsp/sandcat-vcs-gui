@@ -2,6 +2,7 @@
 #include "core/file.h"
 #include "git/git.h"
 #include "git/merge.h"
+#include "git/repo.h"
 #include <windows.h>
 #include <stdio.h>
 #include <string.h>
@@ -74,22 +75,6 @@ u8 push_outcome(const ProcResult* r) {
         line = *end ? end + 1 : end;
     }
     return any && all_same ? GO_UP_TO_DATE : GO_DONE;
-}
-
-// `git symbolic-ref -q --short HEAD` into out; false when detached / unborn-less / failed.
-bool current_branch(const char* repo, char* out, u32 cap) {
-    const char* args[] = { "symbolic-ref", "-q", "--short", "HEAD" };
-    ProcResult r;
-    bool ok = git_simple(repo, args, ARRAY_COUNT(args), &r);
-    u32 len = ok ? r.out.count : 0;
-    while (len && (r.out.data[len - 1] == '\n' || r.out.data[len - 1] == '\r')) --len;
-    ok = ok && len && len < cap;
-    if (ok) {
-        memcpy(out, r.out.data, len);
-        out[len] = 0;
-    }
-    proc_result_free(&r);
-    return ok;
 }
 
 // ---- partial clone cleanup ----
@@ -262,7 +247,7 @@ bool git_push(const char* repo, const GitPushOpts* o, const GitNetOpts* net, Git
     if (o->branch) {
         if (!git_arg_ok(o->branch) || strlen(o->branch) >= sizeof(branch)) return bad_arg("branch", o->branch, out, err);
         strcpy_s(branch, o->branch);
-    } else if (!current_branch(repo, branch, sizeof(branch))) {
+    } else if (!git_head_branch(repo, branch, sizeof(branch))) {
         err_set(err, "HEAD is not on a branch: nothing to push");
         if (out) *out = { GF_ERROR, GO_DONE };
         return false;

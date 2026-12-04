@@ -1,5 +1,6 @@
 #include "core/proc.h"
 #include "core/file.h"
+#include "core/text.h"
 #include "core/timer.h"
 #include <windows.h>
 #include <shellapi.h>
@@ -25,17 +26,6 @@ static wchar_t* wide_dup(const char* s) {
     wchar_t* w = (wchar_t*)malloc((size_t)n * sizeof(wchar_t));
     if (w) MultiByteToWideChar(CP_UTF8, 0, s, -1, w, n);
     return w;
-}
-
-static void cbuf_append(Vec<char>* v, const char* s, u32 n) {
-    if (!vec_reserve(v, v->count + n + 1)) return;
-    memcpy(v->data + v->count, s, n);
-    v->count += n;
-    v->data[v->count] = 0;
-}
-
-static void cbuf_terminate(Vec<char>* v) {
-    if (vec_reserve(v, v->count + 1)) v->data[v->count] = 0;
 }
 
 void proc_quote_arg(Vec<wchar_t>* cmd, const wchar_t* arg) {
@@ -149,6 +139,8 @@ struct PipeReader {
     Vec<char>* buf;
     void (*cb)(void* user, const char* data, u32 len);
     void* user;
+    u64 max;                    // 0 = no limit; over it: *over = true, reading stops
+    std::atomic<bool>* over;
 };
 struct PipeWriter {
     HANDLE pipe;
@@ -162,8 +154,12 @@ static DWORD WINAPI reader_thread(void* p) {
     char chunk[16384];
     DWORD got = 0;
     while (ReadFile(r->pipe, chunk, sizeof(chunk), &got, nullptr) && got) {
-        cbuf_append(r->buf, chunk, got);
+        text_append(r->buf, chunk, got);
         if (r->cb) r->cb(r->user, chunk, got);
+        if (r->max && r->buf->count > r->max) {
+            r->over->store(true);
+            break;      // the caller kills the tree; a child blocked on a full pipe dies with it
+        }
     }
     return 0;
 }
@@ -189,8 +185,8 @@ static void set_error(ProcResult* r, const char* what) {
 
 bool proc_run(const ProcOpts* o, ProcResult* r) {
     *r = {};
-    cbuf_terminate(&r->out);
-    cbuf_terminate(&r->err);
+    text_terminate(&r->out);
+    text_terminate(&r->err);
 
     wchar_t* wexe = wide_dup(o->exe ? o->exe : "");
     wchar_t exe[MAX_PATH * 2];
@@ -283,8 +279,9 @@ bool proc_run(const ProcOpts* o, ProcResult* r) {
     ResumeThread(pi.hThread);
     CloseHandle(pi.hThread);
 
-    PipeReader ro = { out_r, &r->out, nullptr, nullptr };
-    PipeReader re = { err_r, &r->err, o->on_stderr, o->user };
+    std::atomic<bool> over{ false };
+    PipeReader ro = { out_r, &r->out, nullptr, nullptr, o->max_stdout, &over };
+    PipeReader re = { err_r, &r->err, o->on_stderr, o->user, 0, nullptr };
     PipeWriter wi = { in_w, o->stdin_data, o->stdin_data ? o->stdin_size : 0 };
     HANDLE threads[3] = {};
     u32 nthreads = 0;
@@ -308,8 +305,13 @@ bool proc_run(const ProcOpts* o, ProcResult* r) {
             snprintf(r->error, sizeof(r->error), "timed out after %u ms", o->timeout_ms);
             break;
         }
+        if (over.load()) break;
     }
-    if (r->cancelled || r->timed_out) {
+    if (over.load()) {      // also when the child exited on its own after the reader stopped: output is missing
+        r->out_limited = true;
+        snprintf(r->error, sizeof(r->error), "output larger than %llu bytes", (unsigned long long)o->max_stdout);
+    }
+    if (r->cancelled || r->timed_out || r->out_limited) {
         if (job) TerminateJobObject(job, 1);
         else TerminateProcess(pi.hProcess, 1);
         WaitForSingleObject(pi.hProcess, 5000);
@@ -329,9 +331,13 @@ bool proc_run(const ProcOpts* o, ProcResult* r) {
     if (out_r) CloseHandle(out_r);
     if (err_r) CloseHandle(err_r);
     if (job) CloseHandle(job);
-    cbuf_terminate(&r->out);
-    cbuf_terminate(&r->err);
-    return !r->cancelled && !r->timed_out && code == 0;
+    text_terminate(&r->out);
+    text_terminate(&r->err);
+    if (!r->out_limited && over.load()) {   // the reader stopped after the poll loop ended
+        r->out_limited = true;
+        snprintf(r->error, sizeof(r->error), "output larger than %llu bytes", (unsigned long long)o->max_stdout);
+    }
+    return !r->cancelled && !r->timed_out && !r->out_limited && code == 0;
 }
 
 void proc_result_free(ProcResult* r) {

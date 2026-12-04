@@ -87,6 +87,7 @@ bool git_run(const GitRun* g, ProcResult* r) {
     o.user = g->user;
     o.cancel = g->cancel;
     o.timeout_ms = g->timeout_ms;
+    o.max_stdout = g->max_stdout;
     const bool ok = proc_run(&o, r);
     free(args);
     free(env);
@@ -99,6 +100,29 @@ bool git_simple(const char* cwd, const char* const* args, u32 arg_count, ProcRes
     g.args = args;
     g.arg_count = arg_count;
     return git_run(&g, r);
+}
+
+bool git_out_line(const char* cwd, const char* const* args, u32 arg_count, char* out, u32 cap, Err* err) {
+    if (cap) out[0] = 0;
+    ProcResult r;
+    if (!git_simple(cwd, args, arg_count, &r)) {
+        git_err(err, &r);
+        proc_result_free(&r);
+        return false;
+    }
+    u32 len = r.out.count;
+    while (len && (r.out.data[len - 1] == '\n' || r.out.data[len - 1] == '\r' || r.out.data[len - 1] == ' ' ||
+                   r.out.data[len - 1] == '\t'))
+        --len;
+    const bool ok = len && len < cap;
+    if (ok) {
+        memcpy(out, r.out.data, len);
+        out[len] = 0;
+    } else {
+        err_set(err, len ? "git %s: output too long (%u bytes)" : "git %s printed nothing", arg_count ? args[0] : "", len);
+    }
+    proc_result_free(&r);
+    return ok;
 }
 
 void git_err(Err* err, const ProcResult* r) {
@@ -120,6 +144,11 @@ void git_error_text(const ProcResult* r, char* out, u32 cap) {
         n += take;
         out[n] = 0;
     };
+    // Stopped by us for its output size: git's partial output is not a message.
+    if (r->out_limited) {
+        put(r->error, (u32)strlen(r->error));
+        return;
+    }
     const char* err = r->err.data ? r->err.data : "";
     // Pass 1: fatal / error lines only.
     for (const char* line = err; *line;) {

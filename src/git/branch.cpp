@@ -1,5 +1,6 @@
 #include "git/branch.h"
 #include "git/git.h"
+#include "git/repo.h"
 #include "git/stash.h"
 #include <stdio.h>
 #include <string.h>
@@ -26,21 +27,6 @@ bool run_op(const char* repo, const char* const* args, u32 n, GitOpResult* out, 
     proc_result_free(&r);
     set_ok(out, GO_DONE);
     return true;
-}
-
-// stdout of a git command, trimmed, into out; false on failure / empty / too long.
-bool git_line(const char* repo, const char* const* args, u32 n, char* out, u32 cap) {
-    ProcResult r;
-    bool ok = git_simple(repo, args, n, &r);
-    u32 len = ok ? r.out.count : 0;
-    while (len && (r.out.data[len - 1] == '\n' || r.out.data[len - 1] == '\r')) --len;
-    ok = ok && len && len < cap;
-    if (ok) {
-        memcpy(out, r.out.data, len);
-        out[len] = 0;
-    }
-    proc_result_free(&r);
-    return ok;
 }
 
 } // namespace
@@ -122,8 +108,7 @@ bool git_switch(const char* repo, const GitSwitchOpts* o, GitOpResult* out, Err*
         }
         // GDM_LEAVE: stash everything for the current branch.
         char branch[512] = {};
-        const char* sym[] = { "symbolic-ref", "-q", "--short", "HEAD" };
-        git_line(repo, sym, ARRAY_COUNT(sym), branch, sizeof(branch));
+        git_head_branch(repo, branch, sizeof(branch));      // "" when detached
         char msg[600];
         snprintf(msg, sizeof(msg), "%s%s", GIT_STASH_MARKER, branch);
         GitStashPushOpts so = {};
@@ -137,7 +122,7 @@ bool git_switch(const char* repo, const GitSwitchOpts* o, GitOpResult* out, Err*
         if (sr.outcome != GO_NOTHING) {
             stashed = true;
             const char* rp[] = { "rev-parse", "--verify", "-q", "stash@{0}" };
-            git_line(repo, rp, ARRAY_COUNT(rp), stash_sha, sizeof(stash_sha));
+            git_out_line(repo, rp, ARRAY_COUNT(rp), stash_sha, sizeof(stash_sha), nullptr);
         }
     }
 

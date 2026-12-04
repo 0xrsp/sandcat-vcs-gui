@@ -1,4 +1,5 @@
 #include "gh/gh.h"
+#include "core/text.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -170,29 +171,9 @@ bool gh_json_next_value(const char* t, u32 len, u32* pos, u32* start, u32* end) 
     return true;
 }
 
-u32 gh_text_add(Vec<char>* text, const char* s) {
-    if (!text->count && !vec_push(text, (char)0)) return 0;
-    if (!s || !s[0]) return 0;
-    const u32 n = (u32)strnlen(s, 1u << 20);
-    if (n >= 0xFFFFFFFFu - text->count - 1 || !vec_reserve(text, text->count + n + 1)) return 0;
-    const u32 off = text->count;
-    memcpy(text->data + off, s, n);
-    text->data[off + n] = 0;
-    text->count += n + 1;
-    return off;
-}
+u32 gh_text_add(Vec<char>* text, const char* s) { return text_add(text, s, s ? (u32)strnlen(s, 1u << 20) : 0); }
 
-void gh_copy(char* dst, u32 cap, const char* src) {
-    if (!cap) return;
-    if (!src) src = "";
-    u32 n = (u32)strnlen(src, cap);
-    if (n >= cap) {
-        n = cap - 1;
-        while (n && ((u8)src[n] & 0xC0) == 0x80) --n;     // don't split a UTF-8 sequence
-    }
-    memcpy(dst, src, n);
-    dst[n] = 0;
-}
+void gh_copy(char* dst, u32 cap, const char* src) { text_copy_str(dst, cap, src); }
 
 static bool digits_at(const char* s, u32 n, i32* out) {
     i32 v = 0;

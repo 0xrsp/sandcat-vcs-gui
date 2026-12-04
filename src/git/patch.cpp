@@ -1,4 +1,5 @@
 #include "git/patch.h"
+#include "core/text.h"
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
@@ -109,22 +110,13 @@ DiffSelState diff_sel_hunk_state(const DiffSelection* s, const DiffFile* f, u32 
 
 namespace {
 
-void put(Vec<char>* o, const char* s, u32 n) {
-    if (!n || !vec_reserve(o, o->count + n + 1)) return;
-    memcpy(o->data + o->count, s, n);
-    o->count += n;
-    o->data[o->count] = 0;
-}
-
-void puts_(Vec<char>* o, const char* s) { put(o, s, (u32)strlen(s)); }
-
 void putf(Vec<char>* o, const char* fmt, ...) {
     char buf[256];
     va_list ap;
     va_start(ap, fmt);
     const int n = vsnprintf(buf, sizeof(buf), fmt, ap);
     va_end(ap);
-    if (n > 0) put(o, buf, (u32)n < sizeof(buf) ? (u32)n : (u32)sizeof(buf) - 1);
+    if (n > 0) text_append(o, buf, (u32)n < sizeof(buf) ? (u32)n : (u32)sizeof(buf) - 1);
 }
 
 enum PatchMode { PM_STAGE, PM_DISCARD };
@@ -142,10 +134,10 @@ bool line_noeol(const DiffFile* f, u32 i, u32 hunk_end) {
 
 void put_line(Vec<char>* o, char prefix, const DiffFile* f, u32 line, bool noeol) {
     const DiffLine* l = &f->lines.data[line];
-    put(o, &prefix, 1);
-    if (l->text < f->text.count && l->len <= f->text.count - l->text) put(o, f->text.data + l->text, l->len);
-    puts_(o, "\n");
-    if (noeol) puts_(o, "\\ No newline at end of file\n");
+    text_append(o, &prefix, 1);
+    if (l->text < f->text.count && l->len <= f->text.count - l->text) text_append(o, f->text.data + l->text, l->len);
+    text_append_str(o, "\n");
+    if (noeol) text_append_str(o, "\\ No newline at end of file\n");
 }
 
 u32 mode_or_default(u32 m) { return m ? m : 0100644; }
@@ -157,26 +149,26 @@ void patch_put_path(Vec<char>* out, const char* prefix, const char* path) {
     for (const u8* p = (const u8*)path; *p; ++p)
         if (*p < 0x20 || *p == '"' || *p == '\\' || *p == 0x7f || *p == ' ') quote = true;
     if (!quote) {
-        puts_(out, prefix);
-        puts_(out, path);
+        text_append_str(out, prefix);
+        text_append_str(out, path);
         return;
     }
-    puts_(out, "\"");
-    puts_(out, prefix);
+    text_append_str(out, "\"");
+    text_append_str(out, prefix);
     for (const u8* p = (const u8*)path; *p; ++p) {
         const u8 c = *p;
         switch (c) {
-        case '"': puts_(out, "\\\""); break;
-        case '\\': puts_(out, "\\\\"); break;
-        case '\t': puts_(out, "\\t"); break;
-        case '\n': puts_(out, "\\n"); break;
-        case '\r': puts_(out, "\\r"); break;
+        case '"': text_append_str(out, "\\\""); break;
+        case '\\': text_append_str(out, "\\\\"); break;
+        case '\t': text_append_str(out, "\\t"); break;
+        case '\n': text_append_str(out, "\\n"); break;
+        case '\r': text_append_str(out, "\\r"); break;
         default:
             if (c < 0x20 || c >= 0x7f) putf(out, "\\%03o", c);
-            else put(out, (const char*)p, 1);
+            else text_append(out, (const char*)p, 1);
         }
     }
-    puts_(out, "\"");
+    text_append_str(out, "\"");
 }
 
 static bool build(const DiffFile* f, const DiffSelection* s, PatchMode mode, Vec<char>* out, Err* err) {
@@ -203,54 +195,54 @@ static bool build(const DiffFile* f, const DiffSelection* s, PatchMode mode, Vec
     if (mode == PM_STAGE) {
         const bool renamed = (f->status == DFS_RENAMED || f->status == DFS_COPIED) && strcmp(path, old_path);
         const char* a = renamed ? old_path : path;
-        puts_(&o, "diff --git ");
+        text_append_str(&o, "diff --git ");
         patch_put_path(&o, "a/", a);
-        puts_(&o, " ");
+        text_append_str(&o, " ");
         patch_put_path(&o, "b/", path);
-        puts_(&o, "\n");
+        text_append_str(&o, "\n");
         if (is_new) {
             putf(&o, "new file mode %o\n--- /dev/null\n+++ ", mode_or_default(f->new_mode));
             patch_put_path(&o, "b/", path);
-            puts_(&o, "\n");
+            text_append_str(&o, "\n");
         } else if (is_del && all) {
             putf(&o, "deleted file mode %o\n--- ", mode_or_default(f->old_mode));
             patch_put_path(&o, "a/", path);
-            puts_(&o, "\n+++ /dev/null\n");
+            text_append_str(&o, "\n+++ /dev/null\n");
         } else {
             if (f->old_mode && f->new_mode && f->old_mode != f->new_mode && !is_del)
                 putf(&o, "old mode %o\nnew mode %o\n", f->old_mode, f->new_mode);
             if (renamed) {
                 const bool copy = f->status == DFS_COPIED;
-                puts_(&o, copy ? "copy from " : "rename from ");
+                text_append_str(&o, copy ? "copy from " : "rename from ");
                 patch_put_path(&o, "", old_path);
-                puts_(&o, copy ? "\ncopy to " : "\nrename to ");
+                text_append_str(&o, copy ? "\ncopy to " : "\nrename to ");
                 patch_put_path(&o, "", path);
-                puts_(&o, "\n");
+                text_append_str(&o, "\n");
             }
-            puts_(&o, "--- ");
+            text_append_str(&o, "--- ");
             patch_put_path(&o, "a/", a);
-            puts_(&o, "\n+++ ");
+            text_append_str(&o, "\n+++ ");
             patch_put_path(&o, "b/", path);
-            puts_(&o, "\n");
+            text_append_str(&o, "\n");
         }
     } else {
         // Applied in reverse to the working-tree file `path`.
-        puts_(&o, "diff --git ");
+        text_append_str(&o, "diff --git ");
         patch_put_path(&o, "a/", path);
-        puts_(&o, " ");
+        text_append_str(&o, " ");
         patch_put_path(&o, "b/", path);
-        puts_(&o, "\n");
+        text_append_str(&o, "\n");
         if (is_del) {
             // The file is gone from the working tree: reversing a deletion re-creates it with the selected lines.
             putf(&o, "deleted file mode %o\n--- ", mode_or_default(f->old_mode));
             patch_put_path(&o, "a/", path);
-            puts_(&o, "\n+++ /dev/null\n");
+            text_append_str(&o, "\n+++ /dev/null\n");
         } else {
-            puts_(&o, "--- ");
+            text_append_str(&o, "--- ");
             patch_put_path(&o, "a/", path);
-            puts_(&o, "\n+++ ");
+            text_append_str(&o, "\n+++ ");
             patch_put_path(&o, "b/", path);
-            puts_(&o, "\n");
+            text_append_str(&o, "\n");
         }
     }
 

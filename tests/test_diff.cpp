@@ -1,6 +1,8 @@
 #include "test.h"
 #include "git/diff.h"
 #include "git/git.h"
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 // ---- helpers ----
@@ -515,4 +517,40 @@ TEST(test_diff_run_bytes, "diff run: blob and working-tree bytes, empty tree") {
     CHECK(diff_path_ok("a/b c.txt") && !diff_path_ok("../x") && !diff_path_ok("a/../x") && !diff_path_ok("C:x") &&
           !diff_path_ok("/abs") && !diff_path_ok(""));
     CHECK(diff_rev_ok("HEAD~1") && !diff_rev_ok("-x") && !diff_rev_ok(""));
+}
+
+TEST(test_diff_run_stream_limit, "diff run: max_bytes stops git while reading (commit, revs, worktree)") {
+    char dir[1024];
+    test_repo("diff_stream", true, dir, sizeof(dir));
+    // ~3 MB of distinct lines: the diff text is larger than the file.
+    const u32 lines = 60000;
+    char* big = (char*)malloc((size_t)lines * 64);
+    u32 n = 0;
+    for (u32 i = 0; i < lines; ++i) n += (u32)snprintf(big + n, 64, "line %u of a large generated file\n", i);
+    big[n] = 0;
+    test_write(dir, "big.txt", big);
+    test_git(dir, "add", "big.txt", nullptr);
+    test_git(dir, "commit", "-q", "-m", "big", nullptr);
+    free(big);
+    DiffOpts o = {};
+    o.context = -1;
+    o.max_bytes = 64 * 1024;
+    DiffFile f;
+    Err err = {};
+    CHECKF(git_diff_commit(dir, "HEAD", "big.txt", nullptr, &o, &f, &err), "%s", err.msg);
+    CHECK(f.too_large && f.lines.count == 0 && f.hunks.count == 0 && str_is(&f, f.path, "big.txt"));
+    diff_file_free(&f);
+    CHECKF(git_diff_revs(dir, "HEAD~1", "HEAD", "big.txt", nullptr, &o, &f, &err), "%s", err.msg);
+    CHECK(f.too_large && f.lines.count == 0 && str_is(&f, f.path, "big.txt"));
+    diff_file_free(&f);
+    // Working tree: the file itself is small now, HEAD's version is big (deleted lines).
+    test_write(dir, "big.txt", "small\n");
+    CHECKF(git_diff_worktree(dir, "big.txt", nullptr, &o, &f, &err), "%s", err.msg);
+    CHECK(f.too_large && f.lines.count == 0);
+    diff_file_free(&f);
+    // Under the limit: parsed as usual.
+    o.max_bytes = 16u << 20;
+    CHECK(git_diff_commit(dir, "HEAD", "big.txt", nullptr, &o, &f, &err));
+    CHECK(!f.too_large && f.status == DFS_ADDED && f.added == lines);
+    diff_file_free(&f);
 }

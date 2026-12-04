@@ -56,7 +56,8 @@ struct DiffOpts {
     bool ignore_whitespace;     // -w
     bool no_renames;            // --no-renames (default: -M rename detection)
     i32 context;                // -U<n>; negative = git's default (3)
-    u64 max_bytes;              // a file's diff text over this -> too_large (0 = no limit)
+    u64 max_bytes;              // a file's diff text over this -> too_large (0 = no limit). The one-file runners stop
+                                // git once its output passes it (status then MODIFIED / RENAMED, no hunks)
     u32 max_lines;              // more diff lines than this -> too_large (0 = no limit)
 };
 
@@ -97,11 +98,12 @@ bool git_diff_revs_all(const char* repo, const char* rev_a, const char* rev_b, c
 bool git_blob_bytes(const char* repo, const char* rev, const char* path, u64 max_bytes, Vec<u8>* out, Err* err);
 bool git_worktree_bytes(const char* repo, const char* path, u64 max_bytes, Vec<u8>* out, Err* err);
 
-// The empty tree's object id for this repository's hash (sha1 / sha256), via `git hash-object -t tree --stdin`.
+// The empty tree's object id for this repository's hash (sha1 / sha256): `git rev-parse --show-object-format` +
+// git_empty_tree_id (git/repo.h; callers holding a GitRepoInfo can use that directly, without a process).
 bool diff_empty_tree(const char* repo, char* out, u32 cap, Err* err);
 // Whether `rev` is safe to pass as a git argument (non-empty, no leading '-', no control characters).
 bool diff_rev_ok(const char* rev);
 // Whether `path` is a plain repository-relative path (non-empty, not absolute, no drive / stream ':', no "..").
 bool diff_path_ok(const char* path);
-// HEAD has no commit yet (unborn branch): `git rev-parse --verify -q HEAD` exits 1 without a message.
+// HEAD has no commit yet (unborn branch): git_head_commit (git/repo.h) says so.
 bool diff_head_unborn(const char* repo);

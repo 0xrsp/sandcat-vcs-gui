@@ -1,5 +1,6 @@
 #include "git/commit.h"
 #include "core/file.h"
+#include "core/text.h"
 #include "git/diff.h"
 #include "git/git.h"
 #include <windows.h>
@@ -9,15 +10,6 @@
 static const char k_identity_msg[] = "Git identity missing: set your name and email (user.name / user.email) before committing";
 
 namespace {
-
-void vput(Vec<char>* o, const char* s, u32 n) {
-    if (!vec_reserve(o, o->count + n + 1)) return;
-    if (n) memcpy(o->data + o->count, s, n);
-    o->count += n;
-    o->data[o->count] = 0;
-}
-
-void vputs(Vec<char>* o, const char* s) { vput(o, s, (u32)strlen(s)); }
 
 bool is_space(char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; }
 
@@ -39,23 +31,6 @@ bool has_line(const char* msg, u32 len, const char* line) {
         b = e + 1;
     }
     return false;
-}
-
-// stdout of a successful git run, trailing newlines trimmed, into out (cap bytes).
-bool git_line(const char* repo, const char* const* args, u32 argc, char* out, u32 cap, Err* err) {
-    ProcResult r;
-    if (!git_simple(repo, args, argc, &r)) {
-        git_err(err, &r);
-        proc_result_free(&r);
-        return false;
-    }
-    u32 n = r.out.count;
-    while (n && is_space(r.out.data[n - 1])) --n;
-    if (n >= cap) n = cap - 1;
-    memcpy(out, r.out.data, n);
-    out[n] = 0;
-    proc_result_free(&r);
-    return true;
 }
 
 void env_utf8(const wchar_t* name, char* out, u32 cap) {
@@ -123,11 +98,11 @@ bool git_identity_check(const char* repo, GitIdentity* out, Err* err) {
 
 void git_commit_message_build(const char* message, const char* const* coauthors, u32 count, Vec<char>* out) {
     out->count = 0;
-    vput(out, "", 0);
+    text_append(out, "", 0);
     const char* msg = message ? message : "";
     u32 len = (u32)strlen(msg);
     while (len && is_space(msg[len - 1])) --len;
-    vput(out, msg, len);
+    text_append(out, msg, len);
     bool any = false;
     for (u32 i = 0; i < count; ++i) {
         if (!coauthors[i] || !coauthors[i][0] || strchr(coauthors[i], '\n')) continue;
@@ -147,14 +122,14 @@ void git_commit_message_build(const char* message, const char* const* coauthors,
                 if (!is_trailer_line(msg + b, msg + e)) trailers = false;
                 b = e + 1;
             }
-            vputs(out, len == 0 ? "" : trailers ? "\n" : "\n\n");
+            text_append_str(out, len == 0 ? "" : trailers ? "\n" : "\n\n");
             any = true;
         } else {
-            vputs(out, "\n");
+            text_append_str(out, "\n");
         }
-        vputs(out, line);
+        text_append_str(out, line);
     }
-    vputs(out, "\n");
+    text_append_str(out, "\n");
 }
 
 bool git_commit_create(const char* repo, const GitCommitOpts* o, GitCommitResult* out, Err* err) {
@@ -191,7 +166,7 @@ bool git_commit_create(const char* repo, const GitCommitOpts* o, GitCommitResult
     }
     proc_result_free(&r);
     const char* rp[] = { "rev-parse", "--verify", "HEAD" };
-    return git_line(repo, rp, ARRAY_COUNT(rp), out->sha, sizeof(out->sha), err);
+    return git_out_line(repo, rp, ARRAY_COUNT(rp), out->sha, sizeof(out->sha), err);
 }
 
 void git_commit_undo_free(GitCommitUndo* u) {
@@ -203,7 +178,7 @@ bool git_commit_undo(const char* repo, GitCommitUndo* out, Err* err) {
     *out = {};
     char line[512];
     const char* rl[] = { "rev-list", "--parents", "-n", "1", "HEAD", "--" };
-    if (!git_line(repo, rl, ARRAY_COUNT(rl), line, sizeof(line), err)) {
+    if (!git_out_line(repo, rl, ARRAY_COUNT(rl), line, sizeof(line), err)) {
         if (diff_head_unborn(repo)) err_set(err, "there is no commit to undo");
         return false;
     }
@@ -229,11 +204,11 @@ bool git_commit_undo(const char* repo, GitCommitUndo* out, Err* err) {
     }
     u32 n = r.out.count;
     while (n && is_space(r.out.data[n - 1])) --n;
-    vput(&out->message, r.out.data ? r.out.data : "", n);
+    text_append(&out->message, r.out.data ? r.out.data : "", n);
     proc_result_free(&r);
 
     if (parent[0]) {
-        const char* rs[] = { "reset", "-q", "--soft", parent };
+        const char* rs[] = { "reset", "-q", "--soft", parent, "--" };
         if (!git_simple(repo, rs, ARRAY_COUNT(rs), &r)) {
             git_err(err, &r);
             proc_result_free(&r);
@@ -246,11 +221,11 @@ bool git_commit_undo(const char* repo, GitCommitUndo* out, Err* err) {
     char ref[512];
     const char* sr[] = { "symbolic-ref", "-q", "HEAD" };
     Err tmp;
-    if (!git_line(repo, sr, ARRAY_COUNT(sr), ref, sizeof(ref), &tmp) || strncmp(ref, "refs/", 5) != 0) {
+    if (!git_out_line(repo, sr, ARRAY_COUNT(sr), ref, sizeof(ref), &tmp) || strncmp(ref, "refs/", 5) != 0) {
         err_set(err, "cannot undo the first commit on a detached HEAD");
         return false;
     }
-    const char* ur[] = { "update-ref", "-d", ref, out->sha };
+    const char* ur[] = { "update-ref", "-d", "--", ref, out->sha };
     if (!git_simple(repo, ur, ARRAY_COUNT(ur), &r)) {
         git_err(err, &r);
         proc_result_free(&r);

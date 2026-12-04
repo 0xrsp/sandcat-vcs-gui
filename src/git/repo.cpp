@@ -5,30 +5,13 @@
 #include <stdlib.h>
 #include <string.h>
 
-// ---- shared helpers ----
+// ---- shared helpers (core/text.h) ----
 
-u32 git_text_add(Vec<char>* text, const char* s, u32 len) {
-    if (text->count == 0) {
-        if (!vec_reserve(text, 256)) return 0;
-        text->data[text->count++] = 0;
-    }
-    if (!len) return 0;
-    if (text->count > 0xFFFFFFFFu - len - 1) return 0;
-    if (!vec_reserve(text, text->count + len + 1)) return 0;
-    const u32 off = text->count;
-    memcpy(text->data + off, s, len);
-    text->data[off + len] = 0;
-    text->count += len + 1;
-    return off;
-}
+u32 git_text_add(Vec<char>* text, const char* s, u32 len) { return text_add(text, s, len); }
 
-u32 git_text_add_str(Vec<char>* text, const char* s) { return s ? git_text_add(text, s, (u32)strlen(s)) : 0; }
+u32 git_text_add_str(Vec<char>* text, const char* s) { return text_add_str(text, s); }
 
-bool git_str_list_contains(const GitStrList* l, const char* s) {
-    for (u32 i = 0; i < l->items.count; ++i)
-        if (!strcmp(git_str_list_get(l, i), s)) return true;
-    return false;
-}
+bool git_str_list_contains(const GitStrList* l, const char* s) { return text_list_find(&l->items, &l->text, s) != ~0u; }
 
 void git_str_list_free(GitStrList* l) {
     vec_free(&l->items);
@@ -36,37 +19,7 @@ void git_str_list_free(GitStrList* l) {
 }
 
 bool git_read_file(const char* path, u32 max_bytes, Vec<char>* out, bool* truncated) {
-    out->count = 0;
-    if (truncated) *truncated = false;
-    const u32 wcap = (u32)strlen(path) + 1;
-    wchar_t* w = (wchar_t*)malloc(sizeof(wchar_t) * wcap);
-    if (!w) return false;
-    const bool conv = wide_from_utf8(w, wcap, path) > 0;
-    HANDLE h = conv ? CreateFileW(w, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
-                                  OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr)
-                    : INVALID_HANDLE_VALUE;
-    free(w);
-    if (h == INVALID_HANDLE_VALUE) return false;
-    bool ok = vec_reserve(out, 1);
-    while (ok) {
-        if (out->count >= max_bytes) {
-            char probe;
-            DWORD got = 0;
-            if (truncated && ReadFile(h, &probe, 1, &got, nullptr) && got) *truncated = true;
-            break;
-        }
-        u32 want = max_bytes - out->count;
-        if (want > 1u << 20) want = 1u << 20;
-        if (!vec_reserve(out, out->count + want + 1)) { ok = false; break; }
-        DWORD got = 0;
-        if (!ReadFile(h, out->data + out->count, want, &got, nullptr)) { ok = false; break; }
-        if (!got) break;
-        out->count += got;
-    }
-    CloseHandle(h);
-    if (ok) out->data[out->count] = 0;
-    else out->count = 0;
-    return ok;
+    return text_read_file(path, max_bytes, out, truncated);
 }
 
 // ---- open / discover ----
@@ -155,22 +108,57 @@ bool read_head(const char* path, GitRepoInfo* out, Err* err) {
     }
     proc_result_free(&r);
 
-    const char* verify[] = { "rev-parse", "-q", "--verify", "HEAD" };
-    if (git_simple(path, verify, ARRAY_COUNT(verify), &r)) {
-        RpLine l = {};
-        if (split_lines(r.out.data, r.out.count, &l, 1) && l.len) out->head_sha = git_text_add(&out->text, l.s, l.len);
-    } else if (r.started && r.exit_code == 1) {
-        out->unborn = true;
-    } else {
-        git_err(err, &r);
-        proc_result_free(&r);
-        return false;
-    }
-    proc_result_free(&r);
+    char sha[80];
+    if (!git_head_commit(path, sha, sizeof(sha), &out->unborn, err)) return false;
+    out->head_sha = git_text_add_str(&out->text, sha);
     return true;
 }
 
 } // namespace
+
+bool git_head_branch(const char* repo, char* out, u32 cap) {
+    const char* args[] = { "symbolic-ref", "-q", "--short", "HEAD" };
+    return git_out_line(repo, args, ARRAY_COUNT(args), out, cap, nullptr);
+}
+
+bool git_head_commit(const char* repo, char* out, u32 cap, bool* unborn, Err* err) {
+    *unborn = false;
+    if (cap) out[0] = 0;
+    const char* args[] = { "rev-parse", "-q", "--verify", "HEAD" };
+    ProcResult r;
+    const bool ok = git_simple(repo, args, ARRAY_COUNT(args), &r);
+    if (ok) {
+        RpLine l = {};
+        if (split_lines(r.out.data, r.out.count, &l, 1) && l.len && l.len < cap) {
+            memcpy(out, l.s, l.len);
+            out[l.len] = 0;
+        }
+    } else if (r.started && !r.cancelled && !r.timed_out && r.exit_code == 1) {
+        *unborn = true;     // -q --verify: exit 1 without a message
+    } else {
+        git_err(err, &r);
+    }
+    proc_result_free(&r);
+    return ok || *unborn;
+}
+
+bool git_object_format(const char* repo, u8* out, Err* err) {
+    *out = GIT_OBJECT_SHA1;
+    char fmt[32];
+    const char* args[] = { "rev-parse", "--show-object-format" };
+    if (!git_out_line(repo, args, ARRAY_COUNT(args), fmt, sizeof(fmt), err)) return false;
+    if (!strcmp(fmt, "sha256")) *out = GIT_OBJECT_SHA256;
+    else if (strcmp(fmt, "sha1")) {
+        err_set(err, "unknown object format '%s'", fmt);
+        return false;
+    }
+    return true;
+}
+
+const char* git_empty_tree_id(u8 object_format) {
+    return object_format == GIT_OBJECT_SHA256 ? "6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321"
+                                              : "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+}
 
 bool git_repo_open(const char* path, GitRepoInfo* out, Err* err) {
     *out = {};
@@ -387,25 +375,8 @@ bool git_repo_state_read(const char* git_dir, GitRepoState* out, Err* err) {
 bool git_repo_state(const char* repo, GitRepoState* out, Err* err) {
     *out = {};
     const char* args[] = { "rev-parse", "--absolute-git-dir" };
-    ProcResult r;
-    if (!git_simple(repo, args, ARRAY_COUNT(args), &r)) {
-        git_err(err, &r);
-        proc_result_free(&r);
-        return false;
-    }
-    RpLine l = {};
     char dir[4096];
-    const bool got = split_lines(r.out.data, r.out.count, &l, 1) && l.len && l.len < sizeof(dir);
-    if (got) {
-        memcpy(dir, l.s, l.len);
-        dir[l.len] = 0;
-    }
-    proc_result_free(&r);
-    if (!got) {
-        err_set(err, "git rev-parse --absolute-git-dir returned nothing");
-        return false;
-    }
-    return git_repo_state_read(dir, out, err);
+    return git_out_line(repo, args, ARRAY_COUNT(args), dir, sizeof(dir), err) && git_repo_state_read(dir, out, err);
 }
 
 void git_repo_state_free(GitRepoState* s) {
