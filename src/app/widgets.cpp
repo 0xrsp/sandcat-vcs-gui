@@ -549,6 +549,58 @@ i32 ui_empty_state(u8 icon, const char* title, const char* text, const UiEmptyAc
     return result;
 }
 
+// ---- dialog forms ----------------------------------------------------------------------------------------------
+
+void ui_form_label(const char* text) {
+    ImGui::PushFont(g_fonts.medium, 0.0f);
+    ImGui::TextUnformatted(text);
+    ImGui::PopFont();
+}
+
+void ui_form_hint(const char* text) {
+    ImGui::PushStyleColor(ImGuiCol_Text, g_pal.on_surface_variant);
+    ImGui::PushTextWrapPos(0.0f);
+    ImGui::TextUnformatted(text);
+    ImGui::PopTextWrapPos();
+    ImGui::PopStyleColor();
+}
+
+void ui_form_gap() { ImGui::Dummy(ImVec2(0.0f, ui_px(8))); }
+
+void ui_form_note(u8 kind, const char* text) {
+    static const u8 icons[] = { ICON_INFO, ICON_CHECK, ICON_WARN, ICON_ERROR };
+    const ImVec4 col = kind == BANNER_SUCCESS ? g_pal.ok : kind == BANNER_WARN ? g_pal.warn : kind == BANNER_ERROR ? g_pal.error : g_pal.primary;
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    const f32 is = ui_px(14), lh = ImGui::GetTextLineHeight();
+    ui_icon(ImGui::GetWindowDrawList(), icons[kind < 4 ? kind : 0], ImVec2(floorf(p.x + is * 0.5f), floorf(p.y + lh * 0.5f)), is, ui_col(col));
+    ImGui::SetCursorScreenPos(ImVec2(p.x + is + ui_px(8), p.y));
+    ImGui::PushTextWrapPos(0.0f);
+    ImGui::TextUnformatted(text);
+    ImGui::PopTextWrapPos();
+}
+
+bool ui_path_field(const char* id, const char* hint, char* buf, u32 cap) {
+    ImGui::PushID(id);
+    const f32 bw = ImGui::CalcTextSize("Choose...").x + ImGui::GetStyle().FramePadding.x * 2.0f;
+    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - bw - ui_px(8));
+    ImGui::InputTextWithHint("##path", hint, buf, cap);
+    ImGui::SameLine(0.0f, ui_px(8));
+    const bool pressed = ImGui::Button("Choose...");
+    ImGui::PopID();
+    return pressed;
+}
+
+void ui_spinner(f32 size) {
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    ImGui::Dummy(ImVec2(size, size));
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const ImVec2 c(p.x + size * 0.5f, p.y + size * 0.5f);
+    const f32 r = size * 0.4f, a = (f32)fmod(ImGui::GetTime() * 5.0, IM_PI * 2.0);
+    dl->AddCircle(c, r, ui_col(alpha(g_pal.on_surface_variant, 0.25f)), 24, fmaxf(1.5f, size * 0.12f));
+    dl->PathArcTo(c, r, a, a + IM_PI * 0.6f, 12);
+    dl->PathStroke(ui_col(g_pal.primary), fmaxf(1.5f, size * 0.12f));
+}
+
 u8 ui_progress_button(const char* id, const char* label, ImVec2 size, bool busy, f32 fraction, const char* busy_text) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 a = ImGui::GetCursorScreenPos(), z(a.x + size.x, a.y + size.y);

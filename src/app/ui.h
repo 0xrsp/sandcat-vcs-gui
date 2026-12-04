@@ -22,6 +22,7 @@ struct UiDevFlags {
     bool demo;
     char demo_dialog[32];
     bool split;
+    char open[1100];                // --open <name>: a real dialog once the repository is ready (views.h views_dev_open)
 };
 void ui_dev_flags(const UiDevFlags* f);
 

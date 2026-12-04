@@ -1,10 +1,14 @@
 #include "app/layout.h"
 #include "app/app.h"
+#include "app/repo.h"
 #include "app/settings.h"
+#include "app/toolbar_ui.h"
 #include "app/views.h"
 #include "app/widgets.h"
 #include "git/git.h"
 #include <math.h>
+#include <stdio.h>
+#include <string.h>
 
 static void real_banners() {
     if (!g_git.ok) {
@@ -17,7 +21,24 @@ static void real_banners() {
     github_banners();
 }
 
+// --open <name>: a dialog / popup to open once the repository is ready (dev screenshots, see views.h).
+static char s_dev_open[1100];
+static u32 s_dev_frames;
+
+void views_dev_open(const char* name) { snprintf(s_dev_open, sizeof(s_dev_open), "%s", name ? name : ""); }
+
+static void dev_open_poll() {
+    if (!s_dev_open[0]) return;
+    const u8 st = repo_state();
+    if (st == REPO_OPENING || (st == REPO_READY && (!repo_snap() || repo_refreshing())) || ++s_dev_frames < 3) return;
+    if (!toolbar_dev_open(s_dev_open) && !repo_dev_open(s_dev_open) && !branch_dev_open(s_dev_open) && !github_dev_open(s_dev_open)) {
+        if (!strcmp(s_dev_open, "repo-settings")) cmd_repo_settings();
+    }
+    s_dev_open[0] = 0;
+}
+
 static void real_dialogs() {
+    dev_open_poll();
     repo_dialogs();
     branch_dialogs();
     changes_dialogs();

@@ -70,6 +70,17 @@ struct UiEmptyAction {
 };
 i32 ui_empty_state(u8 icon, const char* title, const char* text, const UiEmptyAction* actions, u32 action_count);
 
+// ---- dialog forms ----------------------------------------------------------------------------------------------
+void ui_form_label(const char* text);       // field label (medium weight), a little space above when not first
+void ui_form_hint(const char* text);        // dim wrapped text
+void ui_form_gap();                         // vertical space between field groups
+// Icon (BannerKind colour) + wrapped text, e.g. validation results under a field.
+void ui_form_note(u8 kind, const char* text);
+// Full-width text field with a "Choose..." button at its right. True when the button was pressed.
+bool ui_path_field(const char* id, const char* hint, char* buf, u32 cap);
+// A small round spinner (indeterminate work) at the cursor, `size` tall; keeps frames coming via tasks_busy.
+void ui_spinner(f32 size);
+
 enum ProgressButtonResult : u8 { PROGBTN_NONE, PROGBTN_CLICKED, PROGBTN_CANCEL };
 // A button that turns into a progress bar while `busy` (fraction < 0 = indeterminate) with a cancel x at the right.
 u8 ui_progress_button(const char* id, const char* label, ImVec2 size, bool busy, f32 fraction, const char* busy_text);

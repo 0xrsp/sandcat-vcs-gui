@@ -146,19 +146,13 @@ contents view.
 
 ### H `toolbar-github` - owns `toolbar.cpp`, `dialogs_repo.cpp`, `dialogs_branch.cpp`, `github_ui.cpp` (+ new files)
 
-Repository picker (grouped by owner, filter, add existing / create new / clone, remove, alias), clone dialog
-(GitHub list via gh + URL tab, destination, progress, fork -> upstream + fork behaviour), create repository dialog,
-publish dialog (owner / org, name, description, private), branch picker (default / recent / other, filter, new,
-rename, delete, switch-with-changes prompt, merge / squash / rebase), sync button (publish branch / fetch / pull N /
-push N, force push confirm, progress + cancel, last fetched, auto fetch), CI checks indicator + list, create / view
-PR, gh sign-in banner + flow, Repository / Branch menus, repository settings (remotes, ignored files, fork behaviour,
-identity).
+Landed (2026-12-04, branch `toolbar-github`): repository picker, add / create / clone / remove / alias, publish,
+branch picker + branch dialogs, sync button with auto fetch, CI checks + pull request, gh banners + sign-in, fork
+behaviour, repository settings (DESIGN.md §6.7). Open:
 
-Notes from D: keep one `GhAuthStatus` per refresh (in the snapshot / app state) and pass it to `gh_auth_for_url`
-(null makes it run `gh auth status` per call). The sign-in console closes as soon as gh exits: the dialog must say
-what happened afterwards (re-checked status, exit code), and tell the user that gh may ask "Authenticate Git with
-your GitHub credentials?" (either answer works here; "yes" edits their global git config). Check fetching can take
-seconds on busy repos (~2 MB for cli/cli): poll only on a worker, only while visible and pending.
+- Clone / publish only talk to github.com (no host choice for Enterprise accounts yet; URL clones work anywhere).
+- Status-only refresh for watcher events (today every file change rebuilds the whole snapshot).
+- F5 doesn't re-poll CI checks of a finished commit (the popover's Refresh does).
 
 ## Phase 3 - hardening and polish (parallel, after Phase 2)
 

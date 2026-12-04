@@ -8,6 +8,7 @@ void filter_list_reset(FilterListState* st) {
     st->filter[0] = 0;
     st->cursor = -1;
     st->focus_filter = true;
+    st->menu_item = -1;
 }
 
 void filter_list_free(FilterListState* st) { vec_free(&st->rows); }
@@ -55,7 +56,7 @@ i32 filter_list_draw(const char* id, FilterListState* st, const FilterListDesc* 
         ImGui::SetKeyboardFocusHere();
         st->focus_filter = false;
     }
-    ImGui::SetNextItemWidth(width);
+    ImGui::SetNextItemWidth(d->filter_width > 0.0f ? d->filter_width : width);
     const bool edited = ImGui::InputTextWithHint("##filter", d->hint ? d->hint : "Filter", st->filter, sizeof(st->filter));
 
     // Visible rows: section headers + matching items.
@@ -130,6 +131,11 @@ i32 filter_list_draw(const char* id, FilterListState* st, const FilterListDesc* 
             if (ImGui::InvisibleButton("##item", ImVec2(w, rh))) chosen = (i32)v;
             if (ImGui::IsItemHovered() && ImGui::GetIO().MouseDelta.x * ImGui::GetIO().MouseDelta.x + ImGui::GetIO().MouseDelta.y * ImGui::GetIO().MouseDelta.y > 0.0f)
                 st->cursor = r;
+            if (d->menu && ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
+                st->menu_item = (i32)v;
+                st->cursor = r;
+                ImGui::OpenPopup("##item_menu", ImGuiPopupFlags_NoReopen);
+            }
             ImGui::PopID();
             if (st->cursor == r) dl->AddRectFilled(a, ImVec2(a.x + w, a.y + rh), ui_col(g_pal.secondary_container), ui_px(4));
             const f32 cy = floorf(a.y + rh * 0.5f);
@@ -157,6 +163,24 @@ i32 filter_list_draw(const char* id, FilterListState* st, const FilterListDesc* 
         }
     }
     clip.End();
+    // The context menu lives in the list child, opened under the row's ID: open it by the same path here.
+    if (d->menu && st->menu_item >= 0 && (u32)st->menu_item < d->count) {
+        bool open = false;
+        for (u32 r = 0; r < st->rows.count && !open; ++r) {
+            if (st->rows.data[r] != (u32)st->menu_item) continue;
+            ImGui::PushID((int)r);
+            ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(ui_px(8), ui_px(8)));
+            ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ui_px(8), ui_px(6)));
+            if (ImGui::BeginPopup("##item_menu")) {
+                open = true;
+                d->menu(d->user, (u32)st->menu_item);
+                ImGui::EndPopup();
+            }
+            ImGui::PopStyleVar(2);
+            ImGui::PopID();
+        }
+        if (!open) st->menu_item = -1;
+    }
     ImGui::EndChild();
     ImGui::PopStyleColor();
     ImGui::PopStyleVar(2);

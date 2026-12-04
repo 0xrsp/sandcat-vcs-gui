@@ -190,6 +190,7 @@ void ui_init(void* hwnd) {
     if (!s_dev.demo) repo_init(hwnd);
     ImGui::GetStyle().FontScaleMain = g_settings.zoom;
     if (s_dev.split) g_settings.diff_split = true;
+    if (s_dev.open[0] && !s_dev.demo) views_dev_open(s_dev.open);
     if (s_dev.demo) {
         g_app.demo = true;
         demo_init(s_dev.demo_dialog);
