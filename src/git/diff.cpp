@@ -1,6 +1,8 @@
 #include "git/diff.h"
 #include "core/file.h"
+#include "core/text.h"
 #include "git/git.h"
+#include "git/repo.h"
 #include <windows.h>
 #include <stdio.h>
 #include <string.h>
@@ -100,8 +102,7 @@ u32 read_path_token(Span s, bool cut_at_tab, Vec<char>* out) {
         const char* tab = (const char*)memchr(s.p, '\t', s.n);
         if (tab) n = (u32)(tab - s.p);
     }
-    if (n) {
-        vec_reserve(out, n);
+    if (n && vec_reserve(out, n)) {
         memcpy(out->data, s.p, n);
         out->count = n;
     }
@@ -164,21 +165,15 @@ struct Parser {
     u32 max_lines;
 };
 
-u32 text_add(Parser* ps, const char* s, u32 n) {
-    DiffFile* f = ps->f;
-    if (!f->text.count && !vec_push(&f->text, '\0')) {
+// text_add that records out-of-memory (and a table nearing 4 GiB) in the parser.
+u32 ps_text(Parser* ps, const char* s, u32 n) {
+    Vec<char>* t = &ps->f->text;
+    if ((u64)t->count + n + 1 > 0xFFFFFFF0u) {
         ps->oom = true;
         return 0;
     }
-    if (!n) return 0;
-    if ((u64)f->text.count + n + 1 > 0xFFFFFFF0u || !vec_reserve(&f->text, f->text.count + n + 1)) {
-        ps->oom = true;
-        return 0;
-    }
-    const u32 off = f->text.count;
-    memcpy(f->text.data + off, s, n);
-    f->text.data[off + n] = 0;
-    f->text.count += n + 1;
+    const u32 off = text_add(t, s, n);
+    if (!t->count || (n && !off)) ps->oom = true;
     return off;
 }
 
@@ -200,7 +195,7 @@ bool add_line(Parser* ps, u8 kind, u32 old_no, u32 new_no, Span text) {
     l->kind = kind;
     l->old_no = old_no;
     l->new_no = new_no;
-    l->text = text_add(ps, text.p, text.n);
+    l->text = ps_text(ps, text.p, text.n);
     l->len = text.n;
     if (f->hunks.count) ++f->hunks.data[f->hunks.count - 1].line_count;
     return !ps->oom;
@@ -223,7 +218,7 @@ bool parse_section(const char* p, const char* end, const DiffOpts* o, DiffFile* 
         f->too_large = true;
     }
     if (ps.store) vec_reserve(&f->text, (u32)(end - p) + 64);
-    text_add(&ps, "", 0);
+    ps_text(&ps, "", 0);
 
     Vec<char> hdr_a = {}, hdr_b = {}, minus = {}, plus = {}, from = {}, to = {};
     bool have_hdr = false, have_minus = false, have_plus = false, have_from = false, have_to = false;
@@ -397,10 +392,10 @@ bool parse_section(const char* p, const char* end, const DiffOpts* o, DiffFile* 
     const Vec<char>* op = have_from ? &from : (have_minus && !minus_null) ? &minus : (have_plus && !plus_null && minus_null) ? &plus : &hdr_a;
     if (!np->count) np = op;
     if (!op->count) op = np;
-    f->path = text_add(&ps, np->data, np->count);
+    f->path = ps_text(&ps, np->data, np->count);
     f->old_path = (op->count == np->count && (!op->count || memcmp(op->data, np->data, op->count) == 0))
                       ? f->path
-                      : text_add(&ps, op->data, op->count);
+                      : ps_text(&ps, op->data, op->count);
     if (f->status == DFS_MODIFIED && f->old_mode && f->new_mode && (f->old_mode & 0170000) != (f->new_mode & 0170000))
         f->status = DFS_TYPECHANGE;
     if (f->old_mode == 0160000 || f->new_mode == 0160000) f->submodule = true;
@@ -461,30 +456,15 @@ bool diff_rev_ok(const char* rev) {
 }
 
 bool diff_empty_tree(const char* repo, char* out, u32 cap, Err* err) {
-    const char* args[] = { "hash-object", "-t", "tree", "--stdin" };
-    GitRun g = {};
-    g.cwd = repo;
-    g.args = args;
-    g.arg_count = ARRAY_COUNT(args);
-    g.stdin_data = (const u8*)"";
-    g.stdin_size = 0;
-    ProcResult r;
-    if (!git_run(&g, &r)) {
-        git_err(err, &r);
-        proc_result_free(&r);
+    if (cap) out[0] = 0;
+    u8 format;
+    if (!git_object_format(repo, &format, err)) return false;
+    const char* id = git_empty_tree_id(format);
+    if (strlen(id) >= cap) {
+        err_set(err, "buffer too small for the empty tree id");
         return false;
     }
-    u32 n = 0;
-    while (n < r.out.count && n + 1 < cap && ((r.out.data[n] >= '0' && r.out.data[n] <= '9') || (r.out.data[n] >= 'a' && r.out.data[n] <= 'f'))) {
-        out[n] = r.out.data[n];
-        ++n;
-    }
-    out[n] = 0;
-    proc_result_free(&r);
-    if (n < 40) {
-        err_set(err, "git hash-object returned no object id");
-        return false;
-    }
+    memcpy(out, id, strlen(id) + 1);
     return true;
 }
 
@@ -531,18 +511,16 @@ bool diff_path_ok(const char* path) {
 }
 
 bool diff_head_unborn(const char* repo) {
-    const char* args[] = { "rev-parse", "--verify", "-q", "HEAD" };
-    ProcResult r;
-    const bool ok = git_simple(repo, args, ARRAY_COUNT(args), &r);
-    const bool unborn = !ok && r.started && r.exit_code == 1;
-    proc_result_free(&r);
-    return unborn;
+    char sha[80];
+    bool unborn = false;
+    return git_head_commit(repo, sha, sizeof(sha), &unborn, nullptr) && unborn;
 }
 
 namespace {
 
-// Runs git, accepting exit codes <= max_ok_code; stdout in r.
-bool run_diff(const char* repo, const DiffArgs* d, u32 max_ok_code, ProcResult* r, Err* err) {
+// Runs git, accepting exit codes <= max_ok_code; stdout in r. max_stdout (0 = none): over it git is stopped and the
+// call succeeds with r->out_limited set (the caller reports too_large).
+bool run_diff(const char* repo, const DiffArgs* d, u32 max_ok_code, u64 max_stdout, ProcResult* r, Err* err) {
     static const char* env[] = { "GIT_LITERAL_PATHSPECS=1" };
     GitRun g = {};
     g.cwd = repo;
@@ -550,7 +528,9 @@ bool run_diff(const char* repo, const DiffArgs* d, u32 max_ok_code, ProcResult* 
     g.arg_count = d->n;
     g.env = env;
     g.env_count = 1;
+    g.max_stdout = max_stdout;
     git_run(&g, r);
+    if (r->out_limited) return true;
     if (!r->started || r->cancelled || r->timed_out || r->exit_code > max_ok_code) {
         git_err(err, r);
         return false;
@@ -574,18 +554,10 @@ void pick_file(DiffSet* set, const char* path, DiffFile* out) {
 
 // Re-points f->path (and old_path) at the given names when the output had none (no changes).
 void ensure_paths(DiffFile* f, const char* path, const char* old_path) {
-    if (!f->text.count) vec_push(&f->text, '\0');
-    if (f->path && f->text.data[f->path]) return;
-    auto add = [&](const char* s) -> u32 {
-        const u32 n = (u32)strlen(s);
-        if (!n || !vec_reserve(&f->text, f->text.count + n + 1)) return 0;
-        const u32 off = f->text.count;
-        memcpy(f->text.data + off, s, n + 1);
-        f->text.count += n + 1;
-        return off;
-    };
-    f->path = add(path);
-    f->old_path = old_path && old_path[0] && strcmp(old_path, path) ? add(old_path) : f->path;
+    text_add(&f->text, "", 0);
+    if (f->path && f->path < f->text.count && f->text.data[f->path]) return;
+    f->path = text_add_str(&f->text, path);
+    f->old_path = old_path && old_path[0] && strcmp(old_path, path) ? text_add_str(&f->text, old_path) : f->path;
 }
 
 // Parses the output, picks `path`. An empty output is "no changes".
@@ -598,13 +570,19 @@ bool finish(const ProcResult* r, const char* path, const char* old_path, const D
     return ok;
 }
 
-bool file_size(const char* repo, const char* path, u64* size) {
-    char full[2048];
-    snprintf(full, sizeof(full), "%s\\%s", repo, path);
-    wchar_t w[2048];
-    if (!wide_from_utf8(w, ARRAY_COUNT(w), full)) return false;
-    for (wchar_t* c = w; *c; ++c)
+// repo\path as UTF-16 with backslashes; false when it doesn't fit (never a cut path: that could name another file).
+bool worktree_path_w(const char* repo, const char* path, wchar_t* out, u32 cap) {
+    char full[4096];
+    const int n = snprintf(full, sizeof(full), "%s\\%s", repo, path);
+    if (n <= 0 || (u32)n >= sizeof(full) || !wide_from_utf8(out, cap, full)) return false;
+    for (wchar_t* c = out; *c; ++c)
         if (*c == L'/') *c = L'\\';
+    return true;
+}
+
+bool file_size(const char* repo, const char* path, u64* size) {
+    wchar_t w[4096];
+    if (!worktree_path_w(repo, path, w, ARRAY_COUNT(w))) return false;
     WIN32_FILE_ATTRIBUTE_DATA a;
     if (!GetFileAttributesExW(w, GetFileExInfoStandard, &a) || (a.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) return false;
     *size = ((u64)a.nFileSizeHigh << 32) | a.nFileSizeLow;
@@ -647,17 +625,30 @@ bool first_parent(const char* repo, const char* rev, char* parent, u32 cap, Err*
 
 bool diff_two(const char* repo, const char* a, const char* b, const char* path, const char* old_path,
               const DiffOpts* o, DiffFile* out, Err* err) {
+    const bool two_paths = old_path && old_path[0] && strcmp(old_path, path);
     DiffArgs d;
     diff_args_begin(&d, o, false);
     push_arg(&d, a);
     if (b) push_arg(&d, b);
     push_arg(&d, "--");
-    if (old_path && old_path[0] && strcmp(old_path, path)) push_arg(&d, old_path);
+    if (two_paths) push_arg(&d, old_path);
     push_arg(&d, path);
+    // max_bytes is per file section: one path gives one section, a rename without -M two. Output over that many
+    // limits has a section over the limit, so git is stopped there instead of buffering the rest.
+    u64 limit = 0;
+    if (o && o->max_bytes && o->max_bytes < (1ull << 60)) limit = o->max_bytes * (two_paths ? 2 : 1);
     ProcResult r;
-    if (!run_diff(repo, &d, 0, &r, err)) {
+    if (!run_diff(repo, &d, 0, limit, &r, err)) {
         proc_result_free(&r);
         return false;
+    }
+    if (r.out_limited) {
+        proc_result_free(&r);
+        *out = {};
+        out->status = two_paths ? DFS_RENAMED : DFS_MODIFIED;      // not known without the output
+        out->too_large = true;
+        ensure_paths(out, path, old_path);
+        return true;
     }
     const bool ok = finish(&r, path, old_path, o, out, err);
     proc_result_free(&r);
@@ -700,7 +691,7 @@ bool git_diff_untracked(const char* repo, const char* path, const DiffOpts* o, D
     push_arg(&d, path);
     ProcResult r;
     // Exit 1 = differences, but also "error: Could not access 'x'" (then without output).
-    if (!run_diff(repo, &d, 1, &r, err) || (r.exit_code == 1 && !r.out.count)) {
+    if (!run_diff(repo, &d, 1, 0, &r, err) || (r.exit_code == 1 && !r.out.count)) {
         if (r.exit_code == 1) git_err(err, &r);
         proc_result_free(&r);
         return false;
@@ -776,7 +767,7 @@ bool git_diff_revs_all(const char* repo, const char* rev_a, const char* rev_b, c
     push_arg(&d, rev_b);
     push_arg(&d, "--");
     ProcResult r;
-    if (!run_diff(repo, &d, 0, &r, err)) {
+    if (!run_diff(repo, &d, 0, 0, &r, err)) {
         proc_result_free(&r);
         return false;
     }
@@ -840,15 +831,11 @@ bool git_worktree_bytes(const char* repo, const char* path, u64 max_bytes, Vec<u
         err_set(err, "invalid path");
         return false;
     }
-    char full[2048];
-    snprintf(full, sizeof(full), "%s\\%s", repo, path);
-    wchar_t w[2048];
-    if (!wide_from_utf8(w, ARRAY_COUNT(w), full)) {
+    wchar_t w[4096];
+    if (!worktree_path_w(repo, path, w, ARRAY_COUNT(w))) {
         err_set(err, "path too long");
         return false;
     }
-    for (wchar_t* c = w; *c; ++c)
-        if (*c == L'/') *c = L'\\';
     HANDLE h = CreateFileW(w, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
                            OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (h == INVALID_HANDLE_VALUE) {

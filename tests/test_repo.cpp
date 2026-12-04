@@ -288,3 +288,35 @@ TEST(test_repo_text_helpers, "repo: text buffer / string list / file read helper
     CHECK(!git_read_file(test_path(dir, "missing", path, sizeof(path)), 100, &buf));
     vec_free(&buf);
 }
+
+TEST(test_repo_single_facts, "repo: head branch / commit, object format, empty tree, git_out_line") {
+    char dir[1024], v[128];
+    bool unborn = true;
+    Err err = {};
+    test_repo("repo_facts", false, dir, sizeof(dir));
+    CHECK(git_head_branch(dir, v, sizeof(v)) && !strcmp(v, "main"));     // unborn branches have a name too
+    CHECK(git_head_commit(dir, v, sizeof(v), &unborn, &err) && unborn && v[0] == 0);
+    test_write(dir, "a.txt", "a\n");
+    test_git(dir, "add", "a.txt", nullptr);
+    test_git(dir, "commit", "-q", "-m", "a", nullptr);
+    Vec<char> head = {};
+    test_git_out(dir, &head, "rev-parse", "HEAD", nullptr);
+    CHECK(git_head_commit(dir, v, sizeof(v), &unborn, &err) && !unborn && head.data && !strcmp(v, head.data));
+    test_git(dir, "switch", "-q", "--detach", "HEAD", nullptr);
+    CHECK(!git_head_branch(dir, v, sizeof(v)) && v[0] == 0);
+    vec_free(&head);
+    u8 fmt = 9;
+    CHECK(git_object_format(dir, &fmt, &err) && fmt == GIT_OBJECT_SHA1);
+    CHECK(!strcmp(git_empty_tree_id(GIT_OBJECT_SHA1), "4b825dc642cb6eb9a060e54bf8d69288fbee4904"));
+    CHECK(strlen(git_empty_tree_id(GIT_OBJECT_SHA256)) == 64);
+    // Not a repository: errors, no crash.
+    char none[1024];
+    test_dir("repo_facts_none", none, sizeof(none));
+    CHECK(!git_head_commit(none, v, sizeof(v), &unborn, &err) && !unborn && err.msg[0]);
+    CHECK(!git_object_format(none, &fmt, &err));
+    // git_out_line: too small a buffer / no output are failures with a message.
+    const char* args[] = { "rev-parse", "HEAD" };
+    CHECK(!git_out_line(dir, args, 2, v, 8, &err) && strstr(err.msg, "too long"));
+    const char* quiet[] = { "rev-parse", "--quiet" };
+    CHECK(!git_out_line(dir, quiet, 2, v, sizeof(v), &err) && strstr(err.msg, "printed nothing"));
+}

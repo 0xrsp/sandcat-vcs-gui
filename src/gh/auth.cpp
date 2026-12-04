@@ -2,6 +2,7 @@
 #include "core/json.h"
 #include "gh/gh.h"
 #include "gh/remote_url.h"
+#include "git/remote.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -261,6 +262,14 @@ bool gh_auth_for_url(const GhAuthStatus* status, const char* url, char* host_out
         return false;
     }
     gh_copy(host_out, host_cap, u.host);
+    return true;
+}
+
+bool gh_auth_for_url(const GhAuthStatus* status, const char* url, GhCredBuf* buf, GitRemoteAuth* auth) {
+    auth->cred_host = auth->cred_helper = nullptr;
+    if (!gh_auth_for_url(status, url, buf->host, sizeof(buf->host), buf->helper, sizeof(buf->helper))) return false;
+    auth->cred_host = buf->host;
+    auth->cred_helper = buf->helper;
     return true;
 }
 

@@ -1,6 +1,7 @@
 #include "test.h"
 #include "gh/auth.h"
 #include "gh/gh.h"
+#include "git/remote.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -170,5 +171,14 @@ TEST(test_gh_auth_for_url, "gh auth credential override per url") {
         CHECK(host[0] == 0 && helper[0] == 0);
     }
     CHECK(!gh_auth_for_url(&s, "https://github.com/o/r", host, 4, helper, sizeof(helper)));   // host doesn't fit
+    // The GitRemoteAuth form (GitNetOpts.auth).
+    GhCredBuf buf;
+    GitRemoteAuth auth = { "stale", "stale" };
+    CHECK(!gh_auth_for_url(&s, "git@github.com:o/r.git", &buf, &auth) && !auth.cred_host && !auth.cred_helper);
+    if (g_gh.ok) {
+        CHECK(gh_auth_for_url(&s, "https://github.com/o/r.git", &buf, &auth));
+        CHECK(auth.cred_host == buf.host && auth.cred_helper == buf.helper && !strcmp(auth.cred_host, "github.com") &&
+              strstr(auth.cred_helper, "auth git-credential"));
+    }
     gh_auth_free(&s);
 }

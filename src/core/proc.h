@@ -23,6 +23,8 @@ struct ProcOpts {
     std::atomic<bool>* cancel;          // set from any thread: the process tree is killed, result.cancelled = true
     u32 timeout_ms;                     // 0 = none; on expiry the tree is killed, result.timed_out = true
     bool new_console;                   // interactive tools (gh auth login): own visible console, no capture
+    u64 max_stdout;                     // 0 = no limit; once stdout passes this many bytes reading stops and the
+                                        // tree is killed: result.out_limited = true, out keeps what was read
 };
 
 struct ProcResult {
@@ -33,6 +35,7 @@ struct ProcResult {
     bool cancelled;
     bool timed_out;
     char error[256];                    // why it didn't start / was stopped; empty otherwise
+    bool out_limited;                   // stopped because stdout passed ProcOpts.max_stdout
 };
 
 // Runs the process and waits for it. True when it started and exited with code 0 (not cancelled / timed out).

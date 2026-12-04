@@ -64,7 +64,7 @@ See CLAUDE.md (identical rules to peregrine-decomp). Specific here:
 ## 6. Architecture
 
 ```
-src/core   proc (child processes), vec, arena, json, hashmap, strpool, file, timer, sort
+src/core   proc (child processes), vec, arena, json, hashmap, strpool, file, text (string tables), timer, sort
 src/git    run (git_run), repo, status, log, refs, config, diff, patch, index, commit, branch, merge, stash,
            tag, remote (+ progress)
 src/gh     run (gh_run), auth, user, repos, remote_url, checks, pulls
@@ -255,6 +255,12 @@ given in 100 %-pixels (`ui_px`).
 - gh: canned JSON for parsing; live read-only calls only with `LWGH_ONLINE=1`; nothing ever creates GitHub
   repositories in tests.
 - GUI: `--shot` screenshots for visual checks; a `--demo` mode (Phase 1) renders fixed sample data.
+- Runner: every test in a child process of its own (`--one "<label>"` through `core/proc`), `-j N` at a time (default
+  half the logical processors, at most 8; `-j 1` = in-process). A child gets its own temp root from the runner
+  (`LWGH_TEST_ROOT`), prints a `@@lwgh-test-result <checks> <failures>` last line, and is killed after 300 s; a crash
+  / timeout / missing result line is a failure with the child's output. ~24 s parallel vs ~80 s serial (124 tests).
+- `odr: unique type names` scans `src/` and `tests/` (path from `LW_SOURCE_DIR`, `cmake/odr.cmake`) and fails on a
+  struct / enum / union / class name defined at namespace scope in two files outside anonymous namespaces.
 
 ## 9. Knowledge / pitfalls
 
@@ -321,6 +327,13 @@ given in 100 %-pixels (`ui_px`).
   resulting image is emitted as `-x \ No newline` + `+x` (it gains a newline instead of running into the next line).
 - `git update-ref -d HEAD` would delete HEAD itself on a detached HEAD; undoing a root commit deletes the branch ref
   (`symbolic-ref HEAD`) with the old sha as a guard.
+- Refspecs / refs / paths built with `snprintf` into fixed buffers are checked for truncation: a cut
+  `refs/heads/<long name>` is a valid ref name of *another* branch (push / delete would hit it). Too long = refused.
+- `git config <key> <value>` stops option parsing at the key: a value starting with `-` is stored literally.
+- The empty tree ids are constants (`git_empty_tree_id`: sha1 `4b825dc6...`, sha256 `6ef19b41...`); only the object
+  format needs git (`rev-parse --show-object-format`, or `GitRepoInfo.object_format`).
+- A diff stopped at `ProcOpts.max_stdout` reports `too_large` without knowing the file's status (MODIFIED / RENAMED
+  are guesses); the list views have the real status from `status` / `diff-tree`.
 
 ## 10. Decision log
 
@@ -345,6 +358,13 @@ given in 100 %-pixels (`ui_px`).
 - 2026-12-04 - Commits and annotated tags use `--cleanup=whitespace`, not `strip`: there is no comment template in
   a GUI, and `strip` silently drops message lines starting with `#` ("#123 fixes ...").
 - 2026-12-04 - One `GitIdentity` (git/config.h); commit.h reuses it (two same-named structs = silent ODR corruption).
+- 2026-12-04 - Backend cleanup: `core/text.h` holds the string-table / list / builder / bounded-copy helpers
+  (`git_text_*`, `GitStrList`, `git_read_file`, `gh_text_add`, `gh_copy` stay as thin wrappers for existing callers);
+  `GitFailKind` / `GitOutcome` / `GitOpResult` live in `git/git.h`; one-fact helpers (`git_out_line`,
+  `git_head_branch`, `git_head_commit`, `git_object_format`, `git_empty_tree_id`) replace per-file copies; tests run
+  one process per test; an ODR test guards type names.
+- 2026-12-04 - `ProcOpts.max_stdout`: the one-file diff runners stop git once its output passes `DiffOpts.max_bytes`
+  (kill + `too_large`) instead of buffering a huge diff first.
 
 ## 11. Open questions
 

@@ -1,13 +1,10 @@
 // Branch commands: checkout, branch-new, branch-rename, branch-delete.
 #include "cli/cli.h"
+#include "cli/cli_net.h"
 #include "git/branch.h"
 #include "git/git.h"
 #include <stdio.h>
 #include <string.h>
-
-// Defined in cmd_remote.cpp.
-void cli_git_net_init(GitNetOpts* net, int argc, char** argv, const char* repo, const char* remote_or_url);
-void cli_git_progress_end();
 
 static int branch_result(const char* what, bool ok, const GitOpResult& res, const Err& err) {
     cli_git_progress_end();

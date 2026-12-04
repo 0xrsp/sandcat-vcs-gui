@@ -3,16 +3,17 @@
 // classify a folder for "add repository", `git init -b <branch>`, and the in-progress operation (merge / rebase /
 // cherry-pick / revert / am / bisect) read straight from files in the git dir (no process).
 // Also the small helpers shared by the read-side results (git/status.h, log.h, refs.h, config.h): text buffers with
-// u32 offsets (offset 0 = ""), a string list, and a bounded file read.
+// u32 offsets (offset 0 = ""), a string list, and a bounded file read (git names for the core/text.h helpers).
+#include "core/text.h"
 #include "git/git.h"
 
 // ---- shared helpers ----
 
 // Appends s[0..len) + NUL to a result's text buffer (initialising offset 0 = "" first). Returns the offset; 0 for an
-// empty string or out of memory.
+// empty string or out of memory. (= text_add)
 u32 git_text_add(Vec<char>* text, const char* s, u32 len);
 u32 git_text_add_str(Vec<char>* text, const char* s);
-inline const char* git_text_get(const Vec<char>* text, u32 off) { return off < text->count ? text->data + off : ""; }
+inline const char* git_text_get(const Vec<char>* text, u32 off) { return text_get(text, off); }
 
 // A list of strings (shas, branch names): items are offsets into text.
 struct GitStrList {
@@ -69,6 +70,19 @@ bool git_repo_check(const char* path, u8* kind, GitRepoInfo* info, Err* err);
 
 // `git init -q [-b <branch>] -- <dir>` (dir is created when missing; branch null / "" = git's default).
 bool git_init(const char* dir, const char* branch, Err* err);
+
+// ---- single facts (one git call each; cheaper than git_repo_open when only this is needed) ----
+
+// The current branch ("main"; `git symbolic-ref -q --short HEAD`). False with out = "" when HEAD is detached or git
+// fails.
+bool git_head_branch(const char* repo, char* out, u32 cap);
+// The commit HEAD points at (`git rev-parse -q --verify HEAD`). An unborn branch is success with *unborn = true and
+// out = ""; false (err = git's message) when git fails otherwise.
+bool git_head_commit(const char* repo, char* out, u32 cap, bool* unborn, Err* err);
+// `git rev-parse --show-object-format` -> GitObjectFormat.
+bool git_object_format(const char* repo, u8* out, Err* err);
+// The empty tree's object id for a GitObjectFormat (no process; diff / reset target of an unborn HEAD).
+const char* git_empty_tree_id(u8 object_format);
 
 // ---- in-progress operation ----
 

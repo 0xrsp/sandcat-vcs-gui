@@ -46,6 +46,16 @@ bool gh_auth_is_gh_url(const GhAuthStatus* s, const char* url, char* host_out, u
 bool gh_auth_for_url(const GhAuthStatus* status, const char* url, char* host_out, u32 host_cap, char* helper_out,
                      u32 helper_cap);
 
+// Storage for the strings of a GitRemoteAuth filled by the overload below (keep it alive while the auth is in use).
+struct GhCredBuf {
+    char host[256];
+    char helper[1200];
+};
+struct GitRemoteAuth;   // git/remote.h
+// Same check, filling a GitRemoteAuth for GitNetOpts.auth: true with both members pointing into *buf when gh should
+// provide the credentials; false with both null (the user's own git setup).
+bool gh_auth_for_url(const GhAuthStatus* status, const char* url, GhCredBuf* buf, GitRemoteAuth* auth);
+
 // Sign-in: runs `gh auth login --web --git-protocol https --hostname <host>` in its own console and blocks until the
 // console closes (worker thread only; cancel kills it), then re-reads the status into *out. True when host then has
 // a working active account; false with a message otherwise.

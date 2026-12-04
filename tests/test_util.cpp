@@ -37,12 +37,23 @@ static void remove_tree(const char* path8) {
     SHFileOperationW(&op);
 }
 
-void test_util_init() {
+const char* test_temp_base(char* buf, u32 cap) {
     wchar_t tmp[MAX_PATH];
     GetTempPathW(MAX_PATH, tmp);
     char t8[MAX_PATH * 3];
     utf8_from_wide(t8, sizeof(t8), tmp);
-    snprintf(s_root, sizeof(s_root), "%slw-gh-tests\\%lu", t8, GetCurrentProcessId());
+    snprintf(buf, cap, "%slw-gh-tests\\%lu", t8, GetCurrentProcessId());
+    return buf;
+}
+
+void test_remove_tree(const char* path) { remove_tree(path); }
+
+void test_util_init() {
+    test_temp_base(s_root, sizeof(s_root));
+    // A child of a parallel run gets its directory from the runner (removed by it even after a crash).
+    wchar_t given[MAX_PATH];
+    const DWORD gl = GetEnvironmentVariableW(L"LWGH_TEST_ROOT", given, MAX_PATH);
+    if (gl && gl < MAX_PATH) utf8_from_wide(s_root, sizeof(s_root), given);
     mkdirs(s_root);
     // Isolate every git child from the user's configuration and pin identity / dates (deterministic shas).
     char global[1200];

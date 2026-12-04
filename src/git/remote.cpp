@@ -2,6 +2,7 @@
 #include "core/file.h"
 #include "git/git.h"
 #include "git/merge.h"
+#include "git/repo.h"
 #include <windows.h>
 #include <stdio.h>
 #include <string.h>
@@ -15,22 +16,6 @@ struct Args {
 
 void add(Args* x, const char* s) {
     if (x->n < ARRAY_COUNT(x->a)) x->a[x->n++] = s;
-}
-
-void set_ok(GitOpResult* out, u8 outcome) {
-    if (out) {
-        out->fail = GF_NONE;
-        out->outcome = outcome;
-    }
-}
-
-bool bad_arg(const char* what, const char* s, GitOpResult* out, Err* err) {
-    err_set(err, "invalid %s: '%s'", what, s ? s : "");
-    if (out) {
-        out->fail = GF_ERROR;
-        out->outcome = GO_DONE;
-    }
-    return false;
 }
 
 // Runs a network git command with progress parsing, cancel, timeout and the credential override.
@@ -74,22 +59,6 @@ u8 push_outcome(const ProcResult* r) {
         line = *end ? end + 1 : end;
     }
     return any && all_same ? GO_UP_TO_DATE : GO_DONE;
-}
-
-// `git symbolic-ref -q --short HEAD` into out; false when detached / unborn-less / failed.
-bool current_branch(const char* repo, char* out, u32 cap) {
-    const char* args[] = { "symbolic-ref", "-q", "--short", "HEAD" };
-    ProcResult r;
-    bool ok = git_simple(repo, args, ARRAY_COUNT(args), &r);
-    u32 len = ok ? r.out.count : 0;
-    while (len && (r.out.data[len - 1] == '\n' || r.out.data[len - 1] == '\r')) --len;
-    ok = ok && len && len < cap;
-    if (ok) {
-        memcpy(out, r.out.data, len);
-        out[len] = 0;
-    }
-    proc_result_free(&r);
-    return ok;
 }
 
 // ---- partial clone cleanup ----
@@ -169,7 +138,7 @@ void clone_cleanup(wchar_t* path, u32 len, u32 cap, bool remove_self) {
 } // namespace
 
 bool git_fetch(const char* repo, const GitFetchOpts* o, const GitNetOpts* net, GitOpResult* out, Err* err) {
-    if (o->remote && !o->all && !git_arg_ok(o->remote)) return bad_arg("remote", o->remote, out, err);
+    if (o->remote && !o->all && !git_arg_ok(o->remote)) return git_op_bad_arg("remote", o->remote, out, err);
     Args a = {};
     add(&a, "fetch");
     add(&a, "--progress");
@@ -189,13 +158,13 @@ bool git_fetch(const char* repo, const GitFetchOpts* o, const GitNetOpts* net, G
         return false;
     }
     proc_result_free(&r);
-    set_ok(out, GO_DONE);
+    git_op_ok(out, GO_DONE);
     return true;
 }
 
 bool git_pull(const char* repo, const GitPullOpts* o, const GitNetOpts* net, GitOpResult* out, Err* err) {
-    if (o->remote && !git_arg_ok(o->remote)) return bad_arg("remote", o->remote, out, err);
-    if (o->branch && (!o->remote || !git_arg_ok(o->branch))) return bad_arg("branch", o->branch, out, err);
+    if (o->remote && !git_arg_ok(o->remote)) return git_op_bad_arg("remote", o->remote, out, err);
+    if (o->branch && (!o->remote || !git_arg_ok(o->branch))) return git_op_bad_arg("branch", o->branch, out, err);
     Args a = {};
     add(&a, "pull");
     add(&a, "--progress");
@@ -213,7 +182,7 @@ bool git_pull(const char* repo, const GitPullOpts* o, const GitNetOpts* net, Git
         // Stopped with conflicts (merge or rebase): a state, not a failure.
         if (!r.cancelled && !r.timed_out && r.started && git_fail_classify(&r) == GF_ERROR && git_has_unmerged(repo)) {
             proc_result_free(&r);
-            set_ok(out, GO_CONFLICTS);
+            git_op_ok(out, GO_CONFLICTS);
             return true;
         }
         git_op_fail(&r, out, err);
@@ -225,20 +194,20 @@ bool git_pull(const char* repo, const GitPullOpts* o, const GitNetOpts* net, Git
     else if (has(r.err, "Successfully rebased")) outcome = GO_REBASED;
     else if (has(r.out, "Fast-forward")) outcome = GO_FAST_FORWARD;
     proc_result_free(&r);
-    set_ok(out, outcome);
+    git_op_ok(out, outcome);
     return true;
 }
 
 bool git_push_refspecs(const char* repo, const char* remote, const char* const* refspecs, u32 count,
                        const GitNetOpts* net, GitOpResult* out, Err* err) {
-    if (!git_arg_ok(remote)) return bad_arg("remote", remote, out, err);
+    if (!git_arg_ok(remote)) return git_op_bad_arg("remote", remote, out, err);
     Vec<const char*> a = {};
     const char* head[] = { "push", "--porcelain", "--progress", "--", remote };
     for (const char* s : head) vec_push(&a, s);
     for (u32 i = 0; i < count; ++i) {
         if (!refspecs[i] || !refspecs[i][0] || refspecs[i][0] == '-') {
             vec_free(&a);
-            return bad_arg("refspec", refspecs[i], out, err);
+            return git_op_bad_arg("refspec", refspecs[i], out, err);
         }
         vec_push(&a, refspecs[i]);
     }
@@ -252,26 +221,28 @@ bool git_push_refspecs(const char* repo, const char* remote, const char* const* 
     }
     const u8 outcome = push_outcome(&r);
     proc_result_free(&r);
-    set_ok(out, outcome);
+    git_op_ok(out, outcome);
     return true;
 }
 
 bool git_push(const char* repo, const GitPushOpts* o, const GitNetOpts* net, GitOpResult* out, Err* err) {
-    if (!git_arg_ok(o->remote)) return bad_arg("remote", o->remote, out, err);
+    if (!git_arg_ok(o->remote)) return git_op_bad_arg("remote", o->remote, out, err);
     char branch[512];
     if (o->branch) {
-        if (!git_arg_ok(o->branch) || strlen(o->branch) >= sizeof(branch)) return bad_arg("branch", o->branch, out, err);
+        if (!git_arg_ok(o->branch) || strlen(o->branch) >= sizeof(branch)) return git_op_bad_arg("branch", o->branch, out, err);
         strcpy_s(branch, o->branch);
-    } else if (!current_branch(repo, branch, sizeof(branch))) {
+    } else if (!git_head_branch(repo, branch, sizeof(branch))) {
         err_set(err, "HEAD is not on a branch: nothing to push");
         if (out) *out = { GF_ERROR, GO_DONE };
         return false;
     }
     const char* dst = o->remote_branch ? o->remote_branch : branch;
-    if (!git_arg_ok(dst)) return bad_arg("remote branch", dst, out, err);
-    if (o->lease_sha && !git_arg_ok(o->lease_sha)) return bad_arg("lease", o->lease_sha, out, err);
+    if (!git_arg_ok(dst)) return git_op_bad_arg("remote branch", dst, out, err);
+    if (o->lease_sha && !git_arg_ok(o->lease_sha)) return git_op_bad_arg("lease", o->lease_sha, out, err);
     char refspec[1100], lease[700];
-    snprintf(refspec, sizeof(refspec), "refs/heads/%s:refs/heads/%s", branch, dst);
+    // A cut refspec / lease would push to (or lease on) another branch: refuse names that don't fit.
+    const int rn = snprintf(refspec, sizeof(refspec), "refs/heads/%s:refs/heads/%s", branch, dst);
+    if (rn <= 0 || (u32)rn >= sizeof(refspec)) return git_op_bad_arg("remote branch", dst, out, err);
     Args a = {};
     add(&a, "push");
     add(&a, "--porcelain");
@@ -279,8 +250,9 @@ bool git_push(const char* repo, const GitPushOpts* o, const GitNetOpts* net, Git
     if (o->set_upstream) add(&a, "--set-upstream");
     if (o->follow_tags) add(&a, "--follow-tags");
     if (o->force_with_lease) {
-        if (o->lease_sha) snprintf(lease, sizeof(lease), "--force-with-lease=refs/heads/%s:%s", dst, o->lease_sha);
-        else snprintf(lease, sizeof(lease), "--force-with-lease=refs/heads/%s", dst);
+        const int ln = o->lease_sha ? snprintf(lease, sizeof(lease), "--force-with-lease=refs/heads/%s:%s", dst, o->lease_sha)
+                                    : snprintf(lease, sizeof(lease), "--force-with-lease=refs/heads/%s", dst);
+        if (ln <= 0 || (u32)ln >= sizeof(lease)) return git_op_bad_arg("lease", o->lease_sha ? o->lease_sha : dst, out, err);
         add(&a, lease);
     }
     add(&a, "--");
@@ -294,17 +266,17 @@ bool git_push(const char* repo, const GitPushOpts* o, const GitNetOpts* net, Git
     }
     const u8 outcome = push_outcome(&r);
     proc_result_free(&r);
-    set_ok(out, outcome);
+    git_op_ok(out, outcome);
     return true;
 }
 
 bool git_clone(const GitCloneOpts* o, const GitNetOpts* net, GitOpResult* out, Err* err) {
-    if (!git_arg_ok(o->url)) return bad_arg("URL", o->url, out, err);
-    if (!o->dir || !o->dir[0] || o->dir[0] == '-') return bad_arg("destination", o->dir, out, err);
-    if (o->branch && !git_arg_ok(o->branch)) return bad_arg("branch", o->branch, out, err);
+    if (!git_arg_ok(o->url)) return git_op_bad_arg("URL", o->url, out, err);
+    if (!o->dir || !o->dir[0] || o->dir[0] == '-') return git_op_bad_arg("destination", o->dir, out, err);
+    if (o->branch && !git_arg_ok(o->branch)) return git_op_bad_arg("branch", o->branch, out, err);
     wchar_t wdir[MAX_PATH * 4 + 16];
     const u32 wlen = long_path(o->dir, wdir, ARRAY_COUNT(wdir) - 8);
-    if (!wlen) return bad_arg("destination", o->dir, out, err);
+    if (!wlen) return git_op_bad_arg("destination", o->dir, out, err);
     const DWORD attrs = GetFileAttributesW(wdir);
     const bool existed = attrs != INVALID_FILE_ATTRIBUTES;
     const bool was_empty_dir = existed && (attrs & FILE_ATTRIBUTE_DIRECTORY) && !(attrs & FILE_ATTRIBUTE_REPARSE_POINT) &&
@@ -330,7 +302,7 @@ bool git_clone(const GitCloneOpts* o, const GitNetOpts* net, GitOpResult* out, E
         return false;
     }
     proc_result_free(&r);
-    set_ok(out, GO_DONE);
+    git_op_ok(out, GO_DONE);
     return true;
 }
 
@@ -342,33 +314,33 @@ static bool remote_cmd(const char* repo, const char* const* args, u32 n, GitOpRe
         return false;
     }
     proc_result_free(&r);
-    set_ok(out, GO_DONE);
+    git_op_ok(out, GO_DONE);
     return true;
 }
 
 bool git_remote_add(const char* repo, const char* name, const char* url, GitOpResult* out, Err* err) {
-    if (!git_arg_ok(name)) return bad_arg("remote name", name, out, err);
-    if (!git_arg_ok(url)) return bad_arg("URL", url, out, err);
+    if (!git_arg_ok(name)) return git_op_bad_arg("remote name", name, out, err);
+    if (!git_arg_ok(url)) return git_op_bad_arg("URL", url, out, err);
     const char* args[] = { "remote", "add", "--", name, url };
     return remote_cmd(repo, args, ARRAY_COUNT(args), out, err);
 }
 
 bool git_remote_remove(const char* repo, const char* name, GitOpResult* out, Err* err) {
-    if (!git_arg_ok(name)) return bad_arg("remote name", name, out, err);
+    if (!git_arg_ok(name)) return git_op_bad_arg("remote name", name, out, err);
     const char* args[] = { "remote", "remove", "--", name };
     return remote_cmd(repo, args, ARRAY_COUNT(args), out, err);
 }
 
 bool git_remote_rename(const char* repo, const char* old_name, const char* new_name, GitOpResult* out, Err* err) {
-    if (!git_arg_ok(old_name)) return bad_arg("remote name", old_name, out, err);
-    if (!git_arg_ok(new_name)) return bad_arg("remote name", new_name, out, err);
+    if (!git_arg_ok(old_name)) return git_op_bad_arg("remote name", old_name, out, err);
+    if (!git_arg_ok(new_name)) return git_op_bad_arg("remote name", new_name, out, err);
     const char* args[] = { "remote", "rename", "--", old_name, new_name };
     return remote_cmd(repo, args, ARRAY_COUNT(args), out, err);
 }
 
 bool git_remote_set_url(const char* repo, const char* name, const char* url, bool push_url, GitOpResult* out, Err* err) {
-    if (!git_arg_ok(name)) return bad_arg("remote name", name, out, err);
-    if (!git_arg_ok(url)) return bad_arg("URL", url, out, err);
+    if (!git_arg_ok(name)) return git_op_bad_arg("remote name", name, out, err);
+    if (!git_arg_ok(url)) return git_op_bad_arg("URL", url, out, err);
     Args a = {};
     add(&a, "remote");
     add(&a, "set-url");

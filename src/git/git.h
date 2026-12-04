@@ -37,6 +37,7 @@ struct GitRun {
     // The gh layer fills this with `!"<gh.exe>" auth git-credential` for GitHub hosts (gh/gh.h gh_git_credential).
     const char* cred_host;
     const char* cred_helper;
+    u64 max_stdout;                     // 0 = no limit; else ProcOpts.max_stdout (stop + kill, r->out_limited)
 };
 
 // Runs git with: `-c core.quotepath=false -c color.ui=false -c core.editor=: ...` and the environment
@@ -46,6 +47,10 @@ struct GitRun {
 bool git_run(const GitRun* g, ProcResult* r);
 // Convenience: args only, in `cwd`, no stdin / progress / cancel.
 bool git_simple(const char* cwd, const char* const* args, u32 arg_count, ProcResult* r);
+// git_simple + its stdout with trailing whitespace trimmed into out[cap] ("rev-parse HEAD", "symbolic-ref HEAD").
+// False (err = git's message, or why the output didn't fit / was empty) when git fails, prints nothing or more than
+// cap - 1 bytes.
+bool git_out_line(const char* cwd, const char* const* args, u32 arg_count, char* out, u32 cap, Err* err);
 
 // The user-facing message of a failed run: the "fatal: ..." / "error: ..." lines of stderr (all of stderr when there
 // are none, then r->error). Always NUL-terminated, trimmed.
@@ -53,3 +58,42 @@ void git_error_text(const ProcResult* r, char* out, u32 cap);
 // err->msg = git_error_text(r) (no-op when err is null). Typical use:
 //     if (!git_run(&g, &r)) { git_err(err, &r); proc_result_free(&r); return false; }
 void git_err(Err* err, const ProcResult* r);
+
+// ---- results of write operations (branch.h, merge.h, stash.h, tag.h, remote.h; classified in progress.h) ----
+
+enum GitFailKind : u8 {
+    GF_NONE,                // success
+    GF_ERROR,               // anything not recognised below: show the message
+    GF_CANCELLED,           // the cancel flag was set
+    GF_TIMEOUT,
+    GF_AUTH,                // authentication failed / no credentials / HTTP 401 / 403 / publickey: suggest signing in
+    GF_REPO_NOT_FOUND,      // "Repository not found" (also what GitHub says to signed-out users for private repos)
+    GF_NETWORK,             // could not resolve host / connect
+    GF_DIVERGED,            // pull: branches diverged and no reconcile mode / ff-only impossible: offer merge / rebase
+    GF_REJECTED,            // push: non-fast-forward / fetch first / ref already exists: pull first or force
+    GF_STALE_LEASE,         // push --force-with-lease: the remote ref is not what we expected
+    GF_LOCAL_CHANGES,       // uncommitted / untracked files would be overwritten (switch, merge, pull, stash apply)
+    GF_UNMERGED,            // unresolved conflicts or an operation (merge / rebase / cherry-pick) is in progress
+    GF_NOT_FULLY_MERGED,    // branch -d of an unmerged branch: offer force delete
+    GF_DIRTY,               // switch refused because of uncommitted changes (our own check, mode "refuse")
+    GF_EXISTS,              // branch / tag / remote / clone destination already exists
+    GF_NO_UPSTREAM,         // pull / push without a tracking branch
+    GF_EMPTY,               // cherry-pick / revert produced an empty commit (the operation stays in progress)
+    GF_KIND_COUNT
+};
+
+enum GitOutcome : u8 {
+    GO_DONE,                // done (no finer state)
+    GO_UP_TO_DATE,          // nothing to merge / pull / rebase / push
+    GO_FAST_FORWARD,
+    GO_MERGED,              // merge commit made (or squash staged)
+    GO_REBASED,
+    GO_CONFLICTS,           // stopped with conflicts: not a failure; the repo is in merge / rebase / ... state
+    GO_NOTHING,             // stash push with no local changes
+    GO_STASHED,             // switch in "leave changes" mode stashed them, then switched
+};
+
+struct GitOpResult {
+    u8 fail;                // GitFailKind when the call returned false, GF_NONE otherwise
+    u8 outcome;             // GitOutcome when it returned true
+};

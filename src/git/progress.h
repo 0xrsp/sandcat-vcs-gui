@@ -4,11 +4,10 @@
 //    stderr chunks as they arrive (split anywhere; lines end in '\r' or '\n'); it keeps the current phase + percent,
 //    one overall fraction 0..1 (phase bands per operation, like GitHub Desktop) and a short text line, and calls a
 //    ProgressFn (core/err.h) for every complete line. Pure: no git process, no globals.
-//  - GitFailKind: the kind of a failed git run (authentication, rejected push, diverged pull, local changes, ...),
-//    so the GUI can offer the right follow-up (sign in, pull first, merge / rebase, stash).
-//  - GitOpResult: outcome of the write operations of branch.h / merge.h / stash.h / tag.h / remote.h.
-#include "core/err.h"
-#include "core/proc.h"
+//  - GitFailKind (git/git.h): the kind of a failed git run (authentication, rejected push, diverged pull, local
+//    changes, ...), so the GUI can offer the right follow-up (sign in, pull first, merge / rebase, stash).
+//  - GitOpResult (git/git.h): outcome of the write operations of branch.h / merge.h / stash.h / tag.h / remote.h.
+#include "git/git.h"
 
 // ---- progress ----
 
@@ -69,56 +68,23 @@ void git_progress_on_stderr(void* user, const char* data, u32 len);
 bool git_progress_parse_line(const char* s, u32 len, GitProgressLine* out);
 const char* git_progress_phase_name(u8 phase);
 
-// ---- failures ----
-
-enum GitFailKind : u8 {
-    GF_NONE,                // success
-    GF_ERROR,               // anything not recognised below: show the message
-    GF_CANCELLED,           // the cancel flag was set
-    GF_TIMEOUT,
-    GF_AUTH,                // authentication failed / no credentials / HTTP 401 / 403 / publickey: suggest signing in
-    GF_REPO_NOT_FOUND,      // "Repository not found" (also what GitHub says to signed-out users for private repos)
-    GF_NETWORK,             // could not resolve host / connect
-    GF_DIVERGED,            // pull: branches diverged and no reconcile mode / ff-only impossible: offer merge / rebase
-    GF_REJECTED,            // push: non-fast-forward / fetch first / ref already exists: pull first or force
-    GF_STALE_LEASE,         // push --force-with-lease: the remote ref is not what we expected
-    GF_LOCAL_CHANGES,       // uncommitted / untracked files would be overwritten (switch, merge, pull, stash apply)
-    GF_UNMERGED,            // unresolved conflicts or an operation (merge / rebase / cherry-pick) is in progress
-    GF_NOT_FULLY_MERGED,    // branch -d of an unmerged branch: offer force delete
-    GF_DIRTY,               // switch refused because of uncommitted changes (our own check, mode "refuse")
-    GF_EXISTS,              // branch / tag / remote / clone destination already exists
-    GF_NO_UPSTREAM,         // pull / push without a tracking branch
-    GF_EMPTY,               // cherry-pick / revert produced an empty commit (the operation stays in progress)
-    GF_KIND_COUNT
-};
+// ---- failures (GitFailKind, git/git.h) ----
 
 // Classifies a failed run from its flags, stderr and stdout.
 u8 git_fail_classify(const ProcResult* r);
 const char* git_fail_name(u8 kind);
 
-// ---- operation results ----
-
-enum GitOutcome : u8 {
-    GO_DONE,                // done (no finer state)
-    GO_UP_TO_DATE,          // nothing to merge / pull / rebase / push
-    GO_FAST_FORWARD,
-    GO_MERGED,              // merge commit made (or squash staged)
-    GO_REBASED,
-    GO_CONFLICTS,           // stopped with conflicts: not a failure; the repo is in merge / rebase / ... state
-    GO_NOTHING,             // stash push with no local changes
-    GO_STASHED,             // switch in "leave changes" mode stashed them, then switched
-};
-
-struct GitOpResult {
-    u8 fail;                // GitFailKind when the call returned false, GF_NONE otherwise
-    u8 outcome;             // GitOutcome when it returned true
-};
+// ---- operation results (GitOutcome / GitOpResult, git/git.h) ----
 
 const char* git_outcome_name(u8 outcome);
 
 // For implementers: err = git's message (plus " ! [rejected] ..." push lines), out->fail = classified kind.
 // Always returns false: `return git_op_fail(&r, out, err);` (r is not freed here).
 bool git_op_fail(const ProcResult* r, GitOpResult* out, Err* err);
+// For implementers: *out = { GF_NONE, outcome } (out may be null).
+void git_op_ok(GitOpResult* out, u8 outcome);
+// For implementers: err = "invalid <what>: '<s>'", out = { GF_ERROR, GO_DONE }. Always returns false.
+bool git_op_bad_arg(const char* what, const char* s, GitOpResult* out, Err* err);
 // A ref / remote / URL argument that can't be mistaken for an option: non-null, non-empty, no leading '-', no
 // control characters.
 bool git_arg_ok(const char* s);
