@@ -238,6 +238,21 @@ branch, undo of the last commit, gh not signed in, git / gh missing.
 - Progress comes on stderr with `\r` updates; only with `--progress` when stderr isn't a terminal.
 - A git that waits for credentials on a console would hang forever without `GIT_TERMINAL_PROMPT=0`.
 - The `gh` credential helper string is run by git's shell: forward slashes and quotes keep `C:\Program Files\...` intact.
+- `remote:` progress lines are padded with spaces (or end in `ESC[K` when stderr is a terminal); progress of small
+  local operations (checkout "Updating files") is delayed and often never printed.
+- `git push --porcelain` prints one `<flag>\t<src>:<dst>\t<summary> (<reason>)` line per ref on stdout (`!` rejected
+  with `(non-fast-forward)` / `(fetch first)` / `(stale info)`, `=` up to date) and still exits 1 on rejection: a
+  machine-readable way to tell rejection kinds apart. Deleting a ref the remote doesn't have succeeds (only
+  `remote: warning: deleting a non-existent ref`).
+- `git fetch` (2.48+) creates `refs/remotes/<remote>/HEAD` by default, so `branch -r` lists `origin` too.
+- A killed `git clone` leaves its partial directory (git cleans up only when it exits by itself); `git_clone`
+  removes what it created.
+- Conflicts are a state: merge / rebase / cherry-pick / revert / stash pop exit 1 and report them on stdout. We call
+  it "stopped with conflicts" when the failure isn't a recognised kind and `git ls-files -u` is non-empty.
+- A cherry-pick whose change is already applied stops "now empty" with CHERRY_PICK_HEAD set (exit 1): the operation
+  stays in progress until `--skip` / `--abort`.
+- Commands taking paths run with `GIT_LITERAL_PATHSPECS=1` (file names like `:(glob)x` stay literal); refs / remotes /
+  URLs starting with `-` are refused and positionals follow `--` (every porcelain command we use accepts it).
 
 ## 10. Decision log
 
