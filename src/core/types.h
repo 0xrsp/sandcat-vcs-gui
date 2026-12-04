@@ -23,6 +23,8 @@ constexpr Rva RVA_NONE = 0xFFFFFFFFu;
 // function with one of these and only called after checking the CPU.
 #define TARGET_AVX2 __attribute__((target("avx2,fma,bmi,bmi2,lzcnt,f16c,movbe")))
 #define FORCE_INLINE __attribute__((always_inline)) inline
+// printf-style checking (clang): a non-literal format with untrusted text is a compile warning, not a bug at run time.
+#define PRINTF_FMT(fmt_index, first_arg) __attribute__((format(printf, fmt_index, first_arg)))
 
 constexpr u64 KiB = 1024ull;
 constexpr u64 MiB = 1024ull * KiB;

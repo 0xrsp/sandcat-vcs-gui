@@ -1,6 +1,7 @@
 #include "app/external.h"
 #include "app/settings.h"
 #include "core/file.h"
+#include "core/pathsafe.h"
 #include "core/proc.h"
 #include <windows.h>
 #include <shellapi.h>
@@ -107,19 +108,69 @@ static bool find_vscode(char* out, u32 cap) {
     return false;
 }
 
+// Paths reaching an editor / Explorer / the shell come from repositories (file names, history entries): absolute,
+// no "..", streams or device names (core/pathsafe.h), so "repo\..\..\x" or "repo\a:evil.exe" never leave the tree.
+static bool check_path(const char* path, Err* err) {
+    if (path && path_abs_safe(path)) return true;
+    err_set(err, "Refusing to open \"%s\": not a plain path inside a folder.", path ? path : "");
+    return false;
+}
+
+static bool is_dir(const char* path) {
+    wchar_t w[MAX_PATH * 4];
+    if (!wide_from_utf8(w, ARRAY_COUNT(w), path)) return false;
+    const DWORD a = GetFileAttributesW(w);
+    return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_DIRECTORY);
+}
+
+// Explorer on a folder ("explore" only ever browses; "open" on a name could pick a program).
+static bool explore(const char* dir) {
+    wchar_t w[MAX_PATH * 4];
+    if (!wide_from_utf8(w, ARRAY_COUNT(w), dir)) return false;
+    for (wchar_t* p = w; *p; ++p)
+        if (*p == L'/') *p = L'\\';
+    return (INT_PTR)ShellExecuteW(nullptr, L"explore", w, nullptr, nullptr, SW_SHOWNORMAL) > 32;
+}
+
+bool ext_open_default(const char* path, Err* err) {
+    if (!check_path(path, err)) return false;
+    if (is_dir(path)) {
+        if (explore(path)) return true;
+        err_set(err, "Explorer could not open \"%s\".", path);
+        return false;
+    }
+    if (path_opens_as_program(path)) {
+        err_set(err, "\"%s\" is a program, script or shortcut type: opening it would run it, so it is not opened with its "
+                     "default program. Use \"Show in Explorer\" or set an editor in Options.", path);
+        return false;
+    }
+    wchar_t w[MAX_PATH * 4];
+    if (!wide_from_utf8(w, ARRAY_COUNT(w), path)) {
+        err_set(err, "Bad path");
+        return false;
+    }
+    for (wchar_t* p = w; *p; ++p)
+        if (*p == L'/') *p = L'\\';
+    const HINSTANCE h = ShellExecuteW(nullptr, L"open", w, nullptr, nullptr, SW_SHOWNORMAL);
+    if ((INT_PTR)h > 32) return true;
+    err_set(err, "Windows has no default program for \"%s\" (error %d).", path, (int)(INT_PTR)h);
+    return false;
+}
+
 bool ext_open_in_editor(const char* path, Err* err) {
+    if (!check_path(path, err)) return false;
     if (g_settings.editor_cmd[0]) return run_template(g_settings.editor_cmd, path, true, nullptr, false, err);
     char code[MAX_PATH * 3];
     if (find_vscode(code, sizeof(code))) {
         const char* args[] = { path };
         return spawn(code, args, 1, nullptr, false, err);
     }
-    if (shell_open(path)) return true;
-    err_set(err, "No editor is configured and Windows has no default program for \"%s\".", path);
-    return false;
+    // No editor: the default program, never for types that would run.
+    return ext_open_default(path, err);
 }
 
 bool ext_open_shell(const char* dir, Err* err) {
+    if (!check_path(dir, err)) return false;
     if (g_settings.shell_cmd[0]) return run_template(g_settings.shell_cmd, dir, false, dir, false, err);
     char wt[MAX_PATH * 3];
     if (proc_find_exe("wt", wt, sizeof(wt))) {
@@ -130,6 +181,7 @@ bool ext_open_shell(const char* dir, Err* err) {
 }
 
 bool ext_show_in_explorer(const char* path, Err* err) {
+    if (!check_path(path, err)) return false;
     wchar_t w[MAX_PATH * 2];
     if (!wide_from_utf8(w, ARRAY_COUNT(w), path)) { err_set(err, "Bad path"); return false; }
     for (wchar_t* p = w; *p; ++p)
@@ -140,7 +192,7 @@ bool ext_show_in_explorer(const char* path, Err* err) {
         return false;
     }
     if (attr & FILE_ATTRIBUTE_DIRECTORY) {
-        if (shell_open(path)) return true;
+        if (explore(path)) return true;
     } else {
         PIDLIST_ABSOLUTE pidl = nullptr;
         if (SUCCEEDED(SHParseDisplayName(w, nullptr, &pidl, 0, nullptr))) {
@@ -154,8 +206,10 @@ bool ext_show_in_explorer(const char* path, Err* err) {
 }
 
 bool ext_open_url(const char* url, Err* err) {
-    if (_strnicmp(url, "https://", 8) != 0 && _strnicmp(url, "http://", 7) != 0) {
-        err_set(err, "Not a web address: %s", url);
+    // URLs come from GitHub's API (check details, pull requests) and remote URLs: http(s) only, and nothing a
+    // browser's command line could split into extra arguments.
+    if (!url_web_safe(url)) {
+        err_set(err, "Not opened: \"%.300s\" is not a plain web address.", url ? url : "");
         return false;
     }
     if (shell_open(url)) return true;

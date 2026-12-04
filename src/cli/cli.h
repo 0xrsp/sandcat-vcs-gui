@@ -35,6 +35,6 @@ const char* cli_value(int argc, char** argv, const char* flag);
 const char* cli_positional(int argc, char** argv, u32 index, const char* const* valued = nullptr);
 
 // Prints a UTF-8 error line to stderr ("error: ...") and returns 1 (use: return cli_fail("..."))
-int cli_fail(const char* fmt, ...);
+int cli_fail(const char* fmt, ...) PRINTF_FMT(1, 2);
 // Makes sure git (and, when need_gh, gh) is available; prints the reason and returns false otherwise.
 bool cli_need_tools(bool need_gh);

@@ -12,7 +12,7 @@
 extern std::atomic<u32> g_checks, g_failures;      // CHECK may run on a test's worker threads
 extern bool g_verbose;
 
-void check_failed(const char* file, int line, const char* fmt, ...);
+void check_failed(const char* file, int line, const char* fmt, ...) PRINTF_FMT(3, 4);
 
 #define CHECK(cond)                                                     \
     do {                                                                \

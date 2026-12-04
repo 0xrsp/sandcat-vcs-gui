@@ -111,9 +111,11 @@ void remove_tree(wchar_t* path, u32 len, u32 cap, bool remove_self, u32 depth) {
             if (len + 1 + nl + 3 >= cap) continue;
             path[len] = L'\\';
             memcpy(path + len + 1, fd.cFileName, (nl + 1) * sizeof(wchar_t));
-            if (fd.dwFileAttributes & FILE_ATTRIBUTE_READONLY) SetFileAttributesW(path, FILE_ATTRIBUTE_NORMAL);
+            const bool reparse = (fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
+            // SetFileAttributes follows a link: only plain entries are made writable.
+            if (!reparse && (fd.dwFileAttributes & FILE_ATTRIBUTE_READONLY)) SetFileAttributesW(path, FILE_ATTRIBUTE_NORMAL);
             if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
-                if (fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) RemoveDirectoryW(path);
+                if (reparse) RemoveDirectoryW(path);
                 else remove_tree(path, len + 1 + nl, cap, true, depth + 1);
             } else {
                 DeleteFileW(path);
@@ -127,6 +129,11 @@ void remove_tree(wchar_t* path, u32 len, u32 cap, bool remove_self, u32 depth) {
 
 // Removes what a failed clone left; retries while killed processes still hold files open.
 void clone_cleanup(wchar_t* path, u32 len, u32 cap, bool remove_self) {
+    const DWORD top = GetFileAttributesW(path);
+    if (top != INVALID_FILE_ATTRIBUTES && (top & FILE_ATTRIBUTE_REPARSE_POINT)) {
+        if (remove_self) RemoveDirectoryW(path);        // a link where git's folder was: never empty its target
+        return;
+    }
     for (u32 attempt = 0; attempt < 20; ++attempt) {
         remove_tree(path, len, cap, remove_self, 0);
         const DWORD a = GetFileAttributesW(path);
@@ -271,17 +278,23 @@ bool git_push(const char* repo, const GitPushOpts* o, const GitNetOpts* net, Git
 }
 
 bool git_clone(const GitCloneOpts* o, const GitNetOpts* net, GitOpResult* out, Err* err) {
-    if (!git_arg_ok(o->url)) return git_op_bad_arg("URL", o->url, out, err);
+    if (!git_url_ok(o->url)) return git_op_bad_arg("URL", o->url, out, err);
     if (!o->dir || !o->dir[0] || o->dir[0] == '-') return git_op_bad_arg("destination", o->dir, out, err);
     if (o->branch && !git_arg_ok(o->branch)) return git_op_bad_arg("branch", o->branch, out, err);
     wchar_t wdir[MAX_PATH * 4 + 16];
     const u32 wlen = long_path(o->dir, wdir, ARRAY_COUNT(wdir) - 8);
     if (!wlen) return git_op_bad_arg("destination", o->dir, out, err);
     const DWORD attrs = GetFileAttributesW(wdir);
-    const bool existed = attrs != INVALID_FILE_ATTRIBUTES;
-    const bool was_empty_dir = existed && (attrs & FILE_ATTRIBUTE_DIRECTORY) && !(attrs & FILE_ATTRIBUTE_REPARSE_POINT) &&
-                               dir_is_empty(wdir, wlen);
+    const DWORD attr_err = attrs == INVALID_FILE_ATTRIBUTES ? GetLastError() : 0;
+    // Only "not found" means git will create it (and the cleanup may remove it); access denied & co count as existing.
+    const bool existed = attrs != INVALID_FILE_ATTRIBUTES || (attr_err != ERROR_FILE_NOT_FOUND && attr_err != ERROR_PATH_NOT_FOUND);
+    const bool was_empty_dir = attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_DIRECTORY) &&
+                               !(attrs & FILE_ATTRIBUTE_REPARSE_POINT) && dir_is_empty(wdir, wlen);
     Args a = {};
+    // A pasted URL's submodules (--recurse-submodules) are untrusted: never the command-running ext transport, even
+    // where the user's config allows it.
+    add(&a, "-c");
+    add(&a, "protocol.ext.allow=never");
     add(&a, "clone");
     add(&a, "--progress");
     if (o->branch) {
@@ -320,7 +333,7 @@ static bool remote_cmd(const char* repo, const char* const* args, u32 n, GitOpRe
 
 bool git_remote_add(const char* repo, const char* name, const char* url, GitOpResult* out, Err* err) {
     if (!git_arg_ok(name)) return git_op_bad_arg("remote name", name, out, err);
-    if (!git_arg_ok(url)) return git_op_bad_arg("URL", url, out, err);
+    if (!git_url_ok(url)) return git_op_bad_arg("URL", url, out, err);
     const char* args[] = { "remote", "add", "--", name, url };
     return remote_cmd(repo, args, ARRAY_COUNT(args), out, err);
 }
@@ -340,7 +353,7 @@ bool git_remote_rename(const char* repo, const char* old_name, const char* new_n
 
 bool git_remote_set_url(const char* repo, const char* name, const char* url, bool push_url, GitOpResult* out, Err* err) {
     if (!git_arg_ok(name)) return git_op_bad_arg("remote name", name, out, err);
-    if (!git_arg_ok(url)) return git_op_bad_arg("URL", url, out, err);
+    if (!git_url_ok(url)) return git_op_bad_arg("URL", url, out, err);
     Args a = {};
     add(&a, "remote");
     add(&a, "set-url");
