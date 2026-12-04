@@ -173,5 +173,7 @@ seconds on busy repos (~2 MB for cli/cli): poll only on a worker, only while vis
   applies after parsing (the one-file runners stop git early via `ProcOpts.max_stdout`). Needs a total cap or a
   streaming parser.
 - One serial test run hung ~6 min in "remote clone cancel removes partial dir" (test process idle in a kernel wait,
-  no git child left; 40 isolated reruns passed). Watch for it; the parallel runner now fails such a test after 300 s.
+  no git child left). Likely cause fixed 2026-12-04 in `proc_run` (pending pipe reads are now cancelled with
+  CancelSynchronousIo and the helper threads always joined before handles / buffers go away); 30 reruns passed.
+  If it recurs, the parallel runner fails such a test after 300 s - capture a dump then.
 - GUI: label conflict choices by branch name, not "ours / theirs" (they swap meaning in a rebase).

@@ -322,6 +322,20 @@ bool proc_run(const ProcOpts* o, ProcResult* r) {
         if (job) TerminateJobObject(job, 1);
         WaitForMultipleObjects(nthreads, threads, TRUE, 5000);
     }
+    // Still blocked: a process outside the job (one that broke away) holds the pipe. Cancel the pending I/O and wait
+    // until every helper thread is gone - they use ro / re / wi on this stack and r's buffers, and closing a
+    // synchronous pipe handle under a pending ReadFile can block forever. Cancel again on each round in case a thread
+    // was between calls.
+    for (;;) {
+        bool alive = false;
+        for (u32 i = 0; i < nthreads; ++i) {
+            if (!threads[i] || WaitForSingleObject(threads[i], 0) != WAIT_TIMEOUT) continue;
+            alive = true;
+            CancelSynchronousIo(threads[i]);
+        }
+        if (!alive) break;
+        WaitForMultipleObjects(nthreads, threads, TRUE, 200);
+    }
     for (u32 i = 0; i < nthreads; ++i)
         if (threads[i]) CloseHandle(threads[i]);
     DWORD code = 1;
