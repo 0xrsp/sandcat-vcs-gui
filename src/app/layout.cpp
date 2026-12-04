@@ -26,6 +26,7 @@ static char s_dev_open[1100];
 static u32 s_dev_frames;
 
 void views_dev_open(const char* name) { snprintf(s_dev_open, sizeof(s_dev_open), "%s", name ? name : ""); }
+bool views_dev_open_pending() { return s_dev_open[0] != 0; }
 
 static void dev_open_poll() {
     if (!s_dev_open[0]) return;

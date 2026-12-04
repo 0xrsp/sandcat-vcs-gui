@@ -6,12 +6,16 @@
 // --shot <file.png> (PNG of the window after the first frames settle), --exit (quit after --shot), --repo <path>
 // (add + select a repository for this run), --demo (sample data, no ini unless --ini), --demo-dialog <name>,
 // --split (split diffs for this run), --shot-after <ms> (the shot no earlier than this), --view <steps> (History tab
-// dev hooks: "history,row:3,menu", "compare:main,compare-ahead", ... see view_history.cpp).
+// dev hooks: "history,row:3,menu", "compare:main,compare-ahead", ... see view_history.cpp), --script "<steps>" /
+// --script-file <path> + --script-timeout <ms> (scripted input for end-to-end tests, app/dev_script.h; the exit code
+// is the script's).
+#include "app/dev_script.h"
 #include "app/settings.h"
 #include "app/theme.h"
 #include "app/ui.h"
 #include "core/file.h"
 #include "core/timer.h"
+#include "core/vec.h"
 #include "imgui.h"
 #include "imgui_impl_dx11.h"
 #include "imgui_impl_win32.h"
@@ -229,10 +233,13 @@ static bool is_user_input(UINT msg) {
            msg == WM_NCMOUSEMOVE || msg == WM_SETFOCUS || msg == WM_KILLFOCUS || msg == WM_INPUTLANGCHANGE;
 }
 
-static bool s_scripted;     // --shot runs ignore real input and don't take the focus
+static bool s_scripted;     // --shot / --script runs: no ini, don't take the focus, draw every frame
+static bool s_shot_run;     // --shot
+// Real input is ignored during a --shot run and while a --script has steps left.
+static bool input_blocked() { return s_shot_run || dev_script_running(); }
 
 static LRESULT WINAPI wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
-    if (s_scripted && is_user_input(msg)) return DefWindowProcW(hwnd, msg, wp, lp);
+    if (input_blocked() && is_user_input(msg)) return DefWindowProcW(hwnd, msg, wp, lp);
     if (msg == WM_MOUSEWHEEL && (GET_KEYSTATE_WPARAM(wp) & MK_CONTROL)) {
         ui_zoom(GET_WHEEL_DELTA_WPARAM(wp) > 0 ? 1 : -1);
         return 0;
@@ -288,6 +295,29 @@ static LRESULT WINAPI wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     return DefWindowProcW(hwnd, msg, wp, lp);
 }
 
+// --script / --script-file: steps appended (UTF-8), several flags run one after the other.
+static bool script_append(Vec<char>* s, const char* text, u32 len) {
+    if (s->count) vec_push(s, '\n');
+    if (!vec_reserve(s, s->count + len + 1)) return false;
+    memcpy(s->data + s->count, text, len);
+    s->count += len;
+    return true;
+}
+
+static bool script_append_arg(Vec<char>* s, const wchar_t* arg) {
+    static char buf[32768];
+    const u32 n = utf8_from_wide(buf, sizeof(buf), arg);
+    return (n || !arg[0]) && script_append(s, buf, n);
+}
+
+static bool script_append_file(Vec<char>* s, const wchar_t* path) {
+    MappedFile f = {};
+    if (!file_map(&f, path)) return false;
+    const bool ok = f.size < 16 * MiB && script_append(s, (const char*)f.data, (u32)f.size);
+    file_unmap(&f);
+    return ok;
+}
+
 // The saved placement, if it is still on a monitor; else a default size on the primary work area.
 static bool initial_rect(RECT* r, bool* maximized) {
     *maximized = false;
@@ -321,6 +351,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     bool no_ini = false, exit_after_shot = false;
     UiDevFlags dev = {};
     f64 shot_after = 0.0;           // --shot-after <ms>: not before this long after start (watcher / timing checks)
+    Vec<char> script = {};          // --script "<steps>" / --script-file <path> (UTF-8)
+    u32 script_timeout = 60000;
+    bool script_bad = false;
     if (wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &argc)) {
         for (int i = 1; i < argc; ++i) {
             if (!wcscmp(argv[i], L"--ini") && i + 1 < argc) wcsncpy_s(ini_arg, argv[++i], _TRUNCATE);
@@ -337,10 +370,25 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
             else if (!wcscmp(argv[i], L"--open") && i + 1 < argc) utf8_from_wide(dev.open, sizeof(dev.open), argv[++i]);
             else if (!wcscmp(argv[i], L"--shot-after") && i + 1 < argc) shot_after = _wtoi(argv[++i]) / 1000.0;
             else if (!wcscmp(argv[i], L"--view") && i + 1 < argc) utf8_from_wide(dev.view, sizeof(dev.view), argv[++i]);
+            else if (!wcscmp(argv[i], L"--script") && i + 1 < argc) script_bad |= !script_append_arg(&script, argv[++i]);
+            else if (!wcscmp(argv[i], L"--script-file") && i + 1 < argc) script_bad |= !script_append_file(&script, argv[++i]);
+            else if (!wcscmp(argv[i], L"--script-timeout") && i + 1 < argc) script_timeout = (u32)_wtoi(argv[++i]);
         }
         LocalFree(argv);
     }
-    s_scripted = shot_arg[0] != 0;
+    const bool have_script = script.count || script_bad;
+    if (have_script) {
+        char err[512] = "cannot read the script";
+        vec_push(&script, '\0');
+        if (script_bad || !dev_script_load(script.data, script_timeout, err, sizeof(err))) {
+            dev_script_log("[script] %s", err);
+            vec_free(&script);
+            return 2;
+        }
+        vec_free(&script);
+    }
+    s_shot_run = shot_arg[0] != 0;
+    s_scripted = s_shot_run || have_script;
 
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
@@ -379,11 +427,14 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
         WINDOWPLACEMENT wp = { sizeof(wp) };
         GetWindowPlacement(s_hwnd, &wp);
         wp.rcNormalPosition = rect;
-        wp.showCmd = s_scripted ? SW_SHOWNOACTIVATE : maximized ? SW_SHOWMAXIMIZED : SW_SHOWNORMAL;
+        wp.showCmd = s_scripted ? SW_HIDE : maximized ? SW_SHOWMAXIMIZED : SW_SHOWNORMAL;
         SetWindowPlacement(s_hwnd, &wp);
-    } else {
-        ShowWindow(s_hwnd, s_scripted ? SW_SHOWNOACTIVATE : SW_SHOWDEFAULT);
+    } else if (!s_scripted) {
+        ShowWindow(s_hwnd, SW_SHOWDEFAULT);
     }
+    // Scripted runs (tests, screenshots) show up behind every other window, never activated: they don't cover what the
+    // user works on, and PrintWindow still captures them.
+    if (s_scripted) SetWindowPos(s_hwnd, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
     if (!s_scripted && !IsIconic(s_hwnd)) SetForegroundWindow(s_hwnd);
     UpdateWindow(s_hwnd);
 
@@ -395,6 +446,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     theme_load_fonts();
     ImGui::GetIO().FontDefault = g_fonts.regular;
     ui_init(s_hwnd);
+    dev_script_start();
     set_title();
 
     // Frame pacing: vsync while there is input (and for a second after it), otherwise sleep until a message.
@@ -421,11 +473,12 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
         }
         const bool occluded = s_gfx.occluded && s_gfx.swapchain->Present(0, DXGI_PRESENT_TEST) == DXGI_STATUS_OCCLUDED;
         const bool busy = ui_busy();
-        if (!s_scripted && (occluded || (timer_now() - last_input > 1.0 && !busy))) {
+        const bool every_frame = s_shot_run || dev_script_running();
+        if (!every_frame && (occluded || (timer_now() - last_input > 1.0 && !busy))) {
             MsgWaitForMultipleObjectsEx(0, nullptr, occluded ? 100 : INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
             continue;
         }
-        if (!s_scripted && busy && timer_now() - last_input > 1.0)
+        if (!every_frame && busy && timer_now() - last_input > 1.0)
             MsgWaitForMultipleObjectsEx(0, nullptr, 100, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
         s_gfx.occluded = false;
         if (s_dpi_changed || theme_take_change()) {
@@ -440,6 +493,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
             create_rtv();
         }
 
+        dev_script_before_frame();
         ImGui_ImplDX11_NewFrame();
         ImGui_ImplWin32_NewFrame();
         ImGui::NewFrame();
@@ -453,9 +507,11 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
         s_gfx.occluded = s_gfx.swapchain->Present(1, 0) == DXGI_STATUS_OCCLUDED;
         ++frame;
         if (const wchar_t* shot = ui_take_shot()) capture_window_png(s_hwnd, shot);
-        // Modal OS dialogs run outside the ImGui frame (they pump messages into wnd_proc).
+        if (const wchar_t* shot = dev_script_take_shot()) capture_window_png(s_hwnd, shot);
+        if (dev_script_quit()) quit = true;
+        // Modal OS dialogs run outside the ImGui frame (they pump messages into wnd_proc); never in scripted runs.
         UiOsDialog os_dialog;
-        if (!s_scripted && ui_take_os_dialog(&os_dialog)) {
+        if (!input_blocked() && ui_take_os_dialog(&os_dialog)) {
             run_os_dialog(&os_dialog);
             last_input = timer_now();
         }
@@ -482,5 +538,5 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     DestroyWindow(s_hwnd);
     UnregisterClassW(wc.lpszClassName, inst);
     CoUninitialize();
-    return 0;
+    return dev_script_exit_code();
 }

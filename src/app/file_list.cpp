@@ -1,4 +1,5 @@
 #include "app/file_list.h"
+#include "app/dev_script.h"
 #include "app/widgets.h"
 #include "imgui_internal.h"
 #include <math.h>
@@ -104,6 +105,7 @@ FileListResult file_list_draw(const char* id, const FileListDesc* d, FileListSta
             d->get(d->user, (u32)i, &it);
             const ImVec2 a = ImGui::GetCursorScreenPos();
             ImGui::PushID(i);
+            dev_item_label(it.path);
             const bool clicked = ImGui::InvisibleButton("##row", ImVec2(w, rh), ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight);
             const bool hov = ImGui::IsItemHovered();
             const bool right = clicked && ImGui::IsMouseReleased(ImGuiMouseButton_Right);

@@ -1,4 +1,5 @@
 #include "app/modal.h"
+#include "app/dev_script.h"
 #include "app/widgets.h"
 #include "imgui_internal.h"
 #include <math.h>
@@ -42,6 +43,7 @@ bool ui_modal_begin(const char* id, const char* title, bool* open, f32 width) {
         ImGui::EndPopup();
         return false;
     }
+    dev_note_dialog(title);
     // Title row with a close x, then a full-width rule.
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 wp = ImGui::GetWindowPos(), ws = ImGui::GetWindowSize();
@@ -164,6 +166,7 @@ static bool s_error_open;
 void ui_error_show(const char* title, const char* message, const char* command) {
     if (s_error_count == ARRAY_COUNT(s_errors)) s_error_count--;     // keep the first ones, replace the newest
     UiErrorEntry* e = &s_errors[s_error_count++];
+    dev_note_error(title, message);
     snprintf(e->title, sizeof(e->title), "%s", title && title[0] ? title : "Error");
     snprintf(e->command, sizeof(e->command), "%s", command ? command : "");
     snprintf(e->message, sizeof(e->message), "%s", message && message[0] ? message : "(no message)");
