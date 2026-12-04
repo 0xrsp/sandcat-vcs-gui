@@ -1,4 +1,5 @@
 #include "app/widgets.h"
+#include "app/dev_script.h"
 #include "imgui_internal.h"
 #include <math.h>
 #include <stdio.h>
@@ -307,6 +308,7 @@ bool ui_toolbar_button(const UiToolbarButton* b, ImVec2 size) {
     ImGui::PushID(b->id);
     const ImVec2 a = ImGui::GetCursorScreenPos(), z(a.x + size.x, a.y + size.y);
     if (b->disabled) ImGui::BeginDisabled();
+    dev_item_label(b->value);
     const bool pressed = ImGui::InvisibleButton("##tb", size);
     const bool hov = ImGui::IsItemHovered(), held = ImGui::IsItemActive();
     if (b->disabled) ImGui::EndDisabled();
@@ -355,6 +357,7 @@ bool ui_tabs(const char* id, const char* const* labels, const u32* counts, u32 c
         const f32 x0 = a.x + tw * (f32)i, x1 = i + 1 == count ? a.x + w : x0 + tw;
         if (i) ImGui::SameLine(0.0f, 0.0f);
         ImGui::PushID((int)i);
+        dev_item_label(labels[i]);
         if (ImGui::InvisibleButton("##tab", ImVec2(x1 - x0, h)) && *sel != i) { *sel = (u8)i; changed = true; }
         const bool hov = ImGui::IsItemHovered();
         ImGui::PopID();
@@ -431,6 +434,7 @@ static bool flat_button(const char* label, f32 h, bool primary) {
 i32 ui_banner(const char* id, u8 kind, const char* text, const char* const* actions, u32 action_count, bool closable) {
     static const u8 icons[] = { ICON_INFO, ICON_CHECK, ICON_WARN, ICON_ERROR };
     const ImVec4 accent = kind == BANNER_SUCCESS ? g_pal.ok : kind == BANNER_WARN ? g_pal.warn : kind == BANNER_ERROR ? g_pal.error : g_pal.primary;
+    dev_note_banner(text);
     ImGui::PushID(id);
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 a = ImGui::GetCursorScreenPos();
@@ -523,6 +527,7 @@ i32 ui_empty_state(u8 icon, const char* title, const char* text, const UiEmptyAc
         const UiEmptyAction& ac = actions[i];
         ImGui::SetCursorScreenPos(ImVec2(x0, y));
         ImGui::PushID((int)i);
+        dev_item_label(ac.label);
         if (ImGui::InvisibleButton("##act", ImVec2(col_w, btn_h))) result = (i32)i;
         const bool hov = ImGui::IsItemHovered(), held = ImGui::IsItemActive();
         ImGui::PopID();

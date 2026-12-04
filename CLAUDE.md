@@ -57,9 +57,11 @@ Conventions follow `K:\source\peregrine-decomp` (and its origin `K:\source\ez-pc
   (no shot before then: lets a test change files while the GUI runs), `--view <steps>` (History tab with a real
   `--repo`: `history,row:3,menu`, `dialog:reset`, `filter:text`, `compare:<branch>,compare-ahead`, `stash:0`, ...),
   `--open <name>` (a real dialog / popup once the `--repo` is open: clone, publish, settings, branch-list,
-  sync-progress, ...; names in `src/app/views.h`; pair it with `--shot-after 2500`). Screenshots: capture only the
-  app window (PrintWindow), never the whole screen; write them to the
-  session scratchpad, not the repo.
+  sync-progress, ...; names in `src/app/views.h`; pair it with `--shot-after 2500`), `--script "<steps>"` /
+  `--script-file <path>` (scripted input, syntax in `src/app/dev_script.h`: `wait:idle; click:Create branch;
+  type:topic; Ctrl+Enter; act:changes.select:a.txt; expect:branch=main; state:s.json; shot:x.png; exit`; exit code 0 /
+  2 failed / 3 timeout; the end-to-end tests in `tests/test_e2e*.cpp` use it). Screenshots: capture only the app window
+  (PrintWindow), never the whole screen; write them to the session scratchpad, not the repo.
 - Never touch the user's real repositories or GitHub account in tests: create temp repos; online / gh tests use a
   throwaway repository only with the user's explicit OK.
 - Don't rewrite source files through PowerShell `Get-Content`/`Set-Content` (garbles UTF-8). Use the Edit tool

@@ -1,4 +1,5 @@
 #include "app/filter_list.h"
+#include "app/dev_script.h"
 #include "app/widgets.h"
 #include <ctype.h>
 #include <math.h>
@@ -128,6 +129,7 @@ i32 filter_list_draw(const char* id, FilterListState* st, const FilterListDesc* 
             FilterListItem it = {};
             d->get(d->user, v, &it);
             ImGui::PushID(r);
+            dev_item_label(it.label);
             if (ImGui::InvisibleButton("##item", ImVec2(w, rh))) chosen = (i32)v;
             if (ImGui::IsItemHovered() && ImGui::GetIO().MouseDelta.x * ImGui::GetIO().MouseDelta.x + ImGui::GetIO().MouseDelta.y * ImGui::GetIO().MouseDelta.y > 0.0f)
                 st->cursor = r;

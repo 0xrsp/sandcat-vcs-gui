@@ -83,6 +83,7 @@ void history_content();
 void history_dialogs();                     // its dialogs (history_actions.cpp), once per frame
 void history_stash_view(u32 index, const char* stash_sha);  // a content pane: stash@{index} as a commit (files + diffs)
 void history_dev_view(const char* spec);    // --view <steps> (dev / screenshots), see view_history.cpp
+bool history_dev_pending();                 // --view steps not applied yet (dev_script.cpp view:<steps>)
 
 // ---- view_compare.cpp ----
 bool compare_active();                      // History tab in compare mode
@@ -119,3 +120,4 @@ void options_draw();
 // publish, settings, settings-fork, settings-ignore, settings-identity, new-branch, rename-branch, delete-branch, merge,
 // squash, rebase, switch-changes, force-delete, signin, signin-done, auth-failed, fork, checks, publish-first.
 void views_dev_open(const char* name);
+bool views_dev_open_pending();              // not opened yet (dev_script.cpp open:<name>)
