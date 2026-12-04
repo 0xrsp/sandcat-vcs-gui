@@ -148,7 +148,7 @@ bool repo_snap_copy(const RepoSnap* from, u32 parts, RepoSnap* to) {
 namespace {
 
 // One job = one or two dependent git calls writing only their own fields of the snapshot.
-enum SnapJob : u8 { SJ_STATUS, SJ_BRANCHES, SJ_TAGS, SJ_STASH, SJ_REMOTES, SJ_IDENTITY, SJ_RECENT, SJ_UNPUSHED, SJ_COUNT };
+enum SnapJob : u8 { SJ_OPEN, SJ_STATUS, SJ_BRANCHES, SJ_TAGS, SJ_STASH, SJ_REMOTES, SJ_IDENTITY, SJ_RECENT, SJ_UNPUSHED, SJ_COUNT };
 
 struct SnapRun {
     const RepoSnapReq* q;
@@ -188,6 +188,7 @@ void run_job(SnapRun* r, u8 job) {
     Err* e = &r->err[job];
     bool ok = true;
     switch (job) {
+    case SJ_OPEN: ok = git_repo_open(q->repo, q->open, e); break;
     case SJ_STATUS: {
         GitStatusOpts so;
         so.cancel = q->cancel;
@@ -244,7 +245,8 @@ bool repo_snap_build(const RepoSnapReq* q, RepoSnap* s, Err* err) {
     r->status_ok = true;
     const u32 p = q->parts & RP_ALL;
     s->parts = p;
-    // Longest first: status walks the working tree, branches may walk history.
+    // Longest first: status walks the working tree, branches may walk history; opening is 3 calls in a row.
+    if (q->open) r->jobs[r->job_count++] = SJ_OPEN;
     if (p & RP_STATUS) r->jobs[r->job_count++] = SJ_STATUS;
     if (p & RP_BRANCHES) r->jobs[r->job_count++] = SJ_BRANCHES;
     if (p & RP_UNPUSHED) r->jobs[r->job_count++] = SJ_UNPUSHED;
@@ -268,8 +270,11 @@ bool repo_snap_build(const RepoSnapReq* q, RepoSnap* s, Err* err) {
     if (nt) WaitForMultipleObjects(nt, threads, TRUE, INFINITE);
     for (u32 i = 0; i < nt; ++i) CloseHandle(threads[i]);
 
-    bool ok = r->status_ok && !stopped(r);
-    if (!r->status_ok) {
+    const bool open_ok = !q->open || r->ok[SJ_OPEN];
+    bool ok = open_ok && r->status_ok && !stopped(r);
+    if (!open_ok) {
+        if (err) *err = r->err[SJ_OPEN];
+    } else if (!r->status_ok) {
         if (err) *err = r->status_err;
     } else if (!ok) {
         err_set(err, "cancelled");
@@ -281,8 +286,10 @@ bool repo_snap_build(const RepoSnapReq* q, RepoSnap* s, Err* err) {
     free(r);
     if (!ok) return false;
 
+    const char* git_dir = q->open ? git_repo_str(q->open, q->open->git_dir) : q->git_dir;
+    const char* common_dir = q->open ? git_repo_str(q->open, q->open->common_dir) : q->common_dir;
     Err e = {};
-    if (!git_repo_state_read(q->git_dir, &s->state, &e) && !s->partial_error[0])
+    if (!git_repo_state_read(git_dir, &s->state, &e) && !s->partial_error[0])
         snprintf(s->partial_error, sizeof(s->partial_error), "%s", e.msg);
     s->our_stash = git_stash_find_ours(&s->stashes, git_status_str(&s->status, s->status.branch_head));
     // The HEAD branch's ahead / behind come from status (for-each-ref no longer walks every branch's history).
@@ -292,7 +299,7 @@ bool repo_snap_build(const RepoSnapReq* q, RepoSnap* s, Err* err) {
         b.behind = s->status.has_ab ? s->status.behind : 0;
     }
     char fetch_head[1100];
-    snprintf(fetch_head, sizeof(fetch_head), "%s/FETCH_HEAD", q->common_dir && q->common_dir[0] ? q->common_dir : q->git_dir);
+    snprintf(fetch_head, sizeof(fetch_head), "%s/FETCH_HEAD", common_dir && common_dir[0] ? common_dir : git_dir);
     s->last_fetched = file_time_unix(fetch_head);
     s->built_at = timer_now();
     return true;

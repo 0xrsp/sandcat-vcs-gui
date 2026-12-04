@@ -266,12 +266,35 @@ TEST(test_perf_snapshot, "perf: snapshot parts, concurrent build, copies of unch
     repo_snap_free(none);
 }
 
-TEST(test_perf_snapshot_unborn, "perf: snapshot of an empty repository") {
+TEST(test_perf_snapshot_unborn, "perf: snapshot of an empty repository; opening alongside the first snapshot") {
     char dir[1024];
     test_repo("perf_unborn", false, dir, sizeof(dir));
     test_write(dir, "a.txt", "a\n");
     RepoSnap* s = pf_build(dir, RP_ALL, REPO_SNAP_THREADS, nullptr);
     CHECK(s->status.initial && s->status.entries.count == 1 && s->refs.branches.count == 0 && s->unpushed.items.count == 0);
     CHECKF(s->partial_error[0] == 0, "%s", s->partial_error);
+    repo_snap_free(s);
+
+    // Opening: the git dirs come from git_repo_open run as one more job.
+    test_git(dir, "commit", "-q", "--allow-empty", "-m", "first", nullptr);
+    test_write(dir, ".git/MERGE_HEAD", "0123456789012345678901234567890123456789\n");
+    GitRepoInfo info = {};
+    RepoSnapReq q = {};
+    q.repo = dir;
+    q.parts = RP_ALL;
+    q.threads = REPO_SNAP_THREADS;
+    q.open = &info;
+    s = repo_snap_new();
+    Err err;
+    CHECKF(repo_snap_build(&q, s, &err), "%s", err.msg);
+    CHECK(info.git_dir && info.toplevel && !info.unborn && s->state.op == GIT_OP_MERGE);
+    repo_snap_free(s);
+    git_repo_info_free(&info);
+    // Not a repository: fails with git's message, info stays empty.
+    char plain[1024];
+    test_dir("perf_plain", plain, sizeof(plain));
+    q.repo = plain;
+    s = repo_snap_new();
+    CHECK(!repo_snap_build(&q, s, &err) && strstr(err.msg, "not a git repository") && !info.text.count);
     repo_snap_free(s);
 }

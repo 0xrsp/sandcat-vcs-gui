@@ -75,18 +75,6 @@ static void snapshot_work(TaskCtx* t) {
             err_set(&t->err, "The folder %s can't be found. It may have been moved, renamed or deleted.", r->path);
             return;
         }
-        if (!git_repo_open(r->path, &res->info, &t->err)) {
-            res->state = REPO_ERROR;
-            return;
-        }
-        res->has_info = true;
-        if (res->info.bare) {
-            res->state = REPO_ERROR;
-            err_set(&t->err, "%s is a bare repository (no working tree).", r->path);
-            return;
-        }
-        snprintf(r->git_dir, sizeof(r->git_dir), "%s", git_repo_str(&res->info, res->info.git_dir));
-        snprintf(r->common_dir, sizeof(r->common_dir), "%s", git_repo_str(&res->info, res->info.common_dir));
     }
     RepoSnap* s = r->snap;
     r->snap = nullptr;
@@ -98,7 +86,16 @@ static void snapshot_work(TaskCtx* t) {
     q.parts = r->parts;
     q.threads = REPO_SNAP_THREADS;
     q.cancel = &t->cancel;
-    if (!repo_snap_build(&q, s, &t->err)) {
+    q.open = r->open ? &res->info : nullptr;        // opened alongside the snapshot's calls
+    const bool built = repo_snap_build(&q, s, &t->err);
+    res->has_info = r->open && res->info.text.count;
+    if (res->has_info && res->info.bare) {
+        repo_snap_free(s);
+        res->state = REPO_ERROR;
+        err_set(&t->err, "%s is a bare repository (no working tree).", r->path);
+        return;
+    }
+    if (!built) {
         repo_snap_free(s);
         res->state = REPO_ERROR;
         return;

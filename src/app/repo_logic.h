@@ -64,8 +64,11 @@ constexpr u32 REPO_SNAP_THREADS = 4;    // git processes at once per snapshot
 
 struct RepoSnapReq {
     const char* repo;
-    const char* git_dir;
+    const char* git_dir;        // ignored with `open`
     const char* common_dir;     // FETCH_HEAD lives here ("" / null = git_dir)
+    // Opening: git_repo_open into *open as one more concurrent job (its 3 calls overlap the snapshot's); the git dirs
+    // then come from it. Failing to open fails the build with its message and leaves *open zeroed.
+    GitRepoInfo* open;
     u32 parts;                  // RepoPart bits to run; the others must be in the snapshot already (repo_snap_copy)
     u32 threads;                // concurrent git calls (0 / 1 = one after the other)
     std::atomic<bool>* cancel;  // may be null
