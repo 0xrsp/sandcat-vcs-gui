@@ -22,7 +22,7 @@ takes a repository path (`const char* repo`), fills a result struct (one `*_free
 `core/err.h`: `bool fn(..., Err* err)` with git's / gh's message on failure (`git_err` / `gh_err`). Long operations
 take `std::atomic<bool>* cancel` and a `ProgressFn` + user pointer (`core/err.h`).
 
-### A `git-read` - repository, status, history, refs, config
+### A `git-read` - repository, status, history, refs, config (done, merged 2026-12-04)
 
 Owns `src/git/{repo,status,log,refs,config}.{h,cpp}`, `src/cli/cmd_{repo,status,log,refs,config}.cpp`,
 `tests/test_{repo,status,log,refs,config}.cpp`.
@@ -174,3 +174,6 @@ seconds on busy repos (~2 MB for cli/cli): poll only on a worker, only while vis
   runs them - by design), gh output.
 - Image diffs (WIC: PNG / JPG / GIF / BMP side by side), word-level diff emphasis if not done.
 - SSH askpass dialog (DESIGN.md §11), app icon, README with screenshots, debug preset warning-free.
+- Cleanup: move the shared text-buffer / string-list helpers (`git_text_add`, `GitStrList`, `git_read_file` in
+  `git/repo.h`, `gh_text_add` / `gh_copy` in `gh/gh.h`, and any static copies in B / C) into one `core/text.h`.
+- `git_branches` asks `%(upstream:track)` for every branch: measure on repos with hundreds of branches.
