@@ -7,6 +7,7 @@
 #include "app/hotkeys.h"
 #include "app/layout.h"
 #include "app/modal.h"
+#include "app/repo.h"
 #include "app/settings.h"
 #include "app/tasks.h"
 #include "app/theme.h"
@@ -162,7 +163,10 @@ void cmd_zoom_reset() {
     ImGui::GetStyle().FontScaleMain = 1.0f;
     settings_dirty();
 }
-void cmd_refresh() {}
+void cmd_refresh() {
+    repo_refresh();
+    repo_refresh_github();
+}
 void cmd_open_shell() {
     if (const char* p = app_repo_path()) app_open_shell(p);
 }
@@ -183,6 +187,7 @@ void ui_init(void* hwnd) {
     git_env_init(g_settings.git_path);
     gh_env_init(g_settings.gh_path);
     tasks_init(hwnd, 4);
+    if (!s_dev.demo) repo_init(hwnd);
     ImGui::GetStyle().FontScaleMain = g_settings.zoom;
     if (s_dev.split) g_settings.diff_split = true;
     if (s_dev.demo) {
@@ -192,11 +197,16 @@ void ui_init(void* hwnd) {
 }
 
 void ui_shutdown() {
+    repo_shutdown();
     tasks_shutdown(2000);
     demo_free();
 }
 
-bool ui_poll() { return tasks_poll(); }
+bool ui_poll() {
+    const bool done = tasks_poll();
+    const bool repo = !g_app.demo && repo_poll();
+    return done || repo;
+}
 // Also while a modal's background dimming fades in (a dialog opened by a finished task while idle).
 bool ui_busy() {
     const bool dimming = ImGui::GetTopMostPopupModal() && GImGui->DimBgRatio < 1.0f;
@@ -216,7 +226,9 @@ void ui_zoom(i32 dir) {
     settings_dirty();
 }
 
-void ui_app_activated() {}
+void ui_app_activated() {
+    if (!g_app.demo) repo_app_activated();
+}
 
 void ui_files_dropped(const wchar_t* const* paths, u32 count) {
     static char p8[32][MAX_PATH * 3];

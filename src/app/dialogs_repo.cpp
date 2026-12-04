@@ -1,7 +1,10 @@
 // Repository dialogs: add / create / clone / remove, repository settings, the welcome view (Phase 2 H owns this file).
 #include "app/app.h"
 #include "app/hotkeys.h"
+#include "app/repo.h"
 #include "app/settings.h"
+#include <stdio.h>
+#include <string.h>
 #include "app/views.h"
 #include "app/widgets.h"
 
@@ -19,6 +22,34 @@ void repo_welcome_view() {
         case 0: cmd_clone_repo(); break;
         case 1: cmd_new_repo(); break;
         case 2: cmd_add_repo(); break;
+        default: break;
+    }
+}
+
+bool repo_unavailable() { return repo_state() == REPO_MISSING || repo_state() == REPO_ERROR; }
+
+static void located(void*, const char* path) {
+    const i32 i = g_settings.selected_repo;
+    if (!path || i < 0 || (u32)i >= g_settings.repo_count) return;
+    strncpy_s(g_settings.repos[i].path, path, _TRUNCATE);
+    settings_dirty();       // repo_poll sees the new path and opens it
+}
+
+void repo_unavailable_view() {
+    const bool missing = repo_state() == REPO_MISSING;
+    char title[300];
+    snprintf(title, sizeof(title), missing ? "Can't find \"%s\"" : "\"%s\" can't be opened", app_repo_name() ? app_repo_name() : "");
+    const UiEmptyAction actions[] = {
+        { "Locate...", "Choose the folder where the repository is now", nullptr, ICON_FOLDER },
+        { "Try again", nullptr, nullptr, ICON_SYNC },
+        { "Remove from the list", "Nothing on disk is deleted", nullptr, ICON_X },
+    };
+    switch (ui_empty_state(missing ? ICON_WARN : ICON_ERROR, title, repo_error(), actions, 3)) {
+        case 0: app_pick_folder("Locate the repository", g_settings.clone_dir, located, nullptr); break;
+        case 1: repo_reopen(); break;
+        case 2:
+            if (g_settings.selected_repo >= 0) settings_remove_repo((u32)g_settings.selected_repo);
+            break;
         default: break;
     }
 }

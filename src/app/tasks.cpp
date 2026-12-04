@@ -27,6 +27,9 @@ static HWND s_hwnd;
 static bool s_quit;
 static u64 s_seq, s_done_seq;
 static u32 s_next_id = 1;
+static TaskObserverFn s_observer;
+
+void tasks_set_observer(TaskObserverFn fn) { s_observer = fn; }
 
 static TaskSlot* slot_of(TaskCtx* t) { return (TaskSlot*)((char*)t - offsetof(TaskSlot, ctx)); }
 
@@ -185,6 +188,7 @@ bool tasks_poll() {
         if (!next) break;
         any = true;
         if (next->done) next->done(&next->ctx);
+        if (s_observer) s_observer(next->kind, next->repo, next->ctx.ok);
         AcquireSRWLockExclusive(&s_lock);
         next->state = TASK_FREE;
         ReleaseSRWLockExclusive(&s_lock);
@@ -195,8 +199,8 @@ bool tasks_poll() {
 bool tasks_busy() {
     AcquireSRWLockShared(&s_lock);
     bool busy = false;
-    for (const TaskSlot& s : s_slots)
-        if (s.state == TASK_QUEUED || s.state == TASK_RUNNING) { busy = true; break; }
+    for (const TaskSlot& s : s_slots)      // finished but not polled yet counts: its callback is still due
+        if (s.state != TASK_FREE) { busy = true; break; }
     ReleaseSRWLockShared(&s_lock);
     return busy;
 }

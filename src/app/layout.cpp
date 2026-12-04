@@ -26,7 +26,7 @@ static void real_dialogs() {
 
 const ViewTable g_views = {
     toolbar_repo_button, toolbar_branch_button, toolbar_sync_button, github_toolbar_right, real_banners, repo_welcome_view,
-    changes_count, changes_sidebar, commit_box_height, commit_box, conflicts_active, conflicts_content, changes_content,
+    repo_unavailable, repo_unavailable_view, changes_count, changes_sidebar, commit_box_height, commit_box, conflicts_active, conflicts_content, changes_content,
     compare_active, compare_sidebar, compare_content, history_sidebar, history_content, real_dialogs,
 };
 
@@ -116,6 +116,9 @@ void layout_draw(const ViewTable* v) {
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
     if (!app_has_repo()) {
         if (begin_pane("##welcome", ImVec2(a.x, body_y), ImVec2(w, body_h))) v->welcome();
+        ImGui::EndChild();
+    } else if (v->unavailable()) {
+        if (begin_pane("##unavailable", ImVec2(a.x, body_y), ImVec2(w, body_h))) v->unavailable_view();
         ImGui::EndChild();
     } else {
         const f32 max_w = fmaxf(220.0f, w * 0.6f / ui_scale());

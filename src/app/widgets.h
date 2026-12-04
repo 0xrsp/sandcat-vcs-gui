@@ -32,6 +32,9 @@ f32 ui_path_text(ImDrawList* dl, ImVec2 pos, f32 max_w, const char* path, ImU32 
 // Text cut at the right with "…" to fit max_w (single line). Returns the width drawn.
 f32 ui_text_ellipsis(ImDrawList* dl, ImVec2 pos, f32 max_w, const char* text, ImU32 col);
 
+// "just now", "5 minutes ago", "3 days ago", "on 2026-01-31" (unix seconds; 0 = "never").
+const char* ui_time_ago(i64 unix_seconds, char* buf, u32 cap);
+
 // ---- toolbar, tabs, splitter -----------------------------------------------------------------------------
 struct UiToolbarButton {
     const char* id;

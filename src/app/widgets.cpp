@@ -3,6 +3,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 
 static const char* const ELLIPSIS = "\xE2\x80\xA6";
 
@@ -281,6 +282,23 @@ f32 ui_path_text(ImDrawList* dl, ImVec2 pos, f32 max_w, const char* path, ImU32 
     const f32 dw = text_w(d, name);
     dl->AddText(f, fs, ImVec2(pos.x + ell + dw, pos.y), name_col, name);
     return ell + dw + name_w;
+}
+
+const char* ui_time_ago(i64 t, char* buf, u32 cap) {
+    if (t <= 0) { snprintf(buf, cap, "never"); return buf; }
+    const i64 d = (i64)_time64(nullptr) - t;
+    auto unit = [&](i64 n, const char* name) { snprintf(buf, cap, "%lld %s%s ago", (long long)n, name, n == 1 ? "" : "s"); };
+    if (d < 60) snprintf(buf, cap, "just now");
+    else if (d < 3600) unit(d / 60, "minute");
+    else if (d < 86400) unit(d / 3600, "hour");
+    else if (d < 86400 * 30) unit(d / 86400, "day");
+    else {
+        const __time64_t tt = (__time64_t)t;
+        tm lt;
+        if (_localtime64_s(&lt, &tt) == 0) snprintf(buf, cap, "on %04d-%02d-%02d", lt.tm_year + 1900, lt.tm_mon + 1, lt.tm_mday);
+        else snprintf(buf, cap, "long ago");
+    }
+    return buf;
 }
 
 // ---- toolbar, tabs, splitter -----------------------------------------------------------------------------

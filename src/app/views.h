@@ -37,6 +37,8 @@ void cmd_compare_on_github();               // Ctrl+Shift+C
 
 // ---- dialogs_repo.cpp ----
 void repo_welcome_view();                   // no repository selected: Desktop's "Let's get started" choices
+bool repo_unavailable();                    // the selected repository is missing / not a repository
+void repo_unavailable_view();               // ... the whole body then: Locate / Remove
 void repo_dialogs();                        // its dialogs, once per frame
 void cmd_new_repo();                        // Ctrl+N
 void cmd_add_repo();                        // Ctrl+O

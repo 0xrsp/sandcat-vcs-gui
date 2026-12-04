@@ -1,0 +1,535 @@
+#include "app/repo.h"
+#include "app/repo_logic.h"
+#include "app/settings.h"
+#include "app/tasks.h"
+#include "core/file.h"
+#include "core/timer.h"
+#include "gh/gh.h"
+#include "git/log.h"
+#include <windows.h>
+#include <atomic>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+// ---- state ----------------------------------------------------------------------------------------------------
+
+static HWND s_hwnd;
+static u32 s_session;                   // bumped on every repository switch: older results are dropped
+static char s_path[1024];
+static u8 s_state = REPO_NONE;
+static char s_error[1024];
+static GitRepoInfo s_info;
+static bool s_has_info;
+static RepoSnap* s_snap;
+static u32 s_gen;
+static RepoRefreshGate s_gate;
+static u32 s_task;                      // the open / refresh task in flight (0 = none)
+
+static GhAuthStatus s_auth;
+static bool s_has_auth, s_auth_loading;
+static f64 s_auth_time = -1000.0;
+
+namespace {
+struct RepoGhCacheEntry {
+    char path[1024];
+    RepoGitHub gh;
+};
+}  // namespace
+static RepoGhCacheEntry s_gh_cache[16];
+static u32 s_gh_next;
+static RepoGitHub s_gh_none;
+
+// ---- snapshot ---------------------------------------------------------------------------------------------------
+
+static void snap_free(RepoSnap* s) {
+    if (!s) return;
+    git_status_free(&s->status);
+    git_repo_state_free(&s->state);
+    git_refs_free(&s->refs);
+    git_tags_free(&s->tags);
+    git_stash_list_free(&s->stashes);
+    git_remotes_free(&s->remotes);
+    git_str_list_free(&s->unpushed);
+    free(s);
+}
+
+static i64 file_time_unix(const char* path) {
+    wchar_t w[1100];
+    WIN32_FILE_ATTRIBUTE_DATA a;
+    if (!wide_from_utf8(w, ARRAY_COUNT(w), path) || !GetFileAttributesExW(w, GetFileExInfoStandard, &a)) return 0;
+    const u64 t = ((u64)a.ftLastWriteTime.dwHighDateTime << 32) | a.ftLastWriteTime.dwLowDateTime;
+    return (i64)(t / 10000000ull) - 11644473600ll;
+}
+
+// Everything but status is best effort: a failing part leaves its table empty and notes the message.
+static bool build_snapshot(const char* path, const char* git_dir, const char* common_dir, std::atomic<bool>* cancel,
+                           RepoSnap* s, Err* err) {
+    GitStatusOpts so;
+    so.cancel = cancel;
+    if (!git_status(path, &so, &s->status, err)) return false;
+    Err e = {};
+    auto note = [&](bool ok) {
+        if (!ok && !s->partial_error[0]) snprintf(s->partial_error, sizeof(s->partial_error), "%s", e.msg);
+    };
+    auto stop = [&]() { return cancel->load(std::memory_order_relaxed); };
+    note(git_repo_state_read(git_dir, &s->state, &e));
+    if (stop()) return false;
+    note(git_branches(path, &s->refs, &e));
+    snprintf(s->default_branch, sizeof(s->default_branch), "%s", git_refs_default_branch(&s->refs, nullptr));
+    if (stop()) return false;
+    note(git_tags(path, &s->tags, &e));
+    if (stop()) return false;
+    note(git_stash_list(path, &s->stashes, &e));
+    s->our_stash = git_stash_find_ours(&s->stashes, git_status_str(&s->status, s->status.branch_head));
+    if (stop()) return false;
+    note(git_remotes(path, &s->remotes, &e));
+    if (stop()) return false;
+    note(git_unpushed(path, 1000, &s->unpushed, &s->has_upstream, &e));
+    if (stop()) return false;
+    note(git_identity(path, &s->identity, &e));
+    char fetch_head[1100];
+    snprintf(fetch_head, sizeof(fetch_head), "%s/FETCH_HEAD", common_dir && common_dir[0] ? common_dir : git_dir);
+    s->last_fetched = file_time_unix(fetch_head);
+    s->built_at = timer_now();
+    return true;
+}
+
+namespace {
+struct RepoSnapReq {
+    u32 session;
+    bool open;                      // open the repository first (git_repo_open)
+    char path[1024];
+    char git_dir[1024];
+    char common_dir[1024];
+};
+struct RepoSnapResult {
+    u8 state;                       // REPO_READY / REPO_MISSING / REPO_ERROR
+    bool has_info;
+    GitRepoInfo info;
+    RepoSnap* snap;
+};
+}  // namespace
+
+static void snapshot_work(TaskCtx* t) {
+    RepoSnapReq* r = (RepoSnapReq*)t->user;
+    RepoSnapResult* res = (RepoSnapResult*)calloc(1, sizeof(RepoSnapResult));
+    if (!res) return;
+    t->payload = res;
+    if (r->open) {
+        wchar_t w[1100];
+        const DWORD attr = wide_from_utf8(w, ARRAY_COUNT(w), r->path) ? GetFileAttributesW(w) : INVALID_FILE_ATTRIBUTES;
+        if (attr == INVALID_FILE_ATTRIBUTES || !(attr & FILE_ATTRIBUTE_DIRECTORY)) {
+            res->state = REPO_MISSING;
+            err_set(&t->err, "The folder %s can't be found. It may have been moved, renamed or deleted.", r->path);
+            return;
+        }
+        if (!git_repo_open(r->path, &res->info, &t->err)) {
+            res->state = REPO_ERROR;
+            return;
+        }
+        res->has_info = true;
+        if (res->info.bare) {
+            res->state = REPO_ERROR;
+            err_set(&t->err, "%s is a bare repository (no working tree).", r->path);
+            return;
+        }
+        snprintf(r->git_dir, sizeof(r->git_dir), "%s", git_repo_str(&res->info, res->info.git_dir));
+        snprintf(r->common_dir, sizeof(r->common_dir), "%s", git_repo_str(&res->info, res->info.common_dir));
+    }
+    RepoSnap* s = (RepoSnap*)calloc(1, sizeof(RepoSnap));
+    if (!s) return;
+    s->our_stash = -1;
+    if (!build_snapshot(r->path, r->git_dir, r->common_dir, &t->cancel, s, &t->err)) {
+        snap_free(s);
+        res->state = REPO_ERROR;
+        return;
+    }
+    res->snap = s;
+    res->state = REPO_READY;
+    t->ok = true;
+}
+
+static void watcher_start(const char* dir);
+static void watcher_stop();
+static void ensure_github(bool force);
+static void start_snapshot(bool open);
+
+static void snapshot_done(TaskCtx* t) {
+    RepoSnapReq* r = (RepoSnapReq*)t->user;
+    RepoSnapResult* res = (RepoSnapResult*)t->payload;
+    const bool current = r->session == s_session;
+    if (current) s_task = 0;
+    if (current && res && !task_was_cancelled(t)) {
+        if (r->open) {
+            if (res->has_info) {
+                git_repo_info_free(&s_info);
+                s_info = res->info;
+                res->info = {};
+                s_has_info = true;
+            }
+            s_state = res->state;
+            snprintf(s_error, sizeof(s_error), "%s", t->err.msg);
+        }
+        if (res->snap) {
+            snap_free(s_snap);
+            s_snap = res->snap;
+            s_snap->gen = ++s_gen;
+            res->snap = nullptr;
+            s_state = REPO_READY;
+            s_error[0] = 0;
+            if (r->open) {
+                watcher_start(git_repo_str(&s_info, s_info.toplevel));
+                ensure_github(false);
+            }
+        } else if (!r->open) {
+            // A failed refresh keeps the last good snapshot; the message shows in the Changes banner strip.
+            snprintf(s_error, sizeof(s_error), "%s", t->err.msg);
+        }
+    }
+    if (res) {
+        git_repo_info_free(&res->info);
+        snap_free(res->snap);
+        free(res);
+    }
+    free(r);
+    if (current && repo_gate_done(&s_gate)) start_snapshot(false);
+}
+
+static void start_snapshot(bool open) {
+    RepoSnapReq* r = (RepoSnapReq*)calloc(1, sizeof(RepoSnapReq));
+    if (!r) return;
+    r->session = s_session;
+    r->open = open;
+    snprintf(r->path, sizeof(r->path), "%s", s_path);
+    if (s_has_info) {
+        snprintf(r->git_dir, sizeof(r->git_dir), "%s", git_repo_str(&s_info, s_info.git_dir));
+        snprintf(r->common_dir, sizeof(r->common_dir), "%s", git_repo_str(&s_info, s_info.common_dir));
+    }
+    const TaskDesc d = { open ? "Opening the repository" : "Refreshing", s_path, TASK_READ, snapshot_work, snapshot_done, r };
+    s_task = task_start(&d);
+    if (!s_task) {      // queue full: try again on the next trigger
+        free(r);
+        repo_gate_reset(&s_gate);
+    }
+}
+
+// ---- GitHub -------------------------------------------------------------------------------------------------------
+
+namespace {
+struct RepoAuthResult {
+    GhAuthStatus status;
+};
+struct RepoGhReq {
+    char path[1024];
+    char host[256];
+    char owner[128];
+    char name[128];
+};
+struct RepoGhResult {
+    GhRepoInfo info;
+};
+}  // namespace
+
+static RepoGhCacheEntry* gh_entry(const char* path, bool create) {
+    for (RepoGhCacheEntry& e : s_gh_cache)
+        if (e.path[0] && !_stricmp(e.path, path)) return &e;
+    if (!create) return nullptr;
+    RepoGhCacheEntry* e = &s_gh_cache[s_gh_next++ % ARRAY_COUNT(s_gh_cache)];
+    *e = {};
+    snprintf(e->path, sizeof(e->path), "%s", path);
+    return e;
+}
+
+static void auth_work(TaskCtx* t) {
+    RepoAuthResult* res = (RepoAuthResult*)calloc(1, sizeof(RepoAuthResult));
+    if (!res) return;
+    t->payload = res;
+    t->ok = gh_auth_status(nullptr, &t->cancel, &res->status, &t->err);
+}
+
+static void auth_done(TaskCtx* t) {
+    RepoAuthResult* res = (RepoAuthResult*)t->payload;
+    s_auth_loading = false;
+    if (res && t->ok) {
+        // Nobody keeps a pointer across frames: workers get credentials through repo_cred_for_url copies.
+        gh_auth_free(&s_auth);
+        s_auth = res->status;
+        res->status = {};
+        s_has_auth = true;
+        ensure_github(false);
+    }
+    if (res) {
+        gh_auth_free(&res->status);
+        free(res);
+    }
+}
+
+static void start_auth(bool force) {
+    if (!g_gh.ok || s_auth_loading) return;
+    if (!force && s_has_auth && timer_now() - s_auth_time < 30.0) return;
+    s_auth_time = timer_now();
+    const TaskDesc d = { "Checking GitHub sign-in", "", TASK_READ, auth_work, auth_done, nullptr };
+    if (task_start(&d)) s_auth_loading = true;
+}
+
+static void gh_work(TaskCtx* t) {
+    RepoGhReq* r = (RepoGhReq*)t->user;
+    RepoGhResult* res = (RepoGhResult*)calloc(1, sizeof(RepoGhResult));
+    if (!res) return;
+    t->payload = res;
+    t->ok = gh_repo_info(r->host, r->owner, r->name, &t->cancel, &res->info, &t->err);
+}
+
+static void gh_done(TaskCtx* t) {
+    RepoGhReq* r = (RepoGhReq*)t->user;
+    RepoGhResult* res = (RepoGhResult*)t->payload;
+    if (RepoGhCacheEntry* e = gh_entry(r->path, false)) {
+        e->gh.loading = false;
+        if (res && t->ok) {
+            e->gh.info = res->info;
+            e->gh.has_info = true;
+            e->gh.error[0] = 0;
+        } else if (!task_was_cancelled(t)) {
+            snprintf(e->gh.error, sizeof(e->gh.error), "%s", t->err.msg);
+        }
+    }
+    free(res);
+    free(r);
+}
+
+// Origin (else the first remote) of the current snapshot -> parsed URL; fetches GhRepoInfo when it is a GitHub remote.
+static void ensure_github(bool force) {
+    if (!s_snap || !s_path[0]) return;
+    RepoGhCacheEntry* e = gh_entry(s_path, true);
+    if (e->gh.loading || (e->gh.has_info && !force)) return;
+    const GitRemotes* rm = &s_snap->remotes;
+    u32 ri = git_remotes_find(rm, "origin");
+    if (ri == ~0u && rm->remotes.count) ri = 0;
+    if (ri == ~0u) {
+        e->gh.parsed = e->gh.is_github = false;
+        return;
+    }
+    const char* url = git_remotes_str(rm, rm->remotes.data[ri].fetch_url);
+    e->gh.parsed = gh_remote_url_parse(url, &e->gh.url);
+    if (!e->gh.parsed) {
+        e->gh.is_github = false;
+        return;
+    }
+    e->gh.is_github = s_has_auth ? gh_auth_is_gh_url(&s_auth, url, nullptr, 0) : !_stricmp(e->gh.url.host, "github.com");
+    if (!e->gh.is_github || !g_gh.ok) return;
+    if (!s_has_auth && !force) return;      // wait for the login state (an Enterprise host may be ours)
+    RepoGhReq* r = (RepoGhReq*)calloc(1, sizeof(RepoGhReq));
+    if (!r) return;
+    snprintf(r->path, sizeof(r->path), "%s", s_path);
+    snprintf(r->host, sizeof(r->host), "%s", e->gh.url.host);
+    snprintf(r->owner, sizeof(r->owner), "%s", e->gh.url.owner);
+    snprintf(r->name, sizeof(r->name), "%s", e->gh.url.name);
+    const TaskDesc d = { "Loading GitHub repository info", "", TASK_READ, gh_work, gh_done, r };
+    if (task_start(&d)) e->gh.loading = true;
+    else free(r);
+}
+
+// ---- file-system watcher ---------------------------------------------------------------------------------------------
+
+static HANDLE s_watch_thread, s_watch_stop;
+static std::atomic<bool> s_fs_dirty;
+static wchar_t s_watch_dir[1100];
+
+static DWORD WINAPI watch_thread(void*) {
+    HANDLE dir = CreateFileW(s_watch_dir, FILE_LIST_DIRECTORY, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                             OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED, nullptr);
+    if (dir == INVALID_HANDLE_VALUE) return 0;
+    OVERLAPPED ov = {};
+    ov.hEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    alignas(8) static u8 buf[64 * 1024];
+    const DWORD filter = FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME | FILE_NOTIFY_CHANGE_SIZE | FILE_NOTIFY_CHANGE_LAST_WRITE;
+    RepoDebounce db = {};
+    bool pending = false;
+    for (;;) {
+        if (!pending) {
+            ResetEvent(ov.hEvent);
+            if (!ReadDirectoryChangesW(dir, buf, sizeof(buf), TRUE, filter, nullptr, &ov, nullptr)) break;
+            pending = true;
+        }
+        const f64 wait = repo_debounce_wait(&db, timer_now(), 0.3);
+        const HANDLE hs[2] = { s_watch_stop, ov.hEvent };
+        const DWORD r = WaitForMultipleObjects(2, hs, FALSE, wait < 0.0 ? INFINITE : (DWORD)(wait * 1000.0) + 1);
+        if (r == WAIT_OBJECT_0) break;
+        if (r == WAIT_OBJECT_0 + 1) {
+            DWORD bytes = 0;
+            pending = false;
+            if (!GetOverlappedResult(dir, &ov, &bytes, FALSE)) break;
+            if (bytes == 0) {
+                repo_debounce_event(&db, timer_now());      // buffer overflow: something changed
+            } else {
+                for (DWORD off = 0;;) {
+                    const FILE_NOTIFY_INFORMATION* n = (const FILE_NOTIFY_INFORMATION*)(buf + off);
+                    wchar_t name[1024];
+                    const u32 len = n->FileNameLength / 2 < 1023 ? n->FileNameLength / 2 : 1023;
+                    memcpy(name, n->FileName, len * sizeof(wchar_t));
+                    name[len] = 0;
+                    char rel[3100];
+                    if (utf8_from_wide(rel, sizeof(rel), name) && repo_watch_relevant(rel)) repo_debounce_event(&db, timer_now());
+                    if (!n->NextEntryOffset || off + n->NextEntryOffset >= bytes) break;
+                    off += n->NextEntryOffset;
+                }
+            }
+        }
+        if (repo_debounce_fire(&db, timer_now(), 0.3)) {
+            s_fs_dirty.store(true);
+            if (s_hwnd) PostMessageW(s_hwnd, WM_NULL, 0, 0);
+        }
+    }
+    if (pending) {
+        CancelIoEx(dir, &ov);
+        DWORD bytes;
+        GetOverlappedResult(dir, &ov, &bytes, TRUE);
+    }
+    CloseHandle(ov.hEvent);
+    CloseHandle(dir);
+    return 0;
+}
+
+static void watcher_stop() {
+    if (!s_watch_thread) return;
+    SetEvent(s_watch_stop);
+    WaitForSingleObject(s_watch_thread, 2000);
+    CloseHandle(s_watch_thread);
+    s_watch_thread = nullptr;
+    ResetEvent(s_watch_stop);
+    s_fs_dirty.store(false);
+}
+
+static void watcher_start(const char* dir) {
+    watcher_stop();
+    if (!dir || !dir[0] || !wide_from_utf8(s_watch_dir, ARRAY_COUNT(s_watch_dir), dir)) return;
+    for (wchar_t* p = s_watch_dir; *p; ++p)
+        if (*p == L'/') *p = L'\\';
+    if (!s_watch_stop) s_watch_stop = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    s_watch_thread = CreateThread(nullptr, 128 * 1024, watch_thread, nullptr, STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr);
+}
+
+// ---- session ----------------------------------------------------------------------------------------------------
+
+static void on_task_done(u8 kind, const char* repo, bool) {
+    if (kind == TASK_WRITE && s_path[0] && repo && !_stricmp(repo, s_path)) repo_refresh();
+}
+
+static const char* selected_path() {
+    const i32 i = g_settings.selected_repo;
+    return i >= 0 && (u32)i < g_settings.repo_count ? g_settings.repos[i].path : nullptr;
+}
+
+static void close_repo() {
+    watcher_stop();
+    if (s_task) task_cancel(s_task);
+    s_task = 0;
+    ++s_session;
+    snap_free(s_snap);
+    s_snap = nullptr;
+    git_repo_info_free(&s_info);
+    s_has_info = false;
+    repo_gate_reset(&s_gate);
+    s_path[0] = 0;
+    s_error[0] = 0;
+    s_state = REPO_NONE;
+}
+
+static void open_repo(const char* path) {
+    close_repo();
+    if (!path || !path[0]) return;
+    snprintf(s_path, sizeof(s_path), "%s", path);
+    s_state = REPO_OPENING;
+    repo_gate_request(&s_gate);
+    start_snapshot(true);
+}
+
+void repo_init(void* hwnd) {
+    s_hwnd = (HWND)hwnd;
+    tasks_set_observer(on_task_done);
+    start_auth(true);
+}
+
+void repo_shutdown() {
+    close_repo();
+    if (s_watch_stop) CloseHandle(s_watch_stop);
+    s_watch_stop = nullptr;
+    gh_auth_free(&s_auth);
+    s_has_auth = false;
+}
+
+bool repo_poll() {
+    bool changed = false;
+    const char* want = selected_path();
+    if (!want ? s_path[0] != 0 : _stricmp(want, s_path) != 0) {
+        open_repo(want);
+        changed = true;
+    }
+    if (s_fs_dirty.exchange(false)) {
+        repo_refresh();
+        changed = true;
+    }
+    return changed;
+}
+
+void repo_app_activated() {
+    repo_refresh();
+    start_auth(false);
+}
+
+void repo_refresh() {
+    if (!s_path[0] || s_state == REPO_NONE) return;
+    if (s_state == REPO_MISSING || s_state == REPO_ERROR) {
+        repo_reopen();
+        return;
+    }
+    if (repo_gate_request(&s_gate)) start_snapshot(false);
+}
+
+void repo_reopen() {
+    char path[1024];
+    snprintf(path, sizeof(path), "%s", s_path);
+    if (path[0]) open_repo(path);
+}
+
+void repo_refresh_github() {
+    start_auth(true);
+    ensure_github(true);
+}
+
+u8 repo_state() { return s_state; }
+const char* repo_path() { return s_path[0] ? s_path : nullptr; }
+const char* repo_error() { return s_error; }
+const GitRepoInfo* repo_info() { return s_has_info ? &s_info : nullptr; }
+const RepoSnap* repo_snap() { return s_snap; }
+bool repo_refreshing() { return s_task != 0; }
+const GhAuthStatus* repo_gh_auth() { return s_has_auth ? &s_auth : nullptr; }
+bool repo_gh_auth_loading() { return s_auth_loading; }
+
+const RepoGitHub* repo_github() {
+    if (!s_path[0]) return &s_gh_none;
+    const RepoGhCacheEntry* e = gh_entry(s_path, false);
+    return e ? &e->gh : &s_gh_none;
+}
+
+bool repo_cred_for_url(const char* url, char* host, u32 host_cap, char* helper, u32 helper_cap) {
+    if (!s_has_auth) return false;
+    return gh_auth_for_url(&s_auth, url, host, host_cap, helper, helper_cap);
+}
+
+// ---- snapshot helpers ----------------------------------------------------------------------------------------------
+
+const char* repo_branch_name(const RepoSnap* s) { return s ? git_status_str(&s->status, s->status.branch_head) : ""; }
+
+const char* repo_head_short(const RepoSnap* s, char* buf, u32 cap) {
+    if (cap) buf[0] = 0;
+    if (!s) return buf;
+    snprintf(buf, cap, "%.7s", git_status_str(&s->status, s->status.branch_oid));
+    return buf;
+}
+
+const char* repo_upstream_remote(const RepoSnap* s) {
+    if (!s || !s->status.upstream || s->refs.head >= s->refs.branches.count) return "";
+    return git_refs_str(&s->refs, s->refs.branches.data[s->refs.head].remote);
+}

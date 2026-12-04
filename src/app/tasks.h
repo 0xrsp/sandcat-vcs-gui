@@ -64,7 +64,10 @@ u32 task_start(const TaskDesc* d);      // task id (never 0), 0 when TASKS_MAX t
 void task_cancel(u32 id);               // queued: completes as cancelled without running; running: sets its flag
 void tasks_cancel_all();
 bool tasks_poll();                      // UI thread: completion callbacks; true when any task finished
-bool tasks_busy();                      // any task queued or running
+// Called on the UI thread after each task's completion callback (the repository session refreshes after writes).
+typedef void (*TaskObserverFn)(u8 kind, const char* repo, bool ok);
+void tasks_set_observer(TaskObserverFn fn);
+bool tasks_busy();                      // any task queued, running, or finished with its callback not run yet
 u32 tasks_list(TaskInfo* out, u32 cap); // queued + running tasks in start order
 bool task_info(u32 id, TaskInfo* out);  // false when unknown / already polled
 

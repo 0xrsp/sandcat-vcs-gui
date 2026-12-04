@@ -461,7 +461,7 @@ static void demo_nothing() {}
 
 const ViewTable g_demo_views = {
     demo_toolbar_repo, demo_toolbar_branch, demo_toolbar_sync, demo_toolbar_right, demo_banners, repo_welcome_view,
-    demo_changes_count, demo_changes_sidebar, demo_commit_box_height, demo_commit_box, demo_false, demo_nothing,
+    demo_false, demo_nothing, demo_changes_count, demo_changes_sidebar, demo_commit_box_height, demo_commit_box, demo_false, demo_nothing,
     demo_changes_content, demo_false, demo_nothing, demo_nothing, history_sidebar, history_content, demo_dialogs,
 };
 

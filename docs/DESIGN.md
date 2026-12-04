@@ -165,6 +165,16 @@ layout (§6.6).
   between frames (the UI never sees a half-built snapshot). Refresh triggers: after every task, on window
   activation, on file-system changes (ReadDirectoryChangesW, debounced 300 ms, `.git/` internals filtered except
   HEAD / refs / index), and every `auto_fetch_minutes` a background fetch.
+  Implementation (`app/repo.*`, pure parts in `app/repo_logic.*` with tests): `RepoSnap` = status (also branch, oid,
+  upstream, ahead / behind), repo state (from the git dir's files), branches, tags, stashes (+ our stash for the
+  current branch), remotes, unpushed shas, default branch, identity, FETCH_HEAD time; `GitRepoInfo` is read once when
+  the repository opens and reused. One refresh in flight plus one pending (coalesced); a repository switch bumps a
+  session id so late results are dropped. Write tasks refresh their repository through a task observer (no wrapper
+  code in the views). The watcher thread runs ReadDirectoryChangesW (overlapped, recursive) on the working tree root
+  and posts WM_NULL after 300 ms of quiet. Missing folders / non-repositories show Locate / Try again / Remove.
+  GitHub: the app-wide `GhAuthStatus` (refreshed on activation, at most every 30 s) never leaves the UI thread;
+  network tasks get credentials as strings via `repo_cred_for_url`. Per repository (cached by path): origin's parsed
+  URL and `GhRepoInfo`, fetched once and on `repo_refresh_github` (F5).
 - **Views** read only the current snapshot and their own UI state (selection, scroll, per-file line selections
   keyed by path so they survive refreshes); every action is a task.
 - **Errors**: a failed task shows git's / gh's message (`git_error_text`) in a dialog with the command that failed;

@@ -5,7 +5,7 @@
 // Dev flags (never saved): --ini <file> (settings file), --no-ini (none), --theme <id>,
 // --shot <file.png> (PNG of the window after the first frames settle), --exit (quit after --shot), --repo <path>
 // (add + select a repository for this run), --demo (sample data, no ini unless --ini), --demo-dialog <name>,
-// --split (split diffs for this run).
+// --split (split diffs for this run), --shot-after <ms> (the shot no earlier than this).
 #include "app/settings.h"
 #include "app/theme.h"
 #include "app/ui.h"
@@ -319,6 +319,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     wchar_t ini_arg[1024] = {}, shot_arg[1024] = {};
     bool no_ini = false, exit_after_shot = false;
     UiDevFlags dev = {};
+    f64 shot_after = 0.0;           // --shot-after <ms>: not before this long after start (watcher / timing checks)
     if (wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &argc)) {
         for (int i = 1; i < argc; ++i) {
             if (!wcscmp(argv[i], L"--ini") && i + 1 < argc) wcsncpy_s(ini_arg, argv[++i], _TRUNCATE);
@@ -332,6 +333,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
                 dev.demo = true;
                 utf8_from_wide(dev.demo_dialog, sizeof(dev.demo_dialog), argv[++i]);
             } else if (!wcscmp(argv[i], L"--split")) dev.split = true;
+            else if (!wcscmp(argv[i], L"--shot-after") && i + 1 < argc) shot_after = _wtoi(argv[++i]) / 1000.0;
         }
         LocalFree(argv);
     }
@@ -394,7 +396,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
 
     // Frame pacing: vsync while there is input (and for a second after it), otherwise sleep until a message.
     f64 last_input = timer_now();
-    u32 frame = 0;
+    const f64 start_time = timer_now();
+    u32 frame = 0, shot_idle = 0;
     bool quit = false;
     while (!quit) {
         MSG msg;
@@ -454,7 +457,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
             last_input = timer_now();
         }
         // --shot: once background work is idle and a few frames have settled (fonts, layout), capture and maybe exit.
-        if (shot_arg[0] && frame > 8 && !busy) {
+        // Idle frames in a row (the frame itself may start work, and DWM composes a presented frame a little later).
+        shot_idle = !busy && !ui_busy() ? shot_idle + 1 : 0;
+        if (shot_arg[0] && frame > 8 && shot_idle >= 4 && timer_now() - start_time >= shot_after) {
             capture_window_png(s_hwnd, shot_arg);
             shot_arg[0] = 0;
             if (exit_after_shot) quit = true;

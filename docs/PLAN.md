@@ -110,10 +110,9 @@ Owns `src/app/*` except `main_gui.cpp` (may add flags there), `src/core/proc.*` 
 
 Landed: theme diff / badge colors, layout + `views.h` stubs (one file per view), tasks, widgets (file list, diff
 view, commit message, filter list popup, banners, modal + error dialog, progress button), hotkeys, Options dialog,
-external launches, `--demo` / `--demo-dialog <name>` / `--split`.
-
-- `app/repo.*` repository session (DESIGN.md §6.5: snapshot built on a worker, adopted in `ui_poll`, refresh
-  triggers incl. ReadDirectoryChangesW watcher) wired to the layout.
+external launches, `--demo` / `--demo-dialog <name>` / `--split` / `--shot-after`, the repository session
+(`app/repo.*`: snapshot, refresh triggers incl. the watcher, GitHub info) wired to the toolbar, Changes list +
+read-only diff and the state / stash / identity / gh banners.
 
 ## Phase 2 - features (3 workstreams in parallel, after Phase 1 is merged)
 

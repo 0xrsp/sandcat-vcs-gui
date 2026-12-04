@@ -12,6 +12,8 @@ struct ViewTable {
     void (*toolbar_right)(ImVec2 size);
     void (*banners)();
     void (*welcome)();                      // no repository: the whole body
+    bool (*unavailable)();                  // the selected repository can't be opened ...
+    void (*unavailable_view)();             // ... the whole body then
     u32 (*changes_count)();
     void (*changes_sidebar)();
     f32 (*commit_box_height)();
