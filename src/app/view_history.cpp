@@ -240,19 +240,20 @@ static void row_menu(void*, u32 i) {
     history_commit_menu(&m);
 }
 
+// One header strip (theme_header_height): the filter box and "Compare…".
 static void filter_row() {
-    const f32 pad = ui_px(10);
+    const f32 pad = ui_px(4), h = theme_header_height();
     const ImVec2 a = ImGui::GetCursorScreenPos();
     const f32 w = ImGui::GetContentRegionAvail().x;
-    ImGui::SetCursorScreenPos(ImVec2(a.x + pad, a.y + pad));
-    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ui_px(6), 0));
+    ImGui::SetCursorScreenPos(ImVec2(a.x + pad, a.y + floorf((h - ImGui::GetFrameHeight()) * 0.5f)));
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(pad, 0));
     const char* label = "Compare\xE2\x80\xA6";
-    const f32 bw = ImGui::CalcTextSize(label).x + ImGui::GetStyle().FramePadding.x * 2.0f;
+    const f32 bw = theme_tool_button_width(label);
     if (s_focus_filter) {
         ImGui::SetKeyboardFocusHere();
         s_focus_filter = false;
     }
-    ImGui::SetNextItemWidth(w - pad * 2.0f - bw - ui_px(6));
+    ImGui::SetNextItemWidth(w - pad * 3.0f - bw);
     if (ImGui::InputTextWithHint("##hist_filter", "Filter commits", s_filter, sizeof(s_filter), ImGuiInputTextFlags_EscapeClearsAll))
         s_filter_time = timer_now();
     if (ImGui::IsItemActive() && (ImGui::IsKeyPressed(ImGuiKey_DownArrow, false) || ImGui::IsKeyPressed(ImGuiKey_Enter, false)))
@@ -262,7 +263,7 @@ static void filter_row() {
     if (theme_tool_button(label)) cmd_compare_branch();
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Compare the current branch with another one (Ctrl+Shift+B)");
     ImGui::PopStyleVar();
-    const f32 y = ImGui::GetItemRectMax().y + pad;
+    const f32 y = a.y + h;
     ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(a.x, y - 1.0f), ImVec2(a.x + w, y), ImGui::GetColorU32(ImGuiCol_Border));
     ImGui::SetCursorScreenPos(ImVec2(a.x, y));
     ImGui::Dummy(ImVec2(w, 0.0f));          // an item at the new cursor (ImGui boundary rule), then exactly there

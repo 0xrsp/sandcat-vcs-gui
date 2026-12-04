@@ -162,7 +162,7 @@ void ui_draw_check(ImDrawList* dl, ImVec2 a, f32 s, u8 state, bool hovered) {
     a = ImVec2(floorf(a.x), floorf(a.y));
     s = floorf(s);
     const ImVec2 b(a.x + s, a.y + s);
-    const f32 r = ui_px(3);
+    const f32 r = ui_px(2);
     if (state == CHECK_OFF) {
         dl->AddRectFilled(a, b, ui_col(hovered ? g_pal.container_high : g_pal.container), r);
         dl->AddRect(a, b, ui_col(hovered ? g_pal.on_surface_variant : g_pal.outline), r, 1.0f);
@@ -184,7 +184,7 @@ void ui_draw_check(ImDrawList* dl, ImVec2 a, f32 s, u8 state, bool hovered) {
 }
 
 bool ui_checkbox_tri(const char* id, u8 state, f32 size) {
-    if (size <= 0.0f) size = ui_px(15);
+    if (size <= 0.0f) size = ui_px(13);
     const ImVec2 a = ImGui::GetCursorScreenPos();
     const bool pressed = ImGui::InvisibleButton(id, ImVec2(size, size));
     ui_draw_check(ImGui::GetWindowDrawList(), a, size, state, ImGui::IsItemHovered());
@@ -202,7 +202,7 @@ void ui_status_badge(ImDrawList* dl, ImVec2 a, f32 s, u8 badge) {
     a = ImVec2(floorf(a.x), floorf(a.y));
     s = floorf(s);
     const ImVec2 b(a.x + s, a.y + s), c(a.x + s * 0.5f, a.y + s * 0.5f);
-    const f32 r = ui_px(3), t = fmaxf(1.0f, floorf(s * 0.12f + 0.5f));
+    const f32 r = ui_px(2), t = fmaxf(1.0f, floorf(s * 0.12f + 0.5f));
     const ImU32 fg = g_badge.fg[badge];
     dl->AddRectFilled(a, b, g_badge.bg[badge], r);
     dl->AddRect(a, b, fg, r, 1.0f);
@@ -302,6 +302,20 @@ const char* ui_time_ago(i64 t, char* buf, u32 cap) {
     return buf;
 }
 
+const char* ui_time_short(i64 t, char* buf, u32 cap) {
+    if (t <= 0) { snprintf(buf, cap, "-"); return buf; }
+    i64 d = (i64)_time64(nullptr) - t;
+    if (d < 0) d = 0;
+    if (d < 60) snprintf(buf, cap, "now");
+    else if (d < 3600) snprintf(buf, cap, "%lldm", (long long)(d / 60));
+    else if (d < 86400) snprintf(buf, cap, "%lldh", (long long)(d / 3600));
+    else if (d < 86400 * 14) snprintf(buf, cap, "%lldd", (long long)(d / 86400));
+    else if (d < 86400 * 60) snprintf(buf, cap, "%lldw", (long long)(d / (86400 * 7)));
+    else if (d < 86400 * 365) snprintf(buf, cap, "%lldmo", (long long)(d / (86400 * 30)));
+    else snprintf(buf, cap, "%lldy", (long long)(d / (86400 * 365)));
+    return buf;
+}
+
 // ---- toolbar, tabs, splitter -----------------------------------------------------------------------------
 
 bool ui_toolbar_button(const UiToolbarButton* b, ImVec2 size) {
@@ -316,13 +330,13 @@ bool ui_toolbar_button(const UiToolbarButton* b, ImVec2 size) {
     if (b->open) dl->AddRectFilled(a, z, ui_col(g_pal.card));
     else if (!b->disabled && (held || hov)) dl->AddRectFilled(a, z, ui_col(alpha(g_pal.on_surface, held ? 0.10f : 0.05f)));
 
-    const f32 pad = ui_px(14), icon = ui_px(16);
+    const f32 pad = ui_px(10), icon = ui_px(14);
     const f32 fade = b->disabled ? 0.45f : 0.0f;
     const ImU32 fg = theme_mix_u32(g_pal.on_surface, g_pal.page, fade);
     const ImU32 dim = theme_mix_u32(g_pal.on_surface_variant, g_pal.page, fade);
     ui_icon(dl, b->icon, ImVec2(floorf(a.x + pad + icon * 0.5f), floorf(a.y + size.y * 0.5f)), icon, fg);
-    const f32 tx = a.x + pad + icon + ui_px(12);
-    const f32 right = z.x - (b->dropdown ? pad + ui_px(12) + ui_px(8) : pad);
+    const f32 tx = a.x + pad + icon + ui_px(8);
+    const f32 right = z.x - (b->dropdown ? pad + ui_px(10) + ui_px(6) : pad);
 
     ImGui::PushFont(g_fonts.regular, theme_font_size(0.8f));
     const f32 th = ImGui::GetTextLineHeight();
@@ -335,9 +349,9 @@ bool ui_toolbar_button(const UiToolbarButton* b, ImVec2 size) {
     ImGui::PushFont(g_fonts.medium, theme_font_size(1.0f));
     ui_text_ellipsis(dl, ImVec2(tx, y + th + ui_px(1)), right - tx, b->value ? b->value : "", fg);
     ImGui::PopFont();
-    if (b->dropdown) ui_icon(dl, ICON_CHEVRON_DOWN, ImVec2(floorf(z.x - pad - ui_px(6)), floorf(a.y + size.y * 0.5f)), ui_px(12), dim);
+    if (b->dropdown) ui_icon(dl, ICON_CHEVRON_DOWN, ImVec2(floorf(z.x - pad - ui_px(5)), floorf(a.y + size.y * 0.5f)), ui_px(10), dim);
     if (b->progress >= 0.0f) {
-        const f32 h = ui_px(3);
+        const f32 h = ui_px(2);
         dl->AddRectFilled(ImVec2(a.x, z.y - h), z, ui_col(g_pal.container_highest));
         dl->AddRectFilled(ImVec2(a.x, z.y - h), ImVec2(a.x + size.x * fminf(b->progress, 1.0f), z.y), ui_col(g_pal.primary));
     }
@@ -348,7 +362,7 @@ bool ui_toolbar_button(const UiToolbarButton* b, ImVec2 size) {
 bool ui_tabs(const char* id, const char* const* labels, const u32* counts, u32 count, u8* sel) {
     ImGui::PushID(id);
     const ImVec2 a = ImGui::GetCursorScreenPos();
-    const f32 w = ImGui::GetContentRegionAvail().x, h = floorf(ImGui::GetFrameHeight() * 1.55f);
+    const f32 w = ImGui::GetContentRegionAvail().x, h = theme_tab_height();
     const f32 tw = floorf(w / (f32)(count ? count : 1));
     ImDrawList* dl = ImGui::GetWindowDrawList();
     dl->AddRectFilled(ImVec2(a.x, a.y + h - 1.0f), ImVec2(a.x + w, a.y + h), ui_col(g_pal.outline_variant));
@@ -367,20 +381,20 @@ bool ui_tabs(const char* id, const char* const* labels, const u32* counts, u32 c
         const f32 lw = text_w(labels[i]);
         char num[16] = {};
         f32 pill_w = 0.0f;
-        const f32 small = theme_font_size(0.8f) * ImGui::GetStyle().FontScaleMain * theme_scale();
+        const f32 small = theme_font_size(0.85f) * ImGui::GetStyle().FontScaleMain * theme_scale();
         if (counts && counts[i]) {
             snprintf(num, sizeof(num), "%u", counts[i]);
-            pill_w = g_fonts.medium->CalcTextSizeA(small, FLT_MAX, 0.0f, num).x + ui_px(12);
+            pill_w = floorf(g_fonts.medium->CalcTextSizeA(small, FLT_MAX, 0.0f, num).x + ui_px(8));
         }
-        const f32 gap = pill_w > 0.0f ? ui_px(8) : 0.0f;
+        const f32 gap = pill_w > 0.0f ? ui_px(5) : 0.0f;
         const f32 lx = floorf(x0 + (x1 - x0 - lw - gap - pill_w) * 0.5f);
         const f32 ly = floorf(a.y + (h - ImGui::GetTextLineHeight()) * 0.5f);
         dl->AddText(ImVec2(lx, ly), ui_col(on || hov ? g_pal.on_surface : g_pal.on_surface_variant), labels[i]);
         ImGui::PopFont();
         if (pill_w > 0.0f) {
-            const f32 ph = floorf(small + ui_px(4)), px = lx + lw + gap, py = floorf(a.y + (h - ph) * 0.5f);
+            const f32 ph = floorf(small + ui_px(2)), px = lx + lw + gap, py = floorf(a.y + (h - ph) * 0.5f);
             dl->AddRectFilled(ImVec2(px, py), ImVec2(px + pill_w, py + ph), ui_col(g_pal.container_highest), ph * 0.5f);
-            dl->AddText(g_fonts.medium, small, ImVec2(floorf(px + ui_px(6)), floorf(py + (ph - small) * 0.5f)),
+            dl->AddText(g_fonts.medium, small, ImVec2(floorf(px + ui_px(4)), floorf(py + (ph - small) * 0.5f)),
                         ui_col(g_pal.on_surface_variant), num);
         }
         if (on) dl->AddRectFilled(ImVec2(x0, a.y + h - ui_px(2)), ImVec2(x1, a.y + h), ui_col(g_pal.primary));
@@ -414,11 +428,18 @@ bool ui_splitter(const char* id, f32* width, f32 min_w, f32 max_w, f32 height) {
 
 // ---- banners, empty states, buttons --------------------------------------------------------------------
 
-// Outlined (or filled) button at the cursor with the given height.
-static bool flat_button(const char* label, f32 h, bool primary) {
+// Outlined (or filled) small button at the cursor with the given height.
+static f32 flat_button_w(const char* label) {
     ImGui::PushFont(g_fonts.medium, 0.0f);
-    const ImVec2 ts = ImGui::CalcTextSize(label, nullptr, true);
-    const ImVec2 size(floorf(ts.x + ui_px(24)), h);
+    const f32 w = floorf(ImGui::CalcTextSize(label, nullptr, true).x + ui_px(14));
+    ImGui::PopFont();
+    return w;
+}
+
+static bool flat_button(const char* label, f32 h, bool primary) {
+    const ImVec2 size(flat_button_w(label), h);
+    ImGui::PushFont(g_fonts.medium, 0.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(ui_px(7), 0.0f));
     const ImVec4 bg = primary ? g_pal.primary : ImVec4(0, 0, 0, 0), fg = primary ? g_pal.on_primary : g_pal.on_surface;
     ImGui::PushStyleColor(ImGuiCol_Button, primary ? bg : alpha(g_pal.card, 0.6f));
     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, primary ? theme_mix(bg, fg, 0.10f) : alpha(g_pal.on_surface, 0.08f));
@@ -427,6 +448,7 @@ static bool flat_button(const char* label, f32 h, bool primary) {
     ImGui::PushStyleColor(ImGuiCol_Border, primary ? bg : g_pal.outline);
     const bool pressed = ImGui::Button(label, size);
     ImGui::PopStyleColor(5);
+    ImGui::PopStyleVar();
     ImGui::PopFont();
     return pressed;
 }
@@ -439,23 +461,37 @@ i32 ui_banner(const char* id, u8 kind, const char* text, const char* const* acti
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 a = ImGui::GetCursorScreenPos();
     const f32 w = ImGui::GetContentRegionAvail().x;
-    const f32 pad = ui_px(14), pad_y = ui_px(8), icon = ui_px(16), gap = ui_px(8);
-    const f32 bh = ImGui::GetFrameHeight();
+    // One slim line (theme_banner_height): icon, text cut with "…" (full text in a tooltip), small inline buttons.
+    const f32 pad = theme_section_pad(), icon = theme_icon_size(), gap = ui_px(4);
+    const f32 h = theme_banner_height(), bh = floorf(ImGui::GetTextLineHeight() + ui_px(4));
     if (action_count > 3) action_count = 3;
-    ImGui::PushFont(g_fonts.medium, 0.0f);
     f32 buttons_w = 0.0f;
-    for (u32 i = 0; i < action_count; ++i) buttons_w += floorf(ImGui::CalcTextSize(actions[i], nullptr, true).x + ui_px(24)) + gap;
-    ImGui::PopFont();
+    for (u32 i = 0; i < action_count; ++i) buttons_w += flat_button_w(actions[i]) + gap;
     if (closable) buttons_w += bh + gap;
-    const f32 tx = a.x + pad + icon + ui_px(10);
-    const f32 wrap = fmaxf(ui_px(80), a.x + w - pad - buttons_w - tx);
-    const ImVec2 ts = ImGui::CalcTextSize(text, nullptr, false, wrap);
-    const f32 h = floorf(fmaxf(ts.y, bh) + pad_y * 2.0f);
+    const f32 tx = a.x + pad + icon + ui_px(6);
+    const f32 text_max = fmaxf(ui_px(60), a.x + w - pad - buttons_w - ui_px(6) - tx);
     dl->AddRectFilled(a, ImVec2(a.x + w, a.y + h), theme_mix_u32(g_pal.card, accent, theme_is_dark() ? 0.16f : 0.10f));
-    dl->AddRectFilled(a, ImVec2(a.x + ui_px(3), a.y + h), ui_col(accent));
+    dl->AddRectFilled(a, ImVec2(a.x + ui_px(2), a.y + h), ui_col(accent));
     dl->AddRectFilled(ImVec2(a.x, a.y + h - 1.0f), ImVec2(a.x + w, a.y + h), theme_mix_u32(g_pal.card, accent, 0.35f));
     ui_icon(dl, icons[kind < 4 ? kind : 0], ImVec2(floorf(a.x + pad + icon * 0.5f), floorf(a.y + h * 0.5f)), icon, ui_col(accent));
-    dl->AddText(ImGui::GetFont(), ImGui::GetFontSize(), ImVec2(tx, floorf(a.y + (h - ts.y) * 0.5f)), ui_col(g_pal.on_surface), text, nullptr, wrap);
+    // Single line: line breaks in the text (git messages) become the cut point.
+    const char* nl = strchr(text, '\n');
+    char one[1024];
+    const char* line = text;
+    if (nl) {
+        snprintf(one, sizeof(one), "%.*s \xE2\x80\xA6", (int)(nl - text), text);
+        line = one;
+    }
+    const ImVec2 tp(tx, floorf(a.y + (h - ImGui::GetTextLineHeight()) * 0.5f));
+    const f32 drawn = ui_text_ellipsis(dl, tp, text_max, line, ui_col(g_pal.on_surface));
+    const bool cut = nl || text_w(line) > text_max;
+    if (cut && ImGui::IsMouseHoveringRect(tp, ImVec2(tp.x + drawn, tp.y + ImGui::GetTextLineHeight())) && ImGui::IsWindowHovered()) {
+        ImGui::BeginTooltip();
+        ImGui::PushTextWrapPos(ImGui::GetFontSize() * 40.0f);
+        ImGui::TextUnformatted(text);
+        ImGui::PopTextWrapPos();
+        ImGui::EndTooltip();
+    }
     i32 result = -1;
     f32 x = a.x + w - pad - buttons_w + gap;
     const f32 by = floorf(a.y + (h - bh) * 0.5f);
@@ -470,8 +506,8 @@ i32 ui_banner(const char* id, u8 kind, const char* text, const char* const* acti
         ImGui::SetCursorScreenPos(ImVec2(x, by));
         if (ImGui::InvisibleButton("##close", ImVec2(bh, bh))) result = BANNER_CLOSE;
         const bool hov = ImGui::IsItemHovered();
-        if (hov) dl->AddRectFilled(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), ui_col(alpha(g_pal.on_surface, 0.08f)), ui_px(3));
-        ui_icon(dl, ICON_X, ImVec2(floorf(x + bh * 0.5f), floorf(by + bh * 0.5f)), ui_px(12), ui_col(hov ? g_pal.on_surface : g_pal.on_surface_variant));
+        if (hov) dl->AddRectFilled(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), ui_col(alpha(g_pal.on_surface, 0.08f)), ui_px(2));
+        ui_icon(dl, ICON_X, ImVec2(floorf(x + bh * 0.5f), floorf(by + bh * 0.5f)), ui_px(10), ui_col(hov ? g_pal.on_surface : g_pal.on_surface_variant));
     }
     ImGui::SetCursorScreenPos(ImVec2(a.x, a.y + h));
     ImGui::Dummy(ImVec2(w, 0.0f));
@@ -504,23 +540,27 @@ static f32 centered_wrapped(ImDrawList* dl, f32 cx, f32 y, f32 wrap, const char*
 i32 ui_empty_state(u8 icon, const char* title, const char* text, const UiEmptyAction* actions, u32 action_count) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 a = ImGui::GetCursorScreenPos(), avail = ImGui::GetContentRegionAvail();
-    const f32 col_w = fminf(avail.x - ui_px(40), ui_px(440));
-    const f32 cx = floorf(a.x + avail.x * 0.5f), icon_s = ui_px(52);
-    const f32 btn_h = floorf(ImGui::GetTextLineHeight() * 2.0f + ui_px(20)), gap = ui_px(10);
-    ImGui::PushFont(g_fonts.medium, theme_font_size(1.4f));
+    // Small and quiet: a modest icon, a title one step above body size, compact action rows.
+    const f32 col_w = fmaxf(fminf(avail.x - ui_px(24), ui_px(360)), ui_px(60));
+    const f32 cx = floorf(a.x + avail.x * 0.5f), icon_s = ui_px(28);
+    bool any_detail = false;
+    for (u32 i = 0; i < action_count; ++i) any_detail |= actions[i].detail != nullptr;
+    const f32 lh = ImGui::GetTextLineHeight();
+    const f32 btn_h = floorf(any_detail ? lh * 2.0f + ui_px(8) : lh + ui_px(10)), gap = ui_px(4);
+    ImGui::PushFont(g_fonts.medium, theme_font_size(1.1f));
     const f32 title_h = ImGui::GetTextLineHeight();
     ImGui::PopFont();
     const f32 text_h = text ? centered_wrapped(dl, cx, 0.0f, col_w, text, 0, true) : 0.0f;
-    const f32 total = icon_s + ui_px(18) + title_h + ui_px(8) + text_h + (action_count ? ui_px(26) + (btn_h + gap) * (f32)action_count : 0.0f);
-    f32 y = floorf(a.y + fmaxf(ui_px(20), (avail.y - total) * 0.42f));
+    const f32 total = icon_s + ui_px(8) + title_h + ui_px(4) + text_h + (action_count ? ui_px(12) + (btn_h + gap) * (f32)action_count : 0.0f);
+    f32 y = floorf(a.y + fmaxf(ui_px(12), (avail.y - total) * 0.38f));
     ui_icon(dl, icon, ImVec2(cx, floorf(y + icon_s * 0.5f)), icon_s, theme_mix_u32(g_pal.on_surface_variant, g_pal.card, 0.35f));
-    y += icon_s + ui_px(18);
-    ImGui::PushFont(g_fonts.medium, theme_font_size(1.4f));
+    y += icon_s + ui_px(8);
+    ImGui::PushFont(g_fonts.medium, theme_font_size(1.1f));
     centered_wrapped(dl, cx, y, col_w, title, ui_col(g_pal.on_surface), false);
     ImGui::PopFont();
-    y += title_h + ui_px(8);
+    y += title_h + ui_px(4);
     if (text) y += centered_wrapped(dl, cx, y, col_w, text, ui_col(g_pal.on_surface_variant), false);
-    y += ui_px(26);
+    y += ui_px(12);
     i32 result = -1;
     const f32 x0 = floorf(cx - col_w * 0.5f);
     for (u32 i = 0; i < action_count; ++i) {
@@ -532,18 +572,17 @@ i32 ui_empty_state(u8 icon, const char* title, const char* text, const UiEmptyAc
         const bool hov = ImGui::IsItemHovered(), held = ImGui::IsItemActive();
         ImGui::PopID();
         const ImVec2 b(x0 + col_w, y + btn_h);
-        const f32 r = ui_px(6);
+        const f32 r = ui_px(3);
         dl->AddRectFilled(ImVec2(x0, y), b, ui_col(held ? g_pal.container_highest : hov ? g_pal.container_high : g_pal.container), r);
         dl->AddRect(ImVec2(x0, y), b, ui_col(hov ? g_pal.outline : g_pal.outline_variant), r, 1.0f);
-        const f32 is = ui_px(20);
-        ui_icon(dl, ac.icon, ImVec2(floorf(x0 + ui_px(16) + is * 0.5f), floorf(y + btn_h * 0.5f)), is, ui_col(g_pal.primary));
-        const f32 tx = x0 + ui_px(16) + is + ui_px(14);
+        const f32 is = theme_icon_size();
+        ui_icon(dl, ac.icon, ImVec2(floorf(x0 + ui_px(8) + is * 0.5f), floorf(y + btn_h * 0.5f)), is, ui_col(g_pal.primary));
+        const f32 tx = x0 + ui_px(8) + is + ui_px(8);
         f32 keys_w = 0.0f;
         if (ac.keys) {
-            keys_w = text_w(ac.keys) + ui_px(16);
+            keys_w = text_w(ac.keys) + ui_px(8);
             dl->AddText(ImVec2(floorf(b.x - keys_w), floorf(y + (btn_h - ImGui::GetTextLineHeight()) * 0.5f)), ui_col(g_pal.on_surface_variant), ac.keys);
         }
-        const f32 lh = ImGui::GetTextLineHeight();
         const f32 ty = ac.detail ? floorf(y + (btn_h - lh * 2.0f) * 0.5f) : floorf(y + (btn_h - lh) * 0.5f);
         ImGui::PushFont(g_fonts.medium, 0.0f);
         ui_text_ellipsis(dl, ImVec2(tx, ty), b.x - keys_w - tx - ui_px(8), ac.label, ui_col(g_pal.on_surface));
@@ -570,15 +609,15 @@ void ui_form_hint(const char* text) {
     ImGui::PopStyleColor();
 }
 
-void ui_form_gap() { ImGui::Dummy(ImVec2(0.0f, ui_px(8))); }
+void ui_form_gap() { ImGui::Dummy(ImVec2(0.0f, ui_px(4))); }
 
 void ui_form_note(u8 kind, const char* text) {
     static const u8 icons[] = { ICON_INFO, ICON_CHECK, ICON_WARN, ICON_ERROR };
     const ImVec4 col = kind == BANNER_SUCCESS ? g_pal.ok : kind == BANNER_WARN ? g_pal.warn : kind == BANNER_ERROR ? g_pal.error : g_pal.primary;
     const ImVec2 p = ImGui::GetCursorScreenPos();
-    const f32 is = ui_px(14), lh = ImGui::GetTextLineHeight();
+    const f32 is = ui_px(12), lh = ImGui::GetTextLineHeight();
     ui_icon(ImGui::GetWindowDrawList(), icons[kind < 4 ? kind : 0], ImVec2(floorf(p.x + is * 0.5f), floorf(p.y + lh * 0.5f)), is, ui_col(col));
-    ImGui::SetCursorScreenPos(ImVec2(p.x + is + ui_px(8), p.y));
+    ImGui::SetCursorScreenPos(ImVec2(p.x + is + ui_px(6), p.y));
     ImGui::PushTextWrapPos(0.0f);
     ImGui::TextUnformatted(text);
     ImGui::PopTextWrapPos();
@@ -587,9 +626,9 @@ void ui_form_note(u8 kind, const char* text) {
 bool ui_path_field(const char* id, const char* hint, char* buf, u32 cap) {
     ImGui::PushID(id);
     const f32 bw = ImGui::CalcTextSize("Choose...").x + ImGui::GetStyle().FramePadding.x * 2.0f;
-    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - bw - ui_px(8));
+    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - bw - ui_px(4));
     ImGui::InputTextWithHint("##path", hint, buf, cap);
-    ImGui::SameLine(0.0f, ui_px(8));
+    ImGui::SameLine(0.0f, ui_px(4));
     const bool pressed = ImGui::Button("Choose...");
     ImGui::PopID();
     return pressed;
@@ -690,24 +729,24 @@ bool ui_summary_input(const char* id, const char* hint, char* buf, u32 cap, f32 
     return changed;
 }
 
-static f32 desc_height() { return floorf(ImGui::GetTextLineHeight() * 5.0f + ImGui::GetStyle().FramePadding.y * 2.0f); }
-static f32 commit_button_height() { return floorf(ImGui::GetFrameHeight() + ui_px(8)); }
+static f32 desc_height() { return floorf(ImGui::GetTextLineHeight() * 3.0f + ImGui::GetStyle().FramePadding.y * 2.0f); }
+static f32 commit_button_height() { return floorf(ImGui::GetFrameHeight() + ui_px(2)); }
 
 f32 ui_commit_message_height() {
-    const f32 sp = ui_px(8);
-    return ui_px(12) * 2.0f + ImGui::GetFrameHeight() + sp + desc_height() + ui_px(12) + commit_button_height();
+    const f32 sp = ui_px(4);
+    return ui_px(6) * 2.0f + ImGui::GetFrameHeight() + sp + desc_height() + sp + commit_button_height();
 }
 
 bool ui_commit_message(CommitMsg* m, const CommitMsgOpts* o) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 a = ImGui::GetCursorScreenPos();
-    const f32 w = ImGui::GetContentRegionAvail().x, pad = ui_px(12), sp = ui_px(8);
+    const f32 w = ImGui::GetContentRegionAvail().x, pad = theme_section_pad(), pad_y = ui_px(6), sp = ui_px(4);
     dl->AddRectFilled(a, ImVec2(a.x + w, a.y + 1.0f), ImGui::GetColorU32(ImGuiCol_Border));
     const f32 x = a.x + pad, iw = w - pad * 2.0f;
     ImGui::PushID("##commitmsg");
 
     // Summary (with its length counter inside the frame).
-    ImGui::SetCursorScreenPos(ImVec2(x, a.y + pad));
+    ImGui::SetCursorScreenPos(ImVec2(x, a.y + pad_y));
     if (o->focus_summary) ImGui::SetKeyboardFocusHere();
     ui_summary_input("##summary", "Summary (required)", m->summary, sizeof(m->summary), iw);
     const ImVec2 smax = ImGui::GetItemRectMax();
@@ -729,7 +768,7 @@ bool ui_commit_message(CommitMsg* m, const CommitMsgOpts* o) {
     else if (o->file_count) snprintf(label, sizeof(label), "Commit %u file%s to %s", o->file_count, o->file_count == 1 ? "" : "s", branch);
     else snprintf(label, sizeof(label), "Commit to %s", branch);
     const bool enabled = o->can_commit && !o->busy && (m->summary[0] || o->amend);
-    ImGui::SetCursorScreenPos(ImVec2(x, dy + ui_px(12)));
+    ImGui::SetCursorScreenPos(ImVec2(x, dy + sp));
     if (!enabled) ImGui::BeginDisabled();
     ImGui::PushFont(g_fonts.medium, 0.0f);
     theme_primary_push();

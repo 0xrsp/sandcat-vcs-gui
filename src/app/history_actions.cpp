@@ -223,8 +223,8 @@ static void name_input(const char* label, char* out, u32 cap) {
 }
 
 static void branch_dialog() {
-    if (!ui_modal_begin("##hist_branch", "Create a branch", &s_dlg.branch_open, ui_px(480))) return;
-    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ui_px(8), ui_px(8)));
+    if (!ui_modal_begin("##hist_branch", "Create a branch", &s_dlg.branch_open, ui_px(420))) return;
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ui_px(6), ui_px(4)));
     ImGui::TextColored(g_pal.on_surface_variant, "Based on commit");
     commit_line();
     ImGui::Dummy(ImVec2(0.0f, ui_px(2)));
@@ -246,8 +246,8 @@ static void branch_dialog() {
 }
 
 static void tag_dialog() {
-    if (!ui_modal_begin("##hist_tag", "Create a tag", &s_dlg.tag_open, ui_px(480))) return;
-    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ui_px(8), ui_px(8)));
+    if (!ui_modal_begin("##hist_tag", "Create a tag", &s_dlg.tag_open, ui_px(420))) return;
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ui_px(6), ui_px(4)));
     ImGui::TextColored(g_pal.on_surface_variant, "On commit");
     commit_line();
     ImGui::Dummy(ImVec2(0.0f, ui_px(2)));
@@ -258,7 +258,7 @@ static void tag_dialog() {
     ImGui::TextUnformatted("Message");
     ImGui::SameLine();
     ImGui::TextColored(g_pal.on_surface_variant, "(optional: makes an annotated tag)");
-    ImGui::InputTextMultiline("##message", s_dlg.message, sizeof(s_dlg.message), ImVec2(-FLT_MIN, ImGui::GetTextLineHeight() * 4.0f + ui_px(10)));
+    ImGui::InputTextMultiline("##message", s_dlg.message, sizeof(s_dlg.message), ImVec2(-FLT_MIN, floorf(ImGui::GetTextLineHeight() * 3.0f + ImGui::GetStyle().FramePadding.y * 2.0f)));
     ImGui::PopStyleVar();
     static const char* const buttons[] = { "Cancel", "Create tag" };
     if (ui_modal_buttons(buttons, 2, 1, 0, name[0] && !exists) == 1) {
@@ -272,7 +272,7 @@ static void tag_dialog() {
 }
 
 static void delete_tag_dialog() {
-    if (!ui_modal_begin("##hist_deltag", "Delete tag", &s_dlg.delete_tag_open, ui_px(460))) return;
+    if (!ui_modal_begin("##hist_deltag", "Delete tag", &s_dlg.delete_tag_open, ui_px(400))) return;
     ImGui::PushTextWrapPos(0.0f);
     ImGui::Text("Delete the tag %s?", s_dlg.op.name);
     ImGui::Dummy(ImVec2(0.0f, ui_px(4)));
@@ -299,16 +299,16 @@ static void cherry_item(void*, u32 i, FilterListItem* out) {
 }
 
 static void cherry_dialog() {
-    if (!ui_modal_begin("##hist_cherry", "Cherry-pick onto a branch", &s_dlg.cherry_open, ui_px(480))) return;
+    if (!ui_modal_begin("##hist_cherry", "Cherry-pick onto a branch", &s_dlg.cherry_open, ui_px(420))) return;
     const RepoSnap* s = repo_snap();
-    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ui_px(8), ui_px(8)));
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ui_px(6), ui_px(4)));
     ImGui::TextColored(g_pal.on_surface_variant, "Copy this commit onto the chosen branch (it becomes the current branch):");
     commit_line();
     s_dlg.branch_rows.count = 0;
     for (u32 i = 0; s && i < s->refs.branches.count; ++i)
         if (!s->refs.branches.data[i].remote_branch) vec_push(&s_dlg.branch_rows, i);
     static const char* const sections[] = { "Branches" };
-    const FilterListDesc d = { s ? s_dlg.branch_rows.count : 0, cherry_item, nullptr, sections, 1, "Filter branches", "No branches match.", ui_px(240) };
+    const FilterListDesc d = { s ? s_dlg.branch_rows.count : 0, cherry_item, nullptr, sections, 1, "Filter branches", "No branches match.", ui_px(200) };
     const i32 pick = filter_list_draw("##cherry_branches", &s_dlg.branches, &d, ImGui::GetContentRegionAvail().x);
     ImGui::PopStyleVar();
     if (pick >= 0 && s) {
@@ -324,10 +324,10 @@ static void cherry_dialog() {
 }
 
 static void reset_dialog() {
-    if (!ui_modal_begin("##hist_reset", "Reset to commit", &s_dlg.reset_open, ui_px(540))) return;
+    if (!ui_modal_begin("##hist_reset", "Reset to commit", &s_dlg.reset_open, ui_px(480))) return;
     const RepoSnap* s = repo_snap();
     const char* branch = s ? repo_branch_name(s) : "";
-    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ui_px(8), ui_px(8)));
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ui_px(6), ui_px(4)));
     ImGui::PushTextWrapPos(0.0f);
     ImGui::Text("Move %s to this commit. The commits after it are no longer on the branch.", branch[0] ? branch : "HEAD");
     commit_line();
@@ -357,8 +357,8 @@ static void reset_dialog() {
 }
 
 static void checkout_dialog() {
-    if (!ui_modal_begin("##hist_checkout", "Check out commit", &s_dlg.checkout_open, ui_px(500))) return;
-    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ui_px(8), ui_px(8)));
+    if (!ui_modal_begin("##hist_checkout", "Check out commit", &s_dlg.checkout_open, ui_px(440))) return;
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ui_px(6), ui_px(4)));
     commit_line();
     ImGui::PushTextWrapPos(0.0f);
     ImGui::TextUnformatted("HEAD will be detached at this commit: new commits made there belong to no branch until you create one.");
@@ -386,7 +386,7 @@ void history_confirm_op(const HistOp* op, const char* title, const char* text, c
 static void confirm_dialog() {
     char title[160];
     snprintf(title, sizeof(title), "%s##hist_confirm", s_dlg.title);
-    if (!ui_modal_begin("##hist_confirm", title, &s_dlg.confirm_open, ui_px(500))) return;
+    if (!ui_modal_begin("##hist_confirm", title, &s_dlg.confirm_open, ui_px(440))) return;
     ImGui::PushTextWrapPos(0.0f);
     ImGui::TextUnformatted(s_dlg.text);
     ImGui::PopTextWrapPos();

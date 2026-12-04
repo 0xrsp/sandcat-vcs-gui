@@ -637,6 +637,16 @@ shared header. Everything that runs git / gh is in `toolbar_logic.*` / `github_l
   SHFileOperation function stays for other callers. Image diffs decode with WIC on a worker and keep one texture pair
   (the one on screen); one sync per repository instead of one app-wide. Disabled primary buttons get their own muted
   colors instead of ImGui's alpha fade. User strings in ImGui labels go through `ui_label_esc`.
+- 2026-12-04 - Density (dense power-user tool instead of Desktop's roomy panes): body text 13 px Inter and 13 px
+  Cascadia Mono at 100 %, FramePadding 6,3 (19 px controls), ItemSpacing 6,3, WindowPadding 6,4, scrollbar 10 px. The
+  strip sizes panes share are named in `theme.h` (`theme_row_height` 20, `theme_header_height` 25,
+  `theme_toolbar_height` 29, `theme_tab_height` 24, `theme_banner_height` 23, `theme_statusbar_height` 21,
+  `theme_section_pad` 8, `theme_gap` 6, `theme_icon_size` 13; DPI * zoom, whole pixels) so the layout and the views line
+  up without own constants. Lists are one line per row (commits: subject + small ref badges, dim author, "3d" age,
+  unpushed arrow), diff rows text + 3 px with gutters sized to the digits, banners one line (cut text in a tooltip),
+  the commit detail header two lines plus a foldable body, the commit box summary / 3-line description (grows while
+  focused) / one toggle row / slim button, conflicts one row per file, empty states small, dialogs ~12 % narrower with
+  tighter padding and no reserved blank areas.
 
 ## 11. Open questions
 
