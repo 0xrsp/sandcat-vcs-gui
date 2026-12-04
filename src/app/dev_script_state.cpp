@@ -6,6 +6,7 @@
 #include "app/dev_script.h"
 #include "app/dev_script_internal.h"
 #include "app/modal.h"
+#include "app/nav.h"
 #include "app/tasks.h"
 #include "app/views.h"
 #include "core/file.h"
@@ -116,6 +117,10 @@ static void collect(DevState* s) {
     }
     put_s(s, "last_commit", commit_last_sha());
     put_b(s, "stash_view", stash_view_active());
+    char nav_stash[16];                 // stash@{n} shown in the right pane by the navigation, -1 none
+    snprintf(nav_stash, sizeof(nav_stash), "%d", g_app.demo ? -1 : (int)nav_stash_shown());
+    put(s, "nav_stash", nav_stash, DVK_NUM);
+    put_s(s, "nav_filter", nav_filter());
     put_b(s, "conflicts_view", !g_app.demo && conflicts_active());
     ChgSet* set = snap ? changes_set() : nullptr;
     const i32 sel = set ? changes_selected() : -1;

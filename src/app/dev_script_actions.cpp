@@ -16,13 +16,18 @@
 //   commit.summary:<text>             fill the summary; commit.coauthors: show the co-authors box with one entry
 //   commit                            Ctrl+Enter of the commit box
 //   stash.view                        show "Stashed changes"
-//   branch.switch:<name>              switch to a local branch (asks about uncommitted changes as the picker does)
+//   branch.switch:<name>              switch to a local branch (asks about uncommitted changes as the navigation does)
 //   branch.merge:<name>               the merge dialog with <name> preselected
+//   nav.activate:<section>/<key>      double-click a navigation row (branches/main: switch; remotes/origin/x: check out)
+//   nav.click:<section>/<key>         click a row (repos/<path>: open; stashes/<sha> or stashes/#0: show in the right pane)
+//   nav.menu:<section>/<key>          open a row's context menu (then click:<menu item>)
+//                                     sections: repos, branches, remotes, tags, stashes; key "#N" = the N-th row
 #include "app/app.h"
 #include "app/changes_ui.h"
 #include "app/dev_script.h"
 #include "app/hotkeys.h"
 #include "app/image_view.h"
+#include "app/nav.h"
 #include "app/toolbar_logic.h"
 #include "app/toolbar_ui.h"
 #include "app/views.h"
@@ -247,3 +252,10 @@ DEV_ACTION(act_merge, "branch.merge") {
     branch_merge_open(TBB_MERGE, arg);
     return DEV_DONE;
 }
+
+// ---- navigation pane ------------------------------------------------------------------------------------------------------
+// The row may not be listed yet (snapshot loading): pending until it is (the script timeout ends the wait).
+
+DEV_ACTION(act_nav_activate, "nav.activate") { return nav_dev_activate(arg) ? DEV_DONE : DEV_PENDING; }
+DEV_ACTION(act_nav_click, "nav.click") { return nav_dev_click(arg) ? DEV_DONE : DEV_PENDING; }
+DEV_ACTION(act_nav_menu, "nav.menu") { return nav_dev_menu(arg) ? DEV_DONE : DEV_PENDING; }

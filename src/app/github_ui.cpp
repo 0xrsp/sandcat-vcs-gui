@@ -2,7 +2,9 @@
 // a popover list, the branch's open pull request, create / view pull request, view on GitHub, the gh banners (missing,
 // not signed in, fork without upstream, fork behaviour) and the sign-in flow (gh auth login in its own console).
 #include "app/app.h"
+#include "app/chrome.h"
 #include "app/github_logic.h"
+#include "app/icons.h"
 #include "app/modal.h"
 #include "app/tasks.h"
 #include "app/toolbar_ui.h"
@@ -256,58 +258,91 @@ static void checks_popover(ImVec2 pos) {
     ImGui::EndPopup();
 }
 
-void github_toolbar_right(ImVec2 size) {
-    const RepoSnap* s = repo_snap();
+static bool s_pushed;                   // HEAD is on GitHub (checks apply), from the last github_poll_frame
+
+void github_poll_frame() { s_pushed = github_poll(repo_snap(), gh_repo_ready()); }
+
+u64 github_pr_number() { return gh_repo_ready() && s_pull.found && s_pull_key[0] ? s_pull.number : 0; }
+
+static f32 chip_width(const char* text) { return chrome_chip_width(text); }
+static bool chip(const char* id, u8 icon, ImU32 icon_col, const char* text, ImU32 text_col, f32 h, bool open) {
+    return chrome_chip(id, icon, icon_col, text, text_col, h, open);
+}
+
+f32 github_checks_chip(f32 h, bool measure) {
     const RepoGitHub* gh = gh_repo_ready();
-    const bool pushed = github_poll(s, gh);
-    ImDrawList* dl = ImGui::GetWindowDrawList();
-    ImVec2 a = ImGui::GetCursorScreenPos();
-    const f32 right = a.x + size.x;
-    // Pull request chip.
-    if (gh && s_pull.found && s_pull_key[0]) {
-        char text[64];
-        snprintf(text, sizeof(text), "#%llu", (unsigned long long)s_pull.number);
-        const f32 is = ui_px(14), pad = ui_px(14);
-        ImGui::PushFont(g_fonts.medium, 0.0f);
-        const f32 w = fminf(size.x, pad * 2.0f + is + ui_px(6) + ImGui::CalcTextSize(text).x);
-        ImGui::PopFont();
-        if (ImGui::InvisibleButton("##pr", ImVec2(w, size.y))) app_open_url(s_pull.html_url);
-        const bool hov = ImGui::IsItemHovered();
-        if (hov) {
-            dl->AddRectFilled(a, ImVec2(a.x + w, a.y + size.y), ui_col(theme_mix(g_pal.page, g_pal.on_surface, 0.05f)));
-            ImGui::SetTooltip("%s pull request #%llu: %s\nInto %s - click to open", s_pull.draft ? "Draft" : "Open", (unsigned long long)s_pull.number,
-                              s_pull.title, s_pull.base_ref);
-        }
-        ui_icon(dl, ICON_BRANCH, ImVec2(floorf(a.x + pad + is * 0.5f), floorf(a.y + size.y * 0.5f)), is, ui_col(s_pull.draft ? g_pal.on_surface_variant : g_pal.ok));
-        ImGui::PushFont(g_fonts.medium, 0.0f);
-        dl->AddText(ImVec2(a.x + pad + is + ui_px(6), floorf(a.y + (size.y - ImGui::GetTextLineHeight()) * 0.5f)), ui_col(g_pal.on_surface), text);
-        ImGui::PopFont();
-        a.x += w;
-        dl->AddRectFilled(ImVec2(a.x, a.y + ui_px(12)), ImVec2(a.x + 1.0f, a.y + size.y - ui_px(12)), ImGui::GetColorU32(ImGuiCol_Border));
-        ImGui::SetCursorScreenPos(ImVec2(a.x + 1.0f, a.y));
-        a.x += 1.0f;
-    }
-    if (!gh || !pushed || (!s_checks_have && !s_checks_loading)) return;
+    if (!gh || !s_pushed || (!s_checks_have && !s_checks_loading)) return 0.0f;
+    if (s_checks_have && !s_checks.checks.count && !s_checks_error[0]) return 0.0f;    // nothing ran: no indicator
     char text[128];
-    if (!s_checks_have) snprintf(text, sizeof(text), "Loading checks...");
+    if (!s_checks_have) snprintf(text, sizeof(text), "Checks...");
     else if (s_checks_error[0] && !s_checks.checks.count) snprintf(text, sizeof(text), "Checks unavailable");
     else ghl_checks_summary(&s_checks, text, sizeof(text));
-    if (s_checks_have && !s_checks.checks.count && !s_checks_error[0]) return;     // nothing ran: no indicator (as Desktop)
-    const f32 is = ui_px(14), pad = ui_px(14);
-    const f32 w = fminf(right - a.x, pad * 2.0f + is + ui_px(8) + ImGui::CalcTextSize(text).x);
-    if (w <= is + pad) return;
-    if (ImGui::InvisibleButton("##checks", ImVec2(w, size.y)) || s_dev_checks_popup) {
+    if (measure) return chip_width(text);
+    const ImVec2 a = ImGui::GetCursorScreenPos();
+    const u8 agg = s_checks_have ? s_checks.aggregate : GH_OUT_PENDING;
+    const bool open = ImGui::IsPopupOpen("##checks_pop");
+    if (chip("##checks", ICON_CI, ui_col(outcome_color(agg)), text, ui_col(g_pal.on_surface_variant), h, open) || s_dev_checks_popup) {
         s_dev_checks_popup = false;
         ImGui::OpenPopup("##checks_pop");
     }
-    const bool hov = ImGui::IsItemHovered();
-    if (hov || ImGui::IsPopupOpen("##checks_pop")) dl->AddRectFilled(a, ImVec2(a.x + w, a.y + size.y), ui_col(theme_mix(g_pal.page, g_pal.on_surface, 0.05f)));
-    const u8 agg = s_checks_have ? s_checks.aggregate : GH_OUT_PENDING;
-    const ImVec2 c(floorf(a.x + pad + is * 0.5f), floorf(a.y + size.y * 0.5f));
-    ui_icon(dl, ICON_CI, c, is, ui_col(outcome_color(agg)));
-    ui_text_ellipsis(dl, ImVec2(a.x + pad + is + ui_px(8), floorf(a.y + (size.y - ImGui::GetTextLineHeight()) * 0.5f)), w - pad * 2.0f - is - ui_px(8), text,
-                     ui_col(g_pal.on_surface_variant));
-    checks_popover(ImVec2(fminf(a.x + w, right), a.y + size.y));
+    const f32 w = chip_width(text);
+    checks_popover(ImVec2(a.x + w, a.y + h + ui_px(4)));
+    return w;
+}
+
+// The gh account for the current repository's host (github.com when it isn't on GitHub).
+static const char* account_host() {
+    const RepoGitHub* gh = app_repo_path() && repo_state() == REPO_READY ? repo_github() : nullptr;
+    return gh && gh->is_github ? gh->url.host : "github.com";
+}
+
+f32 github_account_chip(f32 h, bool measure) {
+    char text[200];
+    const GhAuthStatus* auth = g_gh.ok ? repo_gh_auth() : nullptr;
+    const char* host = account_host();
+    const GhAccount* acc = auth ? gh_auth_active(auth, host) : nullptr;
+    ImVec4 col = g_pal.on_surface_variant;
+    if (!g_gh.ok) {
+        snprintf(text, sizeof(text), "gh missing");
+        col = g_pal.warn;
+    } else if (!auth) {
+        snprintf(text, sizeof(text), "gh...");
+    } else if (acc) {
+        snprintf(text, sizeof(text), "%s", gh_auth_str(auth, acc->login));
+    } else {
+        snprintf(text, sizeof(text), "Sign in");
+        col = g_pal.primary;
+    }
+    if (measure) return chip_width(text);
+    if (chip("##account", ICONX_USER, ui_col(col), text, ui_col(acc ? g_pal.on_surface : col), h, false)) {
+        if (!g_gh.ok) app_open_url("https://cli.github.com/");
+        else if (auth && !acc) github_sign_in_open(host);
+    }
+    if (ImGui::IsItemHovered()) {
+        if (!g_gh.ok) ImGui::SetTooltip("GitHub CLI (gh) was not found: GitHub features are off. Click to download it.");
+        else if (acc) ImGui::SetTooltip("Signed in to %s as %s (GitHub CLI)", host, gh_auth_str(auth, acc->login));
+        else if (auth) ImGui::SetTooltip("Not signed in to %s: click to sign in with the GitHub CLI", host);
+    }
+    return chip_width(text);
+}
+
+const char* github_status_text(char* buf, u32 cap, bool* attention) {
+    *attention = false;
+    if (!g_gh.ok) {
+        *attention = true;
+        snprintf(buf, cap, "gh missing");
+        return buf;
+    }
+    const GhAuthStatus* auth = repo_gh_auth();
+    const char* host = account_host();
+    const GhAccount* acc = auth ? gh_auth_active(auth, host) : nullptr;
+    if (!auth) snprintf(buf, cap, "gh %u.%u", g_gh.version[0], g_gh.version[1]);
+    else if (acc) snprintf(buf, cap, "gh: %s@%s", gh_auth_str(auth, acc->login), host);
+    else {
+        snprintf(buf, cap, "gh: not signed in");
+        *attention = true;
+    }
+    return buf;
 }
 
 // ---- sign-in ------------------------------------------------------------------------------------------------------------

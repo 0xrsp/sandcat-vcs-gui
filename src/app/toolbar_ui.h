@@ -1,16 +1,29 @@
 #pragma once
-// Shared by the workstream H views: toolbar.cpp (pickers, sync button), dialogs_repo.cpp (add / create / remove /
-// alias / welcome), dialog_clone.cpp, dialog_publish.cpp, dialog_repo_settings.cpp, dialogs_branch.cpp and
-// github_ui.cpp. Each file owns its dialogs' state; the others open them through these functions. The work itself is
-// in toolbar_logic.h / github_logic.h (no ImGui).
+// Shared by the toolbar / repository / branch / GitHub views: toolbar.cpp (sync engine), actionbar.cpp (the toolbar
+// row), nav_sections.cpp (navigation pane), dialogs_repo.cpp (add / create / remove / alias / welcome),
+// dialog_clone.cpp, dialog_publish.cpp, dialog_repo_settings.cpp, dialogs_branch.cpp and github_ui.cpp. Each file owns
+// its dialogs' state; the others open them through these functions. The work itself is in toolbar_logic.h /
+// github_logic.h / nav_logic.h (no ImGui).
 #include "app/repo.h"
+#include "app/tasks.h"
 #include "app/toolbar_logic.h"
 
 // ---- toolbar.cpp ----
 void toolbar_dialogs();                         // diverged pull, rejected push, force push confirmation
-void toolbar_repo_meta_reload();                // the repository list or an origin changed: regroup the picker
 void sync_start(u8 op, u8 pull_mode);           // TbSyncOp on the current repository (with its prompts / errors)
-bool sync_busy();
+// Push / publish (TBO_PUSH / TBO_PUBLISH_BRANCH) a local branch that may not be the current one (navigation pane).
+bool sync_start_branch(u8 op, const char* branch);
+bool sync_fetch_remote(const char* remote);     // fetch one remote (--prune)
+bool sync_busy();                               // a sync of the current repository runs
+// The running sync of the current repository: its task info and TbSyncOp; false when none.
+bool sync_progress(TaskInfo* info, u8* op);
+void sync_cancel();
+void sync_force_push_ask();                     // confirmation (unless turned off), then push --force-with-lease
+void sync_auto_fetch();                         // every frame: starts the background fetch when due
+TbSync toolbar_sync_state(const RepoSnap* s);   // what the sync buttons offer
+
+// ---- nav_sections.cpp ----
+void toolbar_repo_meta_reload();                // the repository list or an origin changed: regroup the repositories
 // Credentials for a URL, copied for a worker (empty: the user's own git setup).
 void tbui_net_for_url(const char* url, TbNet* out);
 const char* tbui_main_remote(const RepoSnap* s);    // the upstream's remote, else "origin", else the first, else ""
@@ -56,8 +69,19 @@ void fork_dialog_open();                        // "How are you planning to use 
 // (an unknown *host falls back to it); `label` (may be null) is a form label above it. True when another host was
 // picked.
 bool github_host_combo(const char* id, const char* label, char* host, u32 cap);
+// Every frame (toolbar row): starts / schedules the checks and pull request loads of the current branch.
+void github_poll_frame();
+u64 github_pr_number();                         // the branch's open pull request, 0 = none (or not loaded)
+// The CI checks chip of the toolbar row at the cursor, `h` tall; returns its width (0 = nothing to show). Width
+// needed without drawing: measure = true.
+f32 github_checks_chip(f32 h, bool measure);
+// The gh account chip: "@login" / "Sign in" / "gh missing" (click: sign in / download). Returns its width.
+f32 github_account_chip(f32 h, bool measure);
+// Status bar: the gh state as a short text + whether it needs attention (missing / not signed in).
+const char* github_status_text(char* buf, u32 cap, bool* attention);
 
 // ---- dev (layout.cpp: --open <name>) ----
+bool actionbar_dev_open(const char* name);
 bool toolbar_dev_open(const char* name);
 bool repo_dev_open(const char* name);
 bool branch_dev_open(const char* name);

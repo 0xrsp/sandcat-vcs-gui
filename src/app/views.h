@@ -7,10 +7,13 @@
 //   view_conflicts.cpp (F)  content while a merge / rebase has conflicted files
 //   view_history.cpp   (G)  History tab: commit list, commit details + diff
 //   view_compare.cpp   (G)  compare-to-branch mode of the History tab
-//   toolbar.cpp        (H)  current repository / branch buttons + popups, sync button, push / pull / fetch
+//   toolbar.cpp        (H)  sync engine: push / pull / fetch / publish branch / force push, auto fetch (L: no pickers)
+//   actionbar.cpp      (L)  the toolbar row (chrome.h)
+//   statusbar.cpp      (L)  the status bar (chrome.h)
+//   nav.cpp, nav_sections.cpp (L)  the navigation pane: repositories, branches, remotes, tags, stashes (nav.h)
 //   dialogs_repo.cpp   (H)  add / create / clone / remove repository, repository settings, the welcome view
 //   dialogs_branch.cpp (H)  new / rename / delete branch, merge / squash / rebase, update from default branch
-//   github_ui.cpp      (H)  CI checks (toolbar right), GitHub banners, view on GitHub, pull requests
+//   github_ui.cpp      (H)  CI checks + account chips, GitHub banners, view on GitHub, pull requests
 //
 // Views draw into the current window region they are given (ImGui::GetContentRegionAvail()); they read the
 // repository snapshot (app/repo.h, Phase 1 E step 10) and their own UI state, and start tasks (app/tasks.h) for work.
@@ -18,17 +21,17 @@
 #include "imgui.h"
 
 // ---- toolbar.cpp ----
-void toolbar_repo_button(ImVec2 size);      // "Current repository" dropdown + its picker popup
-void toolbar_branch_button(ImVec2 size);    // "Current branch" dropdown + its picker popup
-void toolbar_sync_button(ImVec2 size);      // Fetch origin / Pull N / Push N / Publish branch (+ progress)
-void cmd_show_repo_list();                  // Ctrl+T
-void cmd_show_branch_list();                // Ctrl+B
 void cmd_push();                            // Ctrl+P
 void cmd_pull();                            // Ctrl+Shift+P
 void cmd_fetch();                           // Ctrl+Shift+T
+void cmd_force_push();                      // confirmation, then push --force-with-lease
+
+// ---- nav_sections.cpp ----
+void cmd_show_repo_list();                  // Ctrl+T: the navigation filter on the repositories
+void cmd_show_branch_list();                // Ctrl+B: ... on the branches
+void cmd_pop_stash();                       // our stash of this branch, else stash@{0}
 
 // ---- github_ui.cpp ----
-void github_toolbar_right(ImVec2 size);     // right end of the toolbar: CI checks of the current branch
 void github_banners();                      // gh missing / not signed in, ... (banner strip)
 void github_dialogs();                      // its popups / dialogs, once per frame
 void github_refresh();                      // F5: CI checks (also finished ones) and the pull request load again
@@ -37,7 +40,7 @@ void cmd_create_pr();                       // Ctrl+R
 void cmd_compare_on_github();               // Ctrl+Shift+C
 
 // ---- dialogs_repo.cpp ----
-void repo_welcome_view();                   // no repository selected: Desktop's "Let's get started" choices
+void repo_welcome_view();                   // no repository selected: clone / create / add (compact)
 bool repo_unavailable();                    // the selected repository is missing / not a repository
 void repo_unavailable_view();               // ... the whole body then: Locate / Remove
 void repo_dialogs();                        // its dialogs, once per frame
@@ -118,9 +121,11 @@ void options_open();
 void options_draw();
 
 // ---- layout.cpp (dev) ----
-// --open <name>: opens a dialog / popup once the repository is ready, for screenshots. Names: repo-list, branch-list,
-// sync-progress, sync-menu, diverged, rejected, force-push, add[:<path>], create, remove, alias, clone, clone-url[:<url>],
-// publish, settings, settings-fork, settings-ignore, settings-identity, new-branch, rename-branch, delete-branch, merge,
-// squash, rebase, switch-changes, force-delete, signin, signin-done, auth-failed, fork, checks, publish-first.
+// --open <name>: opens a dialog / popup once the repository is ready, for screenshots. Names: repo-list / branch-list
+// (the navigation filter on that section), nav-menu:<section>/<key> (a navigation row's context menu, e.g.
+// nav-menu:branches/main), nav-stash:<n> (stash@{n} in the right pane), sync-progress, sync-menu, diverged, rejected,
+// force-push, add[:<path>], create, remove, alias, clone, clone-url[:<url>], publish, settings, settings-fork,
+// settings-ignore, settings-identity, new-branch, rename-branch, delete-branch, merge, squash, rebase, switch-changes,
+// force-delete, signin, signin-done, auth-failed, fork, checks, publish-first.
 void views_dev_open(const char* name);
 bool views_dev_open_pending();              // not opened yet (dev_script.cpp open:<name>)
