@@ -231,7 +231,7 @@ static bool plus_button(const char* tip, f32 size, f32 h) {
     if (hov) {
         dl->AddRectFilled(ImVec2(b.x + ui_px(2), b.y + ui_px(2)), ImVec2(b.x + size - ui_px(2), b.y + h - ui_px(2)),
                           ui_col(theme_mix(g_pal.card, g_pal.on_surface, 0.10f)), ui_px(3));
-        ImGui::SetTooltip("%s", tip);
+        theme_tooltip("%s", tip);
     }
     icon_draw(dl, ICON_PLUS, ImVec2(floorf(b.x + size * 0.5f), floorf(b.y + h * 0.5f)), ui_px(12),
               ui_col(hov ? g_pal.on_surface : g_pal.on_surface_variant));
@@ -329,7 +329,7 @@ static void filter_box(NavPanelState* p, NavSectionDesc* secs, u32 n, f32 w) {
             p->scope = NAV_SECTION_COUNT;
         }
         const bool hov = ImGui::IsItemHovered();
-        if (hov) ImGui::SetTooltip("Clear the filter (Esc)");
+        if (hov) theme_tooltip("Clear the filter (Esc)");
         icon_draw(ImGui::GetWindowDrawList(), ICON_X, ImVec2(floorf(a.x + b * 0.5f), floorf(a.y + b * 0.5f)), ui_px(10),
                   ui_col(hov ? g_pal.on_surface : g_pal.on_surface_variant));
     }
@@ -418,7 +418,7 @@ static void draw_item(NavPanelState* p, NavSectionDesc* secs, const NavRowRef& r
     ImGui::PushFont(it.current || it.group ? g_fonts.medium : g_fonts.regular, 0.0f);
     ui_text_ellipsis(dl, ImVec2(x, floorf(a.y + (rh - ImGui::GetTextLineHeight()) * 0.5f)), fmaxf(right_x - x, 0.0f), it.label ? it.label : "", fg);
     ImGui::PopFont();
-    if (hov && it.label && ImGui::CalcTextSize(it.label).x > right_x - x) ImGui::SetTooltip("%s", it.label);
+    if (hov && it.label && ImGui::CalcTextSize(it.label).x > right_x - x) theme_tooltip("%s", it.label);
 
     if (pressed) {
         set_cursor(secs, r.section, r.row);

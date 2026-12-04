@@ -276,7 +276,8 @@ void commit_box() {
 
     // Description.
     ImGui::SetCursorScreenPos(ImVec2(x, y));
-    ImGui::InputTextMultiline("##description", s_msg.description, sizeof(s_msg.description), ImVec2(iw, desc_h()));
+    ImGui::InputTextMultiline("##description", s_msg.description, sizeof(s_msg.description), ImVec2(iw, desc_h()),
+                              ImGuiInputTextFlags_WordWrap);
     s_desc_active = ImGui::IsItemActive();
     if (!s_msg.description[0] && !ImGui::IsItemActive()) {
         const ImVec2 fp = ImGui::GetStyle().FramePadding, dmin = ImGui::GetItemRectMin();

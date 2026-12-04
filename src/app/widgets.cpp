@@ -753,7 +753,8 @@ bool ui_commit_message(CommitMsg* m, const CommitMsgOpts* o) {
 
     // Description (multi-line inputs have no hint: draw it while empty and inactive).
     ImGui::SetCursorScreenPos(ImVec2(x, smax.y + sp));
-    ImGui::InputTextMultiline("##description", m->description, sizeof(m->description), ImVec2(iw, desc_height()));
+    ImGui::InputTextMultiline("##description", m->description, sizeof(m->description), ImVec2(iw, desc_height()),
+                              ImGuiInputTextFlags_WordWrap);
     if (!m->description[0] && !ImGui::IsItemActive()) {
         const ImVec2 fp = ImGui::GetStyle().FramePadding, dmin = ImGui::GetItemRectMin();
         dl->AddText(ImVec2(dmin.x + fp.x, dmin.y + fp.y), ImGui::GetColorU32(ImGuiCol_TextDisabled), "Description");

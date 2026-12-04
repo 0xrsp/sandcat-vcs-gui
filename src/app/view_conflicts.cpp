@@ -403,7 +403,8 @@ void conflicts_content() {
         ImGui::SetCursorScreenPos(ImVec2(x, y));
         ImGui::TextColored(g_pal.on_surface_variant, "Merge commit message");
         ImGui::SetCursorScreenPos(ImVec2(x, ImGui::GetItemRectMax().y + ui_px(2)));
-        ImGui::InputTextMultiline("##merge_msg", s_msg, sizeof(s_msg), ImVec2(w, floorf(lh * 3.0f + ImGui::GetStyle().FramePadding.y * 2.0f)));
+        ImGui::InputTextMultiline("##merge_msg", s_msg, sizeof(s_msg), ImVec2(w, floorf(lh * 3.0f + ImGui::GetStyle().FramePadding.y * 2.0f)),
+                              ImGuiInputTextFlags_WordWrap);
         y = ImGui::GetItemRectMax().y + ui_px(6);
     }
 

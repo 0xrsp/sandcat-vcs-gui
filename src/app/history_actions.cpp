@@ -258,7 +258,8 @@ static void tag_dialog() {
     ImGui::TextUnformatted("Message");
     ImGui::SameLine();
     ImGui::TextColored(g_pal.on_surface_variant, "(optional: makes an annotated tag)");
-    ImGui::InputTextMultiline("##message", s_dlg.message, sizeof(s_dlg.message), ImVec2(-FLT_MIN, floorf(ImGui::GetTextLineHeight() * 3.0f + ImGui::GetStyle().FramePadding.y * 2.0f)));
+    ImGui::InputTextMultiline("##message", s_dlg.message, sizeof(s_dlg.message), ImVec2(-FLT_MIN, floorf(ImGui::GetTextLineHeight() * 3.0f + ImGui::GetStyle().FramePadding.y * 2.0f)),
+                              ImGuiInputTextFlags_WordWrap);
     ImGui::PopStyleVar();
     static const char* const buttons[] = { "Cancel", "Create tag" };
     if (ui_modal_buttons(buttons, 2, 1, 0, name[0] && !exists) == 1) {
