@@ -3,41 +3,19 @@
 // adopted in ui_poll between frames, so views never see a half-built one. Views read repo_snap() during the frame;
 // the pointer stays valid until the next ui_poll (an older snapshot is freed when a newer one is adopted).
 //
-// Refresh triggers: completed write tasks on this repository (task observer), window activation, file-system changes
-// (ReadDirectoryChangesW watcher, 300 ms debounce, .git internals filtered: repo_logic.h), F5. At most one refresh in
-// flight plus one pending. Switching repositories drops the old one's tasks / results and opens the new one.
+// Refresh triggers: completed write tasks on this repository (task observer), window activation, F5 (all parts), and
+// file-system changes (ReadDirectoryChangesW watcher, 300 ms debounce): only the parts the changed paths can affect
+// (working files -> status; refs -> branches ...; repo_watch_parts), events under ignored paths dropped. The other
+// parts are copied from the previous snapshot. At most one refresh in flight plus one pending. Switching repositories
+// drops the old one's tasks / results and opens the new one.
 //
 // GitHub part (slow): the app-wide gh login state (refreshed on activation; also what Phase 2 passes to
 // gh_auth_for_url via repo_cred_for_url) and, per repository, origin's parsed URL + GhRepoInfo (fork / parent /
 // default branch / permissions), cached per repository path and fetched again only on repo_refresh_github().
+#include "app/repo_logic.h"         // RepoSnap
 #include "gh/auth.h"
 #include "gh/remote_url.h"
 #include "gh/repos.h"
-#include "git/config.h"
-#include "git/refs.h"
-#include "git/repo.h"
-#include "git/stash.h"
-#include "git/status.h"
-
-struct RepoSnap {
-    u32 gen;                    // increases with every adopted snapshot (views reload derived data when it changes)
-    f64 built_at;               // timer_now() when built
-    GitStatus status;           // also the branch: oid / head / upstream / ahead / behind / detached / initial
-    GitRepoState state;         // merge / rebase / cherry-pick / revert in progress
-    GitRefs refs;               // local + remote branches
-    GitTags tags;
-    GitStashList stashes;
-    i32 our_stash;              // index into stashes.entries of our stash for the current branch, -1 = none
-    GitRemotes remotes;
-    GitStrList unpushed;        // shas on HEAD not pushed (at most 1000)
-    bool has_upstream;          // which query git_unpushed ran
-    char default_branch[256];   // "main" ("" when unknown)
-    GitIdentity identity;       // user.name / user.email ("" when unset)
-    i64 last_fetched;           // FETCH_HEAD time (unix seconds), 0 = never
-    // Parts that failed (status failing fails the whole snapshot instead): the first message.
-    char partial_error[512];
-    GitStrList recent;          // recently checked-out local branches, newest first (at most 5; branch picker)
-};
 
 enum RepoOpenState : u8 {
     REPO_NONE,                  // no repository selected

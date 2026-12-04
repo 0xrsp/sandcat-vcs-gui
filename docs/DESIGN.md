@@ -100,9 +100,12 @@ review and threat model: [SECURITY.md](SECURITY.md).
   path single-quoted for git's sh).
 
 Read side (fast, run often, never take locks): `status --porcelain=v2 --branch -z --untracked-files=all`
-(+ `--ignore-submodules=dirty`), `log -z --format=<fields %x1e-separated>`, `for-each-ref --format`,
-`rev-list --left-right --count`, `diff --no-ext-diff --no-color -z`, repo state from files in the git dir
-(`MERGE_HEAD`, `rebase-merge/`, `rebase-apply/`, `CHERRY_PICK_HEAD`, `REVERT_HEAD`).
+(+ `--ignore-submodules=dirty`, + `--ignored=matching` in the snapshot), `log -z --format=<fields %x1e-separated>`,
+`for-each-ref --format`, `rev-list --left-right --count`, `diff --no-ext-diff --no-color -z`, repo state from files in
+the git dir (`MERGE_HEAD`, `rebase-merge/`, `rebase-apply/`, `CHERRY_PICK_HEAD`, `REVERT_HEAD`). Output of a hostile
+repository is bounded (`max_stdout`): log pages and searches 128 MiB (complete commits kept, `GitLog.truncated`),
+one-file diffs the caller's max (else 256 MiB) -> `too_large`, `git_diff_revs_all` 256 MiB (`DiffSet.truncated`),
+blobs the caller's max (else 1 GiB); `gh api` 16 MiB per call, 128 MiB paginated.
 
 Write side: everything else (index, commit, branch, merge, rebase, cherry-pick, revert, reset, stash, tag, remote
 ops). One write at a time per repository (the GUI task queue serializes them); git's own `index.lock` is the backstop
@@ -181,16 +184,32 @@ layout (§6.6).
   read refreshes run concurrently with nothing that writes.
 - **Repository session** (`app/repo.*`): for the selected repository a `RepoSnap` - status, branches, repo state,
   stash list, remotes, HEAD info, ahead / behind, GitHub info (separate, slower) - built on a worker and adopted
-  between frames (the UI never sees a half-built snapshot). Refresh triggers: after every task, on window
-  activation, on file-system changes (ReadDirectoryChangesW, debounced 300 ms, `.git/` internals filtered except
-  HEAD / refs / index), and every `auto_fetch_minutes` a background fetch.
+  between frames (the UI never sees a half-built snapshot). Refresh triggers: after every write task, on window
+  activation and F5 (everything), on file-system changes (ReadDirectoryChangesW, debounced 300 ms; only the parts the
+  changed paths can affect), and every `auto_fetch_minutes` a background fetch.
   Implementation (`app/repo.*`, pure parts in `app/repo_logic.*` with tests): `RepoSnap` = status (also branch, oid,
   upstream, ahead / behind), repo state (from the git dir's files), branches, tags, stashes (+ our stash for the
-  current branch), remotes, unpushed shas, default branch, identity, FETCH_HEAD time; `GitRepoInfo` is read once when
-  the repository opens and reused. One refresh in flight plus one pending (coalesced); a repository switch bumps a
-  session id so late results are dropped. Write tasks refresh their repository through a task observer (no wrapper
-  code in the views). The watcher thread runs ReadDirectoryChangesW (overlapped, recursive) on the working tree root
-  and posts WM_NULL after 300 ms of quiet. Missing folders / non-repositories show Locate / Try again / Remove.
+  current branch), remotes, unpushed shas, default branch, identity, FETCH_HEAD time, ignored paths; `GitRepoInfo` is
+  read once when the repository opens and reused. One refresh in flight plus one pending (coalesced, the pending
+  one's parts OR-ed); a repository switch bumps a session id so late results are dropped. Write tasks refresh their
+  repository through a task observer (no wrapper code in the views). Missing folders / non-repositories show Locate /
+  Try again / Remove.
+  **Snapshot parts** (§12): `repo_snap_build` runs the requested parts (`RepoPart`: status, branches + recent,
+  unpushed, tags, stash, remotes, identity) as independent read-only git calls on up to 4 threads (one process each,
+  longest first); the parts not requested are deep-copied from the current snapshot on the UI thread before the task
+  starts (the worker never reads `s_snap`). The state files and FETCH_HEAD's time are read every time. Branches come
+  from `for-each-ref` without `%(upstream:track)` / `%(upstream:short)` (both cost per branch): the HEAD branch's
+  ahead / behind are taken from status, "gone" = the upstream ref isn't in the list, the short upstream name is
+  stripped by the parser; recent branches reuse the listed names (one process less).
+  **Watcher**: ReadDirectoryChangesW (overlapped, recursive) on the working tree root; `repo_watch_parts` maps each
+  changed path to parts (working files / index / info/exclude -> status; HEAD -> status, branches, unpushed, recent;
+  refs/heads, refs/remotes -> status, branches, unpushed; refs/tags -> tags; refs/stash + its reflog -> stash;
+  packed-refs -> all ref parts; config -> remotes, identity, branches, status, unpushed; MERGE_HEAD & co / rebase /
+  sequencer -> state files + status; FETCH_HEAD -> state files only; other .git internals, `*.lock`, refs/prefetch,
+  notes -> nothing). Working-file events under ignored paths are dropped: status runs with `--ignored=matching`, its
+  `!` entries ("out/" for a whole ignored folder, single ignored files) are split out of the status table into a
+  lookup set the watcher thread consults under an SRW lock. After 300 ms of quiet the collected parts are posted to the
+  UI thread (WM_NULL).
   GitHub: the app-wide `GhAuthStatus` (refreshed on activation, at most every 30 s) never leaves the UI thread;
   network tasks get credentials as strings via `repo_cred_for_url`. Per repository (cached by path): origin's parsed
   URL and `GhRepoInfo`, fetched once and on `repo_refresh_github` (F5).
@@ -222,10 +241,13 @@ layout (§6.6).
   as small ones. Changed-word emphasis = the paired lines minus their common prefix / suffix, widened to whole words
   (a change inside an identifier marks the identifier). The line selection is
   the caller's (callbacks), so the view never owns commit state.
-- **History** (`view_history.cpp`, `view_compare.cpp`, `history_*.cpp`, `commit_list.*`): the list is `git log
-  --skip=N --max-count=M <sha>` pages of a fixed tip sha (never `HEAD`, so pages line up while commits arrive), page
-  sizes growing 300 -> 1000 -> ... -> 10000, the next page requested when the visible rows come within two screens of
-  the end. A hash of HEAD + every branch / tag tip (per snapshot) triggers a reload of as many rows as were loaded; the
+- **History** (`view_history.cpp`, `view_compare.cpp`, `history_*.cpp`, `commit_list.*`): the list is pages of a
+  fixed tip sha (never `HEAD`, so pages line up while commits arrive): the first `git log --max-count=M <sha>`, the
+  next ones `git log --stdin --max-count=M` from the list's frontier (parents of listed commits not listed yet = git's
+  walk queue where the last page stopped; a `left..right` range adds `^left`; `a...b` falls back to `--skip`), so a
+  deep page costs what the first does. Rows already listed are dropped (clock skew can make the restarted walk repeat
+  one). Page sizes grow 300 -> 1000 -> ... -> 10000, the next page requested when the visible rows come within two
+  screens of the end; a page cut by the log byte cap (`GitLog.truncated`) doesn't end the list. A hash of HEAD + every branch / tag tip (per snapshot) triggers a reload of as many rows as were loaded; the
   old list stays on screen until the new first page arrives, the selection follows its sha and, when scrolled down,
   the scroll moves by the rows inserted above. Filter = `git_log_search` (debounced 300 ms, one request). Details,
   diffs, compare counts / ranges (`cur..other` / `other..cur` of shas) are read tasks; every context-menu action is a
@@ -458,7 +480,24 @@ shared header. Everything that runs git / gh is in `toolbar_logic.*` / `github_l
 - Partial staging and the no-newline marker: a source line without a final newline that is no longer last in the
   resulting image is emitted as `-x \ No newline` + `+x` (it gains a newline instead of running into the next line).
 - `git log --skip=N` walks (and parses) the N skipped commits: ~40 ms at the top, ~150 ms at 30k, ~500 ms at 120k
-  (no commit-graph); formatting itself is ~8 us per commit, so few large pages beat many small ones.
+  (no commit-graph); formatting itself is ~8 us per commit, so few large pages beat many small ones. History pages
+  continue from the frontier instead (§6.5, §12).
+- `git log --stdin` with nothing on stdin lists HEAD (the default revision): never run it with an empty frontier.
+- Every git process costs ~30-40 ms on this machine (process creation + Defender + git startup) before doing anything:
+  the count of processes per refresh matters more than what most of them do.
+- `for-each-ref %(upstream:track)` walks history per branch (~1 s at 1000 branches 50 commits apart) and
+  `%(upstream:short)` looks up every candidate ref of every branch (~0.3 s at 1000 branches with packed refs); both
+  are avoidable: ahead / behind of HEAD come from status, the short name by stripping `refs/remotes/`.
+  `%(upstream:short)` also says `remotes/origin/x` when a local branch is named `origin/x`; stripping doesn't.
+- `status --ignored=matching` lists a folder that matches an ignore pattern as one `! dir/` entry (git doesn't
+  descend) at no measurable cost; a folder holding tracked files is never listed whole (git recurses into it), and a
+  folder whose contents are all ignored without matching itself lists its files. `--ignored` needs untracked scanning
+  (`-uno` disables both).
+- With `GIT_OPTIONAL_LOCKS=0` status can't write the index, so `core.untrackedCache` and the fsmonitor token are
+  never persisted by our refreshes: `core.fsmonitor=true` made our status slower (505 vs 270 ms on 100k files), not
+  faster. Only the user's own `git status` updates them.
+- `ProcOpts.max_stdout` stops reading after the chunk that passes the limit: the buffer can hold a little more than
+  the cap; trim to the cap before using "what fits".
 - Without any remote, `git_unpushed` lists every commit (nothing is on a remote): the History tab shows no unpushed
   markers then.
 - `git update-ref -d HEAD` would delete HEAD itself on a detached HEAD; undoing a root commit deletes the branch ref
@@ -550,8 +589,9 @@ shared header. Everything that runs git / gh is in `toolbar_logic.*` / `github_l
 - 2026-12-04 - Changes selections: kept by path, carried over changed diffs line by line, verified by diff hash on the
   worker at commit / discard time (refuse instead of guessing). Non-recyclable drives are detected up front
   (GetDriveType: only fixed local drives have a Recycle Bin) and get an explicit in-app "Delete permanently".
-- 2026-12-04 - History pages by `--skip` of a fixed tip sha (as planned), not a `rev-list` of all shas first: the first
-  screen appears after one small `git log`, and infinite scrolling (Desktop's model) needs no total count.
+- 2026-12-04 - History pages by `--skip` (since P2: frontier continuation) of a fixed tip sha (as planned), not a
+  `rev-list` of all shas first: the first screen appears after one small `git log`, and infinite scrolling (Desktop's
+  model) needs no total count.
   Cherry-pick "onto a branch" = switch (refusing uncommitted changes) + cherry-pick, one write task; Desktop drags.
 - 2026-12-04 - Toolbar (H): pull honours the user's pull config and asks merge / rebase only when git refuses;
   squash merge commits right away with git's SQUASH_MSG (as Desktop); "update from default branch" fetches first;
@@ -570,6 +610,23 @@ shared header. Everything that runs git / gh is in `toolbar_logic.*` / `github_l
   (compile define only, nothing vendored edited) instead of synthesized mouse positions or per-dialog hooks: robust
   against layout / DPI, works in every dialog and menu, one `dev_item_label` line for custom widgets. Named actions
   only where there is no item (diff lines, virtual list rows). `LWGH_DEV_CHANGES` is gone (its options are actions).
+- 2026-12-04 - Performance (P2, §12): the snapshot is built in parts (`RepoPart`) with its independent git calls on
+  up to 4 threads, and repository opening overlaps them. File-system events refresh only the parts their paths can
+  affect (working files -> status only); unchanged parts are copied from the previous snapshot; write tasks,
+  activation and F5 still refresh everything (global config / identity changes outside the repository can't be
+  watched). Events under ignored paths are dropped (from `status --ignored=matching`). `.git/config`,
+  `.git/info/exclude` and the stash reflog now trigger refreshes; `refs/prefetch` / notes no longer do.
+- 2026-12-04 - Branch list without `%(upstream:track)` / `%(upstream:short)`: `GitBranch.ahead` / `behind` are now
+  only set on the HEAD branch (from status; no view read them for other branches), `upstream_gone` comes from the ref
+  list, and the short upstream name is `refs/remotes/` / `refs/heads/` stripped (also when a local branch shadows the
+  name, where git would say `remotes/origin/x`). The CLI `branches` command still shows track info for every branch.
+- 2026-12-04 - History pages after the first continue from the frontier (`git log --stdin`) instead of `--skip`
+  (supersedes the `--skip` part of the entry above): same rows, ~3x faster at 150k deep, and the cost no longer grows
+  with depth. Symmetric ranges keep `--skip`.
+- 2026-12-04 - Output caps against hostile repositories (P3 finding): log pages / searches 128 MiB (complete commits
+  kept), one-file diffs 256 MiB when the caller has no limit, `git_diff_revs_all` 256 MiB, blobs the caller's max or
+  1 GiB, `gh api` 16 MiB / 128 MiB paginated. Status keeps `-uall` (Desktop's behaviour; `-unormal` only saved
+  ~10 % on the 100k-file tree) and no untracked-cache / fsmonitor advice (our lock-free status can't use them).
 - 2026-12-04 - Polish (P4): while an operation is in progress or files are unmerged the commit box and the include
   checkboxes are hidden (the conflicts view's Continue commits). Recycle Bin moves from the GUI use
   `git_recycle_paths_ex` (IFileOperation + progress sink vetoing permanent deletes) and ask in-app; the old
@@ -581,3 +638,61 @@ shared header. Everything that runs git / gh is in `toolbar_logic.*` / `github_l
 
 - Stash model: Desktop's one-stash-per-branch vs a general stash list - starting with a general list plus a
   per-branch "stashed changes" entry when a stash's message marks it as ours.
+
+## 12. Measured (P2, 2026-12-04)
+
+Data: `tools/perf_data.ps1 -Root <dir>` builds `gitgit` (clone of github.com/git/git: 83k commits, 4.9k files, 1020
+tags), `bigtree` (100k tracked files 5 levels deep, 1000 modified + 1000 untracked files, a 10 MB file with every
+10th line changed, an ignored `out/` of 5000 files, a commit touching 20k files), `branches` (20k commits, 1000 local
+branches each tracking an `origin/` branch 50 commits behind and 1 diverged, packed refs) and `history` (208k commits,
+a merge every 25). Times: `lw-gh-cli bench <repo>` (median and min of N runs, ms); GUI: `lw-gh-gui --repo` timed from
+outside (window handle, `--shot --exit`), CPU / memory from the process. Ryzen 7 250 (16 threads), Windows 11,
+Defender on, git 2.56.1; other agents were building in parallel most of the time, so medians carry noise (min is the
+better guide); "before" = dev at 186d777 (GUI) or the bench's emulation of the old serial snapshot (same calls, same
+formats).
+
+Snapshot refresh (whole `repo_snap_build`, median / min ms):
+
+| Repository | Before: 9 calls serial | Full, 4 threads | Watcher: status only |
+|---|---|---|---|
+| gitgit | 403 / 340 | 164 / 116 | 64 / 60 |
+| branches (1000 + 1000 remote) | 1464 / 1304 | 116 / 95 | 45 / 41 |
+| bigtree (100k files) | 577 / 559 | 252 / 238 | 226 / 223 |
+| history (208k commits) | 453 / 399 | 145 / 108 | 35 / 35 |
+
+Single calls (median ms; every git process costs ~30-40 ms here before doing anything):
+
+| Call | gitgit | branches | bigtree | history |
+|---|---|---|---|---|
+| status (`-uall`; `--ignored=matching` the same within noise) | 63 | 47 | 222 | 35 |
+| for-each-ref, before (`track` + `:short`) | 32 | 966 | 40 | - |
+| for-each-ref, `track` without `:short` | 34 | 775 | 35 | - |
+| for-each-ref, neither (now) | 36 | 57 | 34 | - |
+| tags (`--sort=-creatordate`) | 54 (1020 tags) | 39 | 33 | - |
+| stash list / remotes / identity / unpushed | 30-37 | 39-42 | 33-37 (unpushed 100: no upstream = 2 calls) | - |
+| recent branches before (2 calls) | 65 | 86 | 68 | - |
+
+History (`git log` + parse, median ms; continued = `--stdin` from the frontier of the rows above):
+
+| Page | gitgit | history (208k) |
+|---|---|---|
+| first 300 | 57 | 40 |
+| 10000 after 20k rows: `--skip` / continued | 189 / 195 | - |
+| 10000 after 50k rows: `--skip` / continued | 200 / 174 | - |
+| 10000 after 150k rows: `--skip` / continued | - | 604 / 149 |
+
+git/git's pack makes `--skip` cheap (~10-30 ms per 50k skipped); the fast-import history (and big real ones without
+a commit-graph) pays ~3 us per skipped commit. Scrolling the GUI's History to the end of the 208k commits (`--view
+history,end,...`): 11-16 s before, 3.7-4.3 s after; ~131 MB private either way (pages + rows; 0.6 KB per commit).
+
+Diffs (bigtree): the 10 MB file with 20k changed lines, `git_diff_worktree` unlimited 237 ms (180k diff lines; with the
+views' 5 MiB cap it is `too_large` from the file size alone, 0.1 ms); commit detail of the 20k-file commit
+(`diff-tree --raw --numstat -M`) 634 ms; `git_diff_revs_all` of it 710 ms (capped at 256 MiB now).
+
+GUI (`lw-gh-gui --repo gitgit`, 3 runs each, before / after): window shown 146 / 147 ms after process start; idle
+(minimized, 15 s after the first snapshot): 0.0 ms CPU both, 44-46 MB private, 55 MB working set, 28 threads; until
+`--shot --exit` (open + snapshot + gh login check + settle frames + exit): 2.2-2.8 s / 2.1-2.2 s.
+
+Not done / not worth it here: untracked cache and fsmonitor (can't be persisted by a lock-free status, §9);
+`-unormal` (Desktop lists every untracked file; it saved ~10 % on bigtree); a smaller status for watcher events
+(status is the one call that must run; the 100k-file tree's cost is git's index lstat walk).

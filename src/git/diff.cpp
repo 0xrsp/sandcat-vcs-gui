@@ -17,6 +17,7 @@ void diff_file_free(DiffFile* f) {
 void diff_set_free(DiffSet* s) {
     for (u32 i = 0; i < s->files.count; ++i) diff_file_free(&s->files.data[i]);
     vec_free(&s->files);
+    s->truncated = false;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -635,7 +636,7 @@ bool diff_two(const char* repo, const char* a, const char* b, const char* path, 
     push_arg(&d, path);
     // max_bytes is per file section: one path gives one section, a rename without -M two. Output over that many
     // limits has a section over the limit, so git is stopped there instead of buffering the rest.
-    u64 limit = 0;
+    u64 limit = DIFF_SET_MAX_BYTES;     // "no limit" still has one: a hostile file can't fill our memory
     if (o && o->max_bytes && o->max_bytes < (1ull << 60)) limit = o->max_bytes * (two_paths ? 2 : 1);
     ProcResult r;
     if (!run_diff(repo, &d, 0, limit, &r, err)) {
@@ -691,8 +692,20 @@ bool git_diff_untracked(const char* repo, const char* path, const DiffOpts* o, D
     push_arg(&d, path);
     ProcResult r;
     // Exit 1 = differences, but also "error: Could not access 'x'" (then without output).
-    if (!run_diff(repo, &d, 1, 0, &r, err) || (r.exit_code == 1 && !r.out.count)) {
-        if (r.exit_code == 1) git_err(err, &r);
+    const u64 limit = o && o->max_bytes ? o->max_bytes : DIFF_SET_MAX_BYTES;
+    if (!run_diff(repo, &d, 1, limit, &r, err)) {
+        proc_result_free(&r);
+        return false;
+    }
+    if (r.out_limited) {        // grew past the limit after the size check
+        proc_result_free(&r);
+        out->status = DFS_UNTRACKED;
+        out->too_large = true;
+        ensure_paths(out, path, nullptr);
+        return true;
+    }
+    if (r.exit_code == 1 && !r.out.count) {
+        git_err(err, &r);
         proc_result_free(&r);
         return false;
     }
@@ -767,13 +780,22 @@ bool git_diff_revs_all(const char* repo, const char* rev_a, const char* rev_b, c
     push_arg(&d, rev_b);
     push_arg(&d, "--");
     ProcResult r;
-    if (!run_diff(repo, &d, 0, 0, &r, err)) {
+    if (!run_diff(repo, &d, 0, o && o->max_total_bytes ? o->max_total_bytes : DIFF_SET_MAX_BYTES, &r, err)) {
         proc_result_free(&r);
         return false;
     }
-    const bool ok = diff_parse_all(r.out.data, r.out.count, o, out, err);
+    if (!r.out_limited) {
+        const bool ok = diff_parse_all(r.out.data, r.out.count, o, out, err);
+        proc_result_free(&r);
+        return ok;
+    }
+    // Cut at the limit: the last section is incomplete (its parse error doesn't count); drop it.
+    Err cut;
+    diff_parse_all(r.out.data, r.out.count, o, out, &cut);
     proc_result_free(&r);
-    return ok;
+    if (out->files.count) diff_file_free(&out->files.data[--out->files.count]);
+    out->truncated = true;
+    return true;
 }
 
 bool git_blob_bytes(const char* repo, const char* rev, const char* path, u64 max_bytes, Vec<u8>* out, Err* err) {
@@ -808,9 +830,20 @@ bool git_blob_bytes(const char* repo, const char* rev, const char* path, u64 max
             return false;
         }
     }
+    // Bounded by the caller's max as well (the blob behind rev:path may change between the two calls).
     const char* args[] = { "cat-file", "blob", spec.data };
-    const bool ok = git_simple(repo, args, ARRAY_COUNT(args), &r);
+    GitRun g = {};
+    g.cwd = repo;
+    g.args = args;
+    g.arg_count = ARRAY_COUNT(args);
+    g.max_stdout = max_bytes ? max_bytes : DIFF_BLOB_MAX_BYTES;
+    const bool ok = git_run(&g, &r);
     vec_free(&spec);
+    if (r.out_limited) {
+        err_set(err, "%s is too large (over %llu bytes)", path, (unsigned long long)g.max_stdout);
+        proc_result_free(&r);
+        return false;
+    }
     if (!ok) {
         git_err(err, &r);
         proc_result_free(&r);

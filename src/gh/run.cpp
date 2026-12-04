@@ -54,6 +54,7 @@ bool gh_run(const GhRun* g, ProcResult* r) {
     o.cancel = g->cancel;
     o.timeout_ms = g->timeout_ms ? g->timeout_ms : g->new_console ? 0 : 60000;
     o.new_console = g->new_console;
+    o.max_stdout = g->new_console ? 0 : g->max_stdout;
     return proc_run(&o, r);
 }
 
@@ -101,7 +102,7 @@ void gh_err(Err* err, const ProcResult* r) {
 
 void gh_error_text(const ProcResult* r, char* out, u32 cap) {
     if (!cap) return;
-    const char* src = r->err.count ? r->err.data : r->error;
+    const char* src = r->err.count && !r->out_limited ? r->err.data : r->error;
     u32 len = (u32)strlen(src);
     while (len && (src[len - 1] == '\n' || src[len - 1] == '\r' || src[len - 1] == ' ')) --len;
     if (!len && r->started) {
@@ -132,6 +133,7 @@ bool gh_api(const GhApiCall* c, ProcResult* r, u32* http_status) {
     g.stdin_size = c->body ? c->body_size : 0;
     g.cancel = c->cancel;
     g.timeout_ms = c->timeout_ms ? c->timeout_ms : c->paginate ? 180000 : 60000;
+    g.max_stdout = c->max_stdout ? c->max_stdout : c->paginate ? GH_API_MAX_PAGINATED : GH_API_MAX_BYTES;
     g.host = c->host;
     // Values that become arguments / GH_HOST: a host by GitHub's rules, a plain method word, a path that isn't an
     // option and has no control characters.

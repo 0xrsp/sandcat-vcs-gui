@@ -268,6 +268,7 @@ bool git_status(const char* repo, const GitStatusOpts* opts, GitStatus* out, Err
     args[n++] = "-z";
     args[n++] = opts->no_untracked ? "--untracked-files=no" : "--untracked-files=all";
     if (opts->ignore_submodule_dirty) args[n++] = "--ignore-submodules=dirty";
+    if (opts->ignored_matching && !opts->no_untracked) args[n++] = "--ignored=matching";
     GitRun g = {};
     g.cwd = repo;
     g.args = args;

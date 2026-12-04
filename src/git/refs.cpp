@@ -1,11 +1,19 @@
 #include "git/refs.h"
+#include "core/hashmap.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+// The upstream's short name field stays empty: `%(upstream:short)` looks up every candidate ref of every branch
+// (~0.3 ms per branch on Windows); the parser strips refs/remotes/ / refs/heads/ itself.
 static const char BRANCH_FORMAT[] =
-    "--format=%(refname)%1e%(objectname)%1e%(upstream)%1e%(upstream:short)%1e%(upstream:remotename)%1e"
+    "--format=%(refname)%1e%(objectname)%1e%(upstream)%1e%1e%(upstream:remotename)%1e"
     "%(upstream:track,nobracket)%1e%(HEAD)%1e%(symref)%1e%(worktreepath)%1e%(committerdate:raw)%1e"
+    "%(contents:subject)%00";
+// Same fields, the track one empty too: no ahead / behind walk per branch.
+static const char BRANCH_FORMAT_NO_TRACK[] =
+    "--format=%(refname)%1e%(objectname)%1e%(upstream)%1e%1e%(upstream:remotename)%1e"
+    "%1e%(HEAD)%1e%(symref)%1e%(worktreepath)%1e%(committerdate:raw)%1e"
     "%(contents:subject)%00";
 enum { BF_REF, BF_SHA, BF_UP, BF_UP_SHORT, BF_UP_REMOTE, BF_TRACK, BF_HEAD, BF_SYMREF, BF_WORKTREE, BF_DATE, BF_SUBJECT, BF_COUNT };
 
@@ -130,7 +138,12 @@ bool git_branches_parse(const char* data, u32 len, GitRefs* out, Err* err) {
             if (slash < name.len) b.remote = git_text_add(&out->text, name.s, slash);
         } else {
             b.upstream = git_text_add(&out->text, f[BF_UP].s, f[BF_UP].len);
-            b.upstream_name = git_text_add(&out->text, f[BF_UP_SHORT].s, f[BF_UP_SHORT].len);
+            RfTok up_short = f[BF_UP_SHORT];
+            if (!up_short.len && f[BF_UP].len) {    // "refs/remotes/origin/main" -> "origin/main"
+                const u32 strip_up = rf_prefix(f[BF_UP], "refs/remotes/") ? 13 : rf_prefix(f[BF_UP], "refs/heads/") ? 11 : 0;
+                up_short = { f[BF_UP].s + strip_up, f[BF_UP].len - strip_up };
+            }
+            b.upstream_name = git_text_add(&out->text, up_short.s, up_short.len);
             b.remote = git_text_add(&out->text, f[BF_UP_REMOTE].s, f[BF_UP_REMOTE].len);
             parse_track(f[BF_TRACK], &b);
             b.is_head = rf_is(f[BF_HEAD], "*");
@@ -151,9 +164,27 @@ bool git_branches_parse(const char* data, u32 len, GitRefs* out, Err* err) {
     return true;
 }
 
-bool git_branches(const char* repo, GitRefs* out, Err* err) {
+bool git_branches(const char* repo, GitRefs* out, Err* err) { return git_branches_ex(repo, GIT_TRACK_ALL, out, err); }
+
+void git_refs_mark_gone(GitRefs* r) {
+    HashMap names = {};
+    for (u32 i = 0; i < r->branches.count; ++i) hm_put(&names, hash64_str(git_refs_str(r, r->branches.data[i].refname)), i);
+    for (u32 i = 0; i < r->branches.count; ++i) {
+        GitBranch& b = r->branches.data[i];
+        const char* up = git_refs_str(r, b.upstream);
+        if (b.remote_branch || !up[0]) continue;
+        // Only refs we listed can be checked; an upstream elsewhere (refs/other/...) is taken as present.
+        if (strncmp(up, "refs/heads/", 11) != 0 && strncmp(up, "refs/remotes/", 13) != 0) continue;
+        u32 k;
+        b.upstream_gone = !(hm_get(&names, hash64_str(up), &k) && !strcmp(git_refs_str(r, r->branches.data[k].refname), up));
+    }
+    hm_free(&names);
+}
+
+bool git_branches_ex(const char* repo, u8 track, GitRefs* out, Err* err) {
     *out = {};
-    const char* args[] = { "for-each-ref", BRANCH_FORMAT, "refs/heads", "refs/remotes" };
+    const bool all = track == GIT_TRACK_ALL;
+    const char* args[] = { "for-each-ref", all ? BRANCH_FORMAT : BRANCH_FORMAT_NO_TRACK, "refs/heads", "refs/remotes" };
     ProcResult r;
     if (!git_simple(repo, args, ARRAY_COUNT(args), &r)) {
         git_err(err, &r);
@@ -163,6 +194,7 @@ bool git_branches(const char* repo, GitRefs* out, Err* err) {
     }
     const bool ok = git_branches_parse(r.out.data, r.out.count, out, err);
     proc_result_free(&r);
+    if (!all) git_refs_mark_gone(out);
     return ok;
 }
 
@@ -345,6 +377,19 @@ void git_recent_from_reflog(const char* data, u32 len, const GitStrList* existin
     }
 }
 
+// `git log -g HEAD` checkout entries -> out. No reflog yet (unborn branch, or reflogs disabled): nothing recent.
+static void recent_from_head_reflog(const char* repo, const GitStrList* existing, u32 limit, GitStrList* out) {
+    const char* args[] = { "log", "-g", "-z", "--format=%gs", "--max-count=2000", "HEAD", "--" };
+    ProcResult r;
+    if (!git_simple(repo, args, ARRAY_COUNT(args), &r)) {
+        proc_result_free(&r);
+        git_text_add(&out->text, "", 0);
+        return;
+    }
+    git_recent_from_reflog(r.out.data, r.out.count, existing, limit ? limit : 5, out);
+    proc_result_free(&r);
+}
+
 bool git_recent_branches(const char* repo, u32 limit, GitStrList* out, Err* err) {
     *out = {};
     GitStrList existing = {};
@@ -368,17 +413,25 @@ bool git_recent_branches(const char* repo, u32 limit, GitStrList* out, Err* err)
         }
         proc_result_free(&r);
     }
-    const char* args[] = { "log", "-g", "-z", "--format=%gs", "--max-count=2000", "HEAD", "--" };
-    ProcResult r;
-    if (!git_simple(repo, args, ARRAY_COUNT(args), &r)) {
-        // No reflog yet (unborn branch, or reflogs disabled): nothing recent.
-        proc_result_free(&r);
-        git_str_list_free(&existing);
-        git_text_add(&out->text, "", 0);
-        return true;
+    recent_from_head_reflog(repo, &existing, limit, out);
+    git_str_list_free(&existing);
+    return true;
+}
+
+bool git_recent_branches_of(const char* repo, const GitRefs* refs, u32 limit, GitStrList* out, Err* err) {
+    *out = {};
+    GitStrList existing = {};
+    git_text_add(&existing.text, "", 0);
+    for (u32 i = 0; i < refs->branches.count; ++i) {
+        if (refs->branches.data[i].remote_branch) continue;
+        const u32 off = git_text_add_str(&existing.text, git_refs_str(refs, refs->branches.data[i].name));
+        if (off && !vec_push(&existing.items, off)) {
+            git_str_list_free(&existing);
+            err_set(err, "out of memory");
+            return false;
+        }
     }
-    git_recent_from_reflog(r.out.data, r.out.count, &existing, limit ? limit : 5, out);
-    proc_result_free(&r);
+    recent_from_head_reflog(repo, &existing, limit, out);
     git_str_list_free(&existing);
     return true;
 }

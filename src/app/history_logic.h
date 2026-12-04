@@ -9,9 +9,12 @@
 #include <atomic>
 
 // ---- paged commit list -----------------------------------------------------------------------------------------
-// Pages are `git log --skip=N --max-count=M <rev>` of one fixed revision (a sha or a "sha..sha" range), so pages
-// line up exactly even while new commits arrive (the caller reloads when the tip moves). Pages grow as the list gets
-// longer (300, then up to 10000): deep skips cost a walk of the skipped commits, so fewer, larger pages are faster.
+// Pages of one fixed revision (a sha or a "sha..sha" range), so pages line up exactly even while new commits arrive
+// (the caller reloads when the tip moves). The first page is `git log --max-count=M <rev>`; the next ones continue
+// the walk where it stopped: `git log --stdin` from the list's frontier (parents of listed commits not listed yet =
+// git's queue at that point; ranges add "^<left>"), so a deep page costs the same as the first (`--skip=N` walked and
+// formatted the N skipped commits again). Commits already listed are dropped, so clock skew can't duplicate rows.
+// Pages grow as the list gets longer (300, then up to 10000).
 
 constexpr u32 HIST_FIRST_PAGE = 300;
 constexpr u32 HIST_MAX_PAGE = 10000;
@@ -27,10 +30,14 @@ struct HistList {
     Vec<HistRow> rows;                      // display order
     HashMap by_sha;                         // hash64(sha) -> row
     bool complete;                          // the last page came back short: nothing more to load
+    Vec<char> frontier;                     // "sha\n" lines: parents of listed commits that aren't listed yet
+    u32 frontier_count;
+    bool frontier_lost;                     // out of memory while building it: continue with --skip
 };
 void hist_list_free(HistList* l);
 // Appends a page; its ownership moves into the list (*page is zeroed). Commits already listed are skipped (a page
-// never repeats rows). A page shorter than `requested` marks the list complete.
+// never repeats rows). A page shorter than `requested` marks the list complete (unless git_log stopped it at its byte
+// cap: GitLog.truncated).
 void hist_list_append(HistList* l, GitLog* page, u32 requested);
 inline u32 hist_list_count(const HistList* l) { return l->rows.count; }
 const GitLog* hist_list_log(const HistList* l, u32 row);
@@ -49,6 +56,13 @@ void hist_sha_set_free(HistShaSet* s);
 
 // One page: `git log --skip=skip --max-count=count <rev>` (rev: sha or range; never HEAD, see above).
 bool hist_load_page(const char* repo, const char* rev, u32 skip, u32 count, std::atomic<bool>* cancel, GitLog* out, Err* err);
+// The page after a list: `git log --stdin --max-count=count` of the list's frontier (a copy of HistList.frontier, so
+// it can run on a worker) plus "^<left>" of a "left..right" rev. False for "a...b" revs (use hist_load_page) and an
+// empty frontier (nothing more).
+bool hist_load_after(const char* repo, const char* rev, const char* frontier, u32 frontier_len, u32 count,
+                     std::atomic<bool>* cancel, GitLog* out, Err* err);
+// Whether hist_load_after can continue `rev` (no symmetric "..." range).
+bool hist_can_continue(const char* rev);
 
 // ---- details -------------------------------------------------------------------------------------------------------
 
