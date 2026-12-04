@@ -83,6 +83,26 @@ ImU32 theme_mix_u32(ImVec4 a, ImVec4 b, f32 t);
 
 f32 theme_font_size(f32 mult);              // base font size * mult, snapped to whole pixels
 f32 theme_scale();                          // DPI scale of the last theme_apply_style
+
+// ---- density metrics ------------------------------------------------------------------------------------
+// One place for the sizes the panes share (DESIGN.md §10 "density"). All are whole pixels for the current DPI *
+// zoom; the values in comments are at 100 %. Names are stable: the layout (layout.*, toolbar, nav, status bar) and
+// the views size their strips with them instead of their own constants.
+constexpr f32 THEME_BODY_PX = 13.0f;        // body text (Inter) at 100 %
+constexpr f32 THEME_MONO_MULT = 1.0f;       // diffs / git messages: Cascadia Mono at body size (13 px)
+f32 theme_px(f32 v);                        // v (100 % pixels) * DPI * zoom, rounded (= ui_px)
+f32 theme_mono_size();                      // PushFont(g_fonts.mono, theme_mono_size())
+f32 theme_text_height();                    // body line height: 13
+f32 theme_frame_height();                   // one control (input, button, toggle): 19
+f32 theme_row_height();                     // list rows (files, commits, branches, nav items): 20
+f32 theme_header_height();                  // pane header strips (diff header, list header, detail toolbar): 25
+f32 theme_toolbar_height();                 // the main action toolbar: 29
+f32 theme_tab_height();                     // tab strips (Changes / History, compare tabs): 24
+f32 theme_banner_height();                  // one-line banners / note strips: 23
+f32 theme_statusbar_height();               // status bar: 21
+f32 theme_section_pad();                    // horizontal inset of pane content (rows, headers, boxes): 8
+f32 theme_gap();                            // gap between controls on one row: 6
+f32 theme_icon_size();                      // inline icons in rows and strips: 13
 f32 theme_int_input_width(u32 digits);      // an InputInt with its - / + buttons that shows `digits` digits
 
 bool theme_button_primary(const char* label);   // filled primary
@@ -104,6 +124,8 @@ void theme_table_headers();
 // switch between `count` labels (true when *sel changed).
 bool theme_tool_button(const char* label);
 bool theme_tool_toggle(const char* label, bool* v);
+f32 theme_tool_button_width(const char* label);    // width of theme_tool_button / theme_tool_toggle (current font)
+f32 theme_button_width(const char* label);         // width of theme_button / theme_button_primary
 bool theme_segmented(const char* id, const char* const* labels, u32 count, u32* sel);
 // Titled, outlined section (1 px frame with the title on its top line). Always pair with theme_group_end().
 void theme_group_begin(const char* title, f32 width = 0.0f);

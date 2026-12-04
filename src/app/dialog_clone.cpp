@@ -266,7 +266,6 @@ static void github_tab(f32 list_h) {
         ui_form_note(BANNER_WARN, "The GitHub CLI (gh) isn't installed, so your GitHub repositories can't be listed. Use the URL tab, or "
                                   "install it from cli.github.com.");
         if (ImGui::Button("Download GitHub CLI")) app_open_url("https://cli.github.com/");
-        ImGui::Dummy(ImVec2(0.0f, list_h - ImGui::GetFrameHeight() * 3.0f));
         return;
     }
     if (!repo_gh_auth()) {
@@ -288,9 +287,8 @@ static void github_tab(f32 list_h) {
         snprintf(text, sizeof(text), "Sign in to %s with the GitHub CLI to see your repositories here. You can always clone by URL.", s_host);
         snprintf(button, sizeof(button), "Sign in to %s", s_host);
         ui_form_note(BANNER_INFO, text);
-        ImGui::Dummy(ImVec2(0.0f, ui_px(4)));
+        ImGui::Dummy(ImVec2(0.0f, ui_px(2)));
         if (ImGui::Button(button)) github_sign_in_open(s_host);
-        ImGui::Dummy(ImVec2(0.0f, list_h - ImGui::GetFrameHeight() * 3.0f));
         return;
     }
     if (!s_list_loaded && !s_list_loading && !s_list_error[0]) list_load();
@@ -300,7 +298,6 @@ static void github_tab(f32 list_h) {
             s_list_error[0] = 0;
             list_load();
         }
-        ImGui::Dummy(ImVec2(0.0f, list_h - ImGui::GetFrameHeight() * 3.0f));
         return;
     }
     if (!s_list_loaded) {
@@ -314,8 +311,8 @@ static void github_tab(f32 list_h) {
     const ImVec2 a = ImGui::GetCursorScreenPos();
     const f32 rw = ImGui::GetFrameHeight();
     FilterListDesc d = { s_order.count, list_item, nullptr, s_sections, s_section_count, "Filter your repositories",
-                         "No repositories match.", list_h - ImGui::GetFrameHeight() - ui_px(8) };
-    d.filter_width = w - rw - ui_px(8);
+                         "No repositories match.", list_h - ImGui::GetFrameHeight() - ui_px(4) };
+    d.filter_width = w - rw - ui_px(4);
     const i32 row = filter_list_draw("##gh_repos", &s_fl, &d, w);
     const ImVec2 after = ImGui::GetCursorScreenPos();
     ImGui::SetCursorScreenPos(ImVec2(a.x + w - rw, a.y));
@@ -323,8 +320,8 @@ static void github_tab(f32 list_h) {
     const bool hov = ImGui::IsItemHovered();
     if (hov) ImGui::SetTooltip("Reload the list");
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    dl->AddRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), ui_col(hov ? g_pal.on_surface_variant : g_pal.outline), ui_px(4));
-    ui_icon(dl, ICON_SYNC, ImVec2(floorf(a.x + w - rw * 0.5f), floorf(a.y + rw * 0.5f)), ui_px(13), ui_col(g_pal.on_surface_variant));
+    dl->AddRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), ui_col(hov ? g_pal.on_surface_variant : g_pal.outline), ImGui::GetStyle().FrameRounding);
+    ui_icon(dl, ICON_SYNC, ImVec2(floorf(a.x + w - rw * 0.5f), floorf(a.y + rw * 0.5f)), ui_px(12), ui_col(g_pal.on_surface_variant));
     ImGui::SetCursorScreenPos(after);
     if (row >= 0 && (u32)row < s_order.count) {
         s_pick = (i32)s_order.data[row];
@@ -333,15 +330,15 @@ static void github_tab(f32 list_h) {
 }
 
 void clone_dialog_draw() {
-    if (!ui_modal_begin("##clone", "Clone a repository", &s_open, ui_px(640))) return;
+    if (!ui_modal_begin("##clone", "Clone a repository", &s_open, ui_px(560))) return;
     const bool running = s_task != 0;
     const char* const tabs[] = { _stricmp(s_host, "github.com") ? "GitHub Enterprise" : "GitHub.com", "URL" };
     u8 tab = s_tab;
     if (running) ImGui::BeginDisabled();
     if (ui_tabs("##clone_tabs", tabs, nullptr, 2, &tab)) s_tab = tab;
-    ImGui::Dummy(ImVec2(0.0f, ui_px(10)));
-    // The list takes what the window leaves (the dialog's other rows need ~330 px at 100 %).
-    const f32 list_h = fmaxf(ui_px(150), fminf(ui_px(340), ImGui::GetMainViewport()->WorkSize.y * 0.9f - ui_px(330)));
+    ImGui::Dummy(ImVec2(0.0f, ui_px(2)));
+    // The list takes what the window leaves (the dialog's other rows need ~260 px at 100 %).
+    const f32 list_h = fmaxf(ui_px(140), fminf(ui_px(280), ImGui::GetMainViewport()->WorkSize.y * 0.9f - ui_px(260)));
     const char* url = "";
     if (s_tab == CLONE_TAB_GITHUB) {
         github_tab(list_h);
@@ -373,10 +370,10 @@ void clone_dialog_draw() {
         ui_form_hint(line);
     }
     if (running) {
-        ImGui::Dummy(ImVec2(0.0f, ui_px(6)));
+        ImGui::Dummy(ImVec2(0.0f, ui_px(3)));
         TaskInfo info = {};
         task_info(s_task, &info);
-        const u8 r = ui_progress_button("##clone_progress", "Cloning", ImVec2(ImGui::GetContentRegionAvail().x, ImGui::GetFrameHeight() + ui_px(6)), true,
+        const u8 r = ui_progress_button("##clone_progress", "Cloning", ImVec2(ImGui::GetContentRegionAvail().x, ImGui::GetFrameHeight() + ui_px(2)), true,
                                         info.fraction, info.text[0] ? info.text : info.label);
         if (r == PROGBTN_CANCEL) task_cancel(s_task);
     }

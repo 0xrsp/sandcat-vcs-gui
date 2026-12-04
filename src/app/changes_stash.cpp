@@ -232,7 +232,7 @@ void stash_entry(f32 width) {
     if (!e) return;
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 a = ImGui::GetCursorScreenPos();
-    const f32 h = file_list_row_height(), pad = ui_px(10);
+    const f32 h = file_list_row_height(), pad = theme_section_pad();
     dl->AddRectFilled(a, ImVec2(a.x + width, a.y + 1.0f), ImGui::GetColorU32(ImGuiCol_Border));
     ImGui::SetCursorScreenPos(ImVec2(a.x, a.y + 1.0f));
     if (ImGui::InvisibleButton("##stash_entry", ImVec2(width, h))) stash_view_set(!s_active);
@@ -240,10 +240,10 @@ void stash_entry(f32 width) {
     const ImVec2 r0(a.x, a.y + 1.0f), r1(a.x + width, a.y + 1.0f + h);
     if (on) dl->AddRectFilled(r0, r1, ui_col(g_pal.secondary_container));
     else if (hov) dl->AddRectFilled(r0, r1, ui_col(theme_mix(g_pal.card, g_pal.on_surface, 0.05f)));
-    const f32 is = ui_px(15);
+    const f32 is = theme_icon_size();
     ui_icon(dl, ICON_FOLDER, ImVec2(floorf(a.x + pad + is * 0.5f), floorf(r0.y + h * 0.5f)), is, ui_col(g_pal.primary));
     ImGui::PushFont(g_fonts.medium, 0.0f);
-    dl->AddText(ImVec2(a.x + pad + is + ui_px(10), floorf(r0.y + (h - ImGui::GetTextLineHeight()) * 0.5f)), ui_col(g_pal.on_surface), "Stashed changes");
+    dl->AddText(ImVec2(a.x + pad + is + ui_px(6), floorf(r0.y + (h - ImGui::GetTextLineHeight()) * 0.5f)), ui_col(g_pal.on_surface), "Stashed changes");
     ImGui::PopFont();
     ui_icon(dl, ICON_CHEVRON_RIGHT, ImVec2(floorf(r1.x - pad - ui_px(5)), floorf(r0.y + h * 0.5f)), ui_px(10), ui_col(g_pal.on_surface_variant));
     if (hov && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
@@ -275,26 +275,30 @@ void stash_content() {
     ensure_loaded(s);
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 a = ImGui::GetCursorScreenPos();
-    const f32 w = ImGui::GetContentRegionAvail().x, h = floorf(ImGui::GetTextLineHeight() * 2.0f + ui_px(22)), pad = ui_px(16);
+    // One header strip: "Stashed changes · N changed files, stashed <when>", Discard / Restore at the right.
+    const f32 w = ImGui::GetContentRegionAvail().x, h = theme_header_height(), pad = theme_section_pad();
     dl->AddRectFilled(a, ImVec2(a.x + w, a.y + h), theme_mix_u32(g_pal.card, g_pal.on_surface, 0.025f));
     dl->AddRectFilled(ImVec2(a.x, a.y + h - 1.0f), ImVec2(a.x + w, a.y + h), ImGui::GetColorU32(ImGuiCol_Border));
-    ImGui::PushFont(g_fonts.medium, theme_font_size(1.1f));
-    const f32 th = ImGui::GetTextLineHeight();
-    dl->AddText(ImVec2(a.x + pad, a.y + ui_px(10)), ui_col(g_pal.on_surface), "Stashed changes");
+    const f32 ty = floorf(a.y + (h - ImGui::GetTextLineHeight()) * 0.5f);
+    ImGui::PushFont(g_fonts.medium, 0.0f);
+    const char* title = "Stashed changes";
+    dl->AddText(ImVec2(a.x + pad, ty), ui_col(g_pal.on_surface), title);
+    const f32 title_w = ImGui::CalcTextSize(title).x;
     ImGui::PopFont();
     char ago[64], info[160];
     const bool current = !strcmp(s_files_sha, git_stash_str(&s->stashes, e->sha));
-    if (current) snprintf(info, sizeof(info), "%u changed file%s, stashed %s", s_files.files.count, s_files.files.count == 1 ? "" : "s",
+    if (current) snprintf(info, sizeof(info), "\xC2\xB7  %u changed file%s, stashed %s", s_files.files.count, s_files.files.count == 1 ? "" : "s",
                           ui_time_ago(e->time, ago, sizeof(ago)));
-    else snprintf(info, sizeof(info), "Loading...");
-    dl->AddText(ImVec2(a.x + pad, a.y + ui_px(12) + th), ui_col(g_pal.on_surface_variant), info);
+    else snprintf(info, sizeof(info), "\xC2\xB7  Loading...");
 
     // Buttons at the right: Discard (outlined), Restore (primary).
     const f32 fh = ImGui::GetFrameHeight(), by = floorf(a.y + (h - fh) * 0.5f);
     const f32 rw = chg_button_w("Restore"), dw = chg_button_w("Discard");
+    const f32 info_x = a.x + pad + title_w + ui_px(6);
+    ui_text_ellipsis(dl, ImVec2(info_x, ty), a.x + w - pad - rw - dw - ui_px(16) - info_x, info, ui_col(g_pal.on_surface_variant));
     const bool busy = s_task != 0;     // Restore starts a task: End must match Begin
     if (busy) ImGui::BeginDisabled();
-    ImGui::SetCursorScreenPos(ImVec2(a.x + w - pad - rw - ui_px(8) - dw, by));
+    ImGui::SetCursorScreenPos(ImVec2(a.x + w - pad - rw - ui_px(6) - dw, by));
     if (theme_button("Discard")) stash_discard_ask();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip("Delete the stashed changes (git stash drop)");
     ImGui::SetCursorScreenPos(ImVec2(a.x + w - pad - rw, by));
@@ -306,7 +310,7 @@ void stash_content() {
     // Files | diff.
     const ImVec2 b = ImGui::GetCursorScreenPos();
     const ImVec2 avail = ImGui::GetContentRegionAvail();
-    const f32 lw = floorf(fminf(ui_px(300), avail.x * 0.35f));
+    const f32 lw = floorf(fminf(ui_px(240), avail.x * 0.35f));
     if (!current) {
         ImGui::Dummy(ImVec2(0.0f, 0.0f));       // an item at the moved cursor (ImGui boundary rule)
         return;
@@ -343,14 +347,14 @@ void stash_content() {
             diff_view_draw("##stash_dv", &o, &s_dv, ImGui::GetContentRegionAvail());
         } else {
             const ImVec2 p = ImGui::GetCursorScreenPos();
-            ImGui::GetWindowDrawList()->AddText(ImVec2(p.x + ui_px(16), p.y + ui_px(16)), ui_col(g_pal.on_surface_variant), "Loading the diff...");
+            ImGui::GetWindowDrawList()->AddText(ImVec2(p.x + ui_px(8), p.y + ui_px(8)), ui_col(g_pal.on_surface_variant), "Loading the diff...");
         }
     }
     ImGui::EndChild();
 }
 
 void stash_dialogs_draw() {
-    if (ui_modal_begin("##stash_drop", "Discard the stash?", &s_confirm_drop, ui_px(460))) {
+    if (ui_modal_begin("##stash_drop", "Discard the stash?", &s_confirm_drop, ui_px(400))) {
         ImGui::PushTextWrapPos(0.0f);
         ImGui::TextUnformatted("Are you sure you want to discard the stashed changes on this branch? They can't be recovered here.");
         ImGui::PopTextWrapPos();
@@ -358,7 +362,7 @@ void stash_dialogs_draw() {
         if (ui_modal_buttons(buttons, 2, 1, 0, true, true) == 1) start(CHG_STASH_DROP);
         ui_modal_end();
     }
-    if (ui_modal_begin("##stash_over", "Overwrite the stash?", &s_confirm_overwrite, ui_px(480))) {
+    if (ui_modal_begin("##stash_over", "Overwrite the stash?", &s_confirm_overwrite, ui_px(420))) {
         ImGui::PushTextWrapPos(0.0f);
         ImGui::TextUnformatted("There are already stashed changes on this branch. Stashing again discards them and stashes "
                                "your current changes instead.");

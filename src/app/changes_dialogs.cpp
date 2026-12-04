@@ -203,15 +203,15 @@ static void discard_dialog() {
         if (s_discard.files || s_discard.lines) discard_clear();
         return;
     }
-    if (!ui_modal_begin("##discard", s_discard.title, &s_discard.open, ui_px(500))) return;
+    if (!ui_modal_begin("##discard", s_discard.title, &s_discard.open, ui_px(440))) return;
     ImGui::PushTextWrapPos(0.0f);
     ImGui::TextUnformatted(s_discard.text);
     ImGui::PopTextWrapPos();
-    ImGui::Dummy(ImVec2(0.0f, ui_px(4)));
-    ImGui::PushFont(g_fonts.mono, theme_font_size(0.9333f));
+    ImGui::Dummy(ImVec2(0.0f, ui_px(2)));
+    ImGui::PushFont(g_fonts.mono, theme_mono_size());
     ImGui::TextColored(g_pal.on_surface_variant, "%s", s_discard.list);
     ImGui::PopFont();
-    ImGui::Dummy(ImVec2(0.0f, ui_px(4)));
+    ImGui::Dummy(ImVec2(0.0f, ui_px(2)));
     ImGui::PushTextWrapPos(0.0f);
     if (s_discard.recycle_refused)
         ImGui::TextColored(g_pal.error, "Deleted files can't be restored. The other changes are discarded only when you continue.");
@@ -413,13 +413,13 @@ static void identity_done(TaskCtx* t) {
 }
 
 static void identity_dialog() {
-    if (!ui_modal_begin("##identity", "Set your name and email", &s_ident.open, ui_px(480))) return;
+    if (!ui_modal_begin("##identity", "Set your name and email", &s_ident.open, ui_px(420))) return;
     ImGui::PushTextWrapPos(0.0f);
     ImGui::TextUnformatted(s_ident.retry ? "Git needs your name and email to make the commit. They are written into every commit you make."
                                          : "Git writes your name and email into every commit you make.");
     ImGui::PopTextWrapPos();
-    ImGui::Dummy(ImVec2(0.0f, ui_px(6)));
-    const f32 lw = ui_px(70);
+    ImGui::Dummy(ImVec2(0.0f, ui_px(3)));
+    const f32 lw = ui_px(56);
     ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted("Name");
     ImGui::SameLine(lw);
@@ -432,7 +432,7 @@ static void identity_dialog() {
     ImGui::SetNextItemWidth(-FLT_MIN);
     ImGui::InputTextWithHint("##email", "you@example.com", s_ident.email, sizeof(s_ident.email));
     if (s_ident.from_gh[0]) ImGui::TextColored(g_pal.on_surface_variant, "%s", s_ident.from_gh);
-    ImGui::Dummy(ImVec2(0.0f, ui_px(4)));
+    ImGui::Dummy(ImVec2(0.0f, ui_px(2)));
     if (ImGui::RadioButton("For all repositories (global git config)", s_ident.global)) s_ident.global = true;
     if (ImGui::RadioButton("Only for this repository", !s_ident.global)) s_ident.global = false;
     static const char* const buttons[] = { "Cancel", "Save" };

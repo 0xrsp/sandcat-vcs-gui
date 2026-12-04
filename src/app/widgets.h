@@ -39,6 +39,8 @@ const char* ui_label_esc(const char* s, char* buf, u32 cap);
 
 // "just now", "5 minutes ago", "3 days ago", "on 2026-01-31" (unix seconds; 0 = "never").
 const char* ui_time_ago(i64 unix_seconds, char* buf, u32 cap);
+// Compact relative time for dense rows: "now", "5m", "3h", "2d", "3w", "4mo", "2y" (0 = "-").
+const char* ui_time_short(i64 unix_seconds, char* buf, u32 cap);
 
 // ---- toolbar, tabs, splitter -----------------------------------------------------------------------------
 struct UiToolbarButton {
@@ -62,8 +64,8 @@ bool ui_splitter(const char* id, f32* width, f32 min_w, f32 max_w, f32 height);
 // ---- banners, empty states, buttons --------------------------------------------------------------------
 enum BannerKind : u8 { BANNER_INFO, BANNER_SUCCESS, BANNER_WARN, BANNER_ERROR };
 constexpr i32 BANNER_CLOSE = -2;
-// Full-width strip: icon, wrapped text, up to 3 action buttons, optional close. Returns the clicked action index,
-// BANNER_CLOSE, or -1.
+// Full-width one-line strip (theme_banner_height): icon, text cut with "…" (the full text in a tooltip), up to 3 small
+// action buttons, optional close. Returns the clicked action index, BANNER_CLOSE, or -1.
 i32 ui_banner(const char* id, u8 kind, const char* text, const char* const* actions, u32 action_count, bool closable);
 // Centered empty state in the available region: icon, title, wrapped text, then a column of wide action buttons
 // (label + optional hotkey text). Returns the clicked button or -1.

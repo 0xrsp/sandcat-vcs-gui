@@ -273,11 +273,12 @@ static void file_row(const RepoSnap* s, const GitStatusEntry& e, u32 row, f32 w)
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const char* path = git_status_str(&s->status, e.path);
     const ImVec2 a = ImGui::GetCursorScreenPos();
-    const f32 h = floorf(ImGui::GetTextLineHeight() * 2.0f + ui_px(20)), pad = ui_px(14), bs = ui_px(16);
+    // One line per file: badge, path, status, then "Open in editor" and "Resolve" at the right.
+    const f32 h = theme_header_height(), pad = theme_section_pad(), bs = ui_px(12);
     dl->AddRectFilled(a, ImVec2(a.x + w, a.y + h), ui_col(g_pal.card));
-    dl->AddRectFilled(ImVec2(a.x, a.y + h - 1.0f), ImVec2(a.x + w, a.y + h), ImGui::GetColorU32(ImGuiCol_Border));
+    dl->AddRectFilled(ImVec2(a.x, a.y + h - 1.0f), ImVec2(a.x + w, a.y + h), ui_col(theme_mix(g_pal.card, g_pal.outline_variant, 0.6f)));
     ui_status_badge(dl, ImVec2(a.x + pad, floorf(a.y + (h - bs) * 0.5f)), bs, BADGE_CONFLICTED);
-    const f32 tx = a.x + pad + bs + ui_px(12), lh = ImGui::GetTextLineHeight();
+    const f32 tx = a.x + pad + bs + ui_px(6), lh = ImGui::GetTextLineHeight();
     const u32 marks = is_delete_kind(e.conflict) ? 0 : markers_of(path);
     char status[96];
     ImU32 scol = ui_col(g_pal.warn);
@@ -298,7 +299,7 @@ static void file_row(const RepoSnap* s, const GitStatusEntry& e, u32 row, f32 w)
     const f32 rw = chg_button_w("Resolve      "), ew = chg_tool_button_w("Open in editor");
     const f32 bx = a.x + w - pad - rw;
     const bool deleted_here = e.conflict == GCK_DELETED_BY_US || e.conflict == GCK_BOTH_DELETED;
-    ImGui::SetCursorScreenPos(ImVec2(bx - ui_px(8) - ew, by));
+    ImGui::SetCursorScreenPos(ImVec2(bx - ui_px(4) - ew, by));
     if (deleted_here) ImGui::BeginDisabled();
     if (theme_tool_button("Open in editor")) {
         char full[2400];
@@ -312,7 +313,7 @@ static void file_row(const RepoSnap* s, const GitStatusEntry& e, u32 row, f32 w)
     if (s_task) ImGui::BeginDisabled();
     if (theme_button("Resolve      ")) ImGui::OpenPopup("##use");
     const ImVec2 rmax = ImGui::GetItemRectMax();
-    ui_icon(dl, ICON_CHEVRON_DOWN, ImVec2(floorf(rmax.x - ui_px(16)), floorf(by + fh * 0.5f)), ui_px(9), ui_col(g_pal.on_surface_variant));
+    ui_icon(dl, ICON_CHEVRON_DOWN, ImVec2(floorf(rmax.x - ui_px(12)), floorf(by + fh * 0.5f)), ui_px(9), ui_col(g_pal.on_surface_variant));
     if (s_task) ImGui::EndDisabled();
     if (ImGui::BeginPopup("##use")) {
         char label[400];
@@ -325,9 +326,11 @@ static void file_row(const RepoSnap* s, const GitStatusEntry& e, u32 row, f32 w)
         ImGui::EndPopup();
     }
     ImGui::PopID();
-    const f32 tw = bx - ui_px(16) - ew - tx;
-    ui_path_text(dl, ImVec2(tx, floorf(a.y + h * 0.5f - lh - ui_px(1))), tw, path, ui_col(g_pal.on_surface_variant), ui_col(g_pal.on_surface));
-    ui_text_ellipsis(dl, ImVec2(tx, floorf(a.y + h * 0.5f + ui_px(1))), tw, status, scol);
+    // Path first (cut from the left), the status after it in what is left (at least ~40 %).
+    const f32 tw = bx - ui_px(12) - ew - tx, ty = floorf(a.y + (h - lh) * 0.5f);
+    const f32 status_w = fminf(ImGui::CalcTextSize(status).x, tw * 0.45f);
+    const f32 pw = ui_path_text(dl, ImVec2(tx, ty), tw - status_w - ui_px(12), path, ui_col(g_pal.on_surface_variant), ui_col(g_pal.on_surface));
+    ui_text_ellipsis(dl, ImVec2(tx + pw + ui_px(12), ty), tw - pw - ui_px(12), status, scol);
     ImGui::SetCursorScreenPos(ImVec2(a.x, a.y + h));
     ImGui::Dummy(ImVec2(w, 0.0f));
 }
@@ -338,37 +341,47 @@ void conflicts_content() {
     sync(s);
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 a = ImGui::GetCursorScreenPos(), avail = ImGui::GetContentRegionAvail();
-    const f32 pad = ui_px(24), w = fminf(avail.x - pad * 2.0f, ui_px(820));
-    const f32 x = floorf(a.x + (avail.x - w) * 0.5f);
+    const f32 pad = theme_section_pad(), w = fmaxf(avail.x - pad * 2.0f, ui_px(60));
+    const f32 x = a.x + pad;
     char title[400];
     op_title(s, title, sizeof(title));
     const u32 n = s->status.conflicted;
 
     // Footer first (fixed at the bottom): abort / skip / continue.
-    const f32 fh = ImGui::GetFrameHeight(), foot_h = op_active(s) ? fh + ui_px(32) : 0.0f;
+    const f32 fh = ImGui::GetFrameHeight(), foot_h = op_active(s) ? fh + ui_px(12) : 0.0f;
     const bool merge = s->state.op == GIT_OP_MERGE;
-    const f32 msg_h = merge ? floorf(ImGui::GetTextLineHeight() * 5.0f + ui_px(36)) : 0.0f;
+    const f32 lh = ImGui::GetTextLineHeight();
+    const f32 msg_h = merge ? floorf(lh * 4.0f + ImGui::GetStyle().FramePadding.y * 2.0f + ui_px(10)) : 0.0f;
 
-    ImGui::SetCursorScreenPos(ImVec2(x, a.y + ui_px(20)));
-    ImGui::PushFont(g_fonts.medium, theme_font_size(1.3f));
-    ImGui::TextUnformatted(n ? "Resolve conflicts" : "Conflicts resolved");
+    // Two header lines: "Resolve conflicts · <operation>", then what to do.
+    ImDrawList* hdl = ImGui::GetWindowDrawList();
+    const f32 ty = a.y + ui_px(6);
+    ImGui::PushFont(g_fonts.medium, 0.0f);
+    const char* head = n ? "Resolve conflicts" : "Conflicts resolved";
+    hdl->AddText(ImVec2(x, ty), ui_col(g_pal.on_surface), head);
+    const f32 hw = ImGui::CalcTextSize(head).x;
     ImGui::PopFont();
-    ImGui::SetCursorScreenPos(ImVec2(x, ImGui::GetCursorScreenPos().y + ui_px(2)));
-    ImGui::TextColored(g_pal.on_surface_variant, "%s", title);
+    char op_line[440];
+    snprintf(op_line, sizeof(op_line), "\xC2\xB7  %s", title);
+    ui_text_ellipsis(hdl, ImVec2(x + hw + ui_px(6), ty), w - hw - ui_px(6), op_line, ui_col(g_pal.on_surface_variant));
     char sub[200];
     if (n) snprintf(sub, sizeof(sub), "%u conflicted file%s. Choose a version or edit the file, then continue.", n, n == 1 ? "" : "s");
     else if (op_active(s)) snprintf(sub, sizeof(sub), "Every conflict is resolved: continue to finish the %s.", conflict_op_verb(s->state.op));
     else snprintf(sub, sizeof(sub), "Every conflict is resolved. The stash is kept until you discard it.");
-    ImGui::SetCursorScreenPos(ImVec2(x, ImGui::GetCursorScreenPos().y + ui_px(2)));
-    ImGui::TextColored(g_pal.on_surface_variant, "%s", sub);
-    const f32 list_y = ImGui::GetCursorScreenPos().y + ui_px(14);
-    const f32 list_h = fmaxf(a.y + avail.y - list_y - foot_h - msg_h - ui_px(8), ui_px(60));
+    ui_text_ellipsis(hdl, ImVec2(x, ty + lh + ui_px(2)), w, sub, ui_col(g_pal.on_surface_variant));
+    const f32 list_y = floorf(ty + lh * 2.0f + ui_px(8));
+    // The list is as tall as its rows (scrolling only when they don't fit); message and buttons follow right below.
+    u32 unmerged = 0;
+    for (u32 i = 0; i < s->status.entries.count; ++i) unmerged += s->status.entries.data[i].kind == GSK_UNMERGED;
+    const f32 rows_h = theme_header_height() * (f32)(unmerged ? unmerged : 1) + 2.0f;
+    const f32 list_h = fminf(rows_h, fmaxf(a.y + avail.y - list_y - foot_h - msg_h - ui_px(6), ui_px(40)));
 
     // Conflicted files.
     ImGui::SetCursorScreenPos(ImVec2(x, list_y));
     ImGui::PushStyleColor(ImGuiCol_ChildBg, g_pal.card);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
     ImGui::BeginChild("##conflicts", ImVec2(w, list_h), ImGuiChildFlags_Borders);
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ImGui::GetStyle().ItemSpacing.x, 0.0f));   // rows back to back
     const f32 cw = ImGui::GetContentRegionAvail().x;
     u32 row = 0;
     for (u32 i = 0; i < s->status.entries.count; ++i) {
@@ -377,20 +390,21 @@ void conflicts_content() {
     }
     if (!row) {
         const ImVec2 p = ImGui::GetCursorScreenPos();
-        ImGui::GetWindowDrawList()->AddText(ImVec2(p.x + ui_px(16), p.y + ui_px(14)), ui_col(g_pal.ok), "No conflicted files left.");
+        ImGui::GetWindowDrawList()->AddText(ImVec2(p.x + ui_px(8), p.y + ui_px(6)), ui_col(g_pal.ok), "No conflicted files left.");
     }
+    ImGui::PopStyleVar();
     ImGui::EndChild();
     ImGui::PopStyleVar();
     ImGui::PopStyleColor();
 
-    // Merge commit message.
-    f32 y = list_y + list_h + ui_px(12);
+    // Merge commit message (label + 3 lines).
+    f32 y = list_y + list_h + ui_px(6);
     if (merge) {
         ImGui::SetCursorScreenPos(ImVec2(x, y));
         ImGui::TextColored(g_pal.on_surface_variant, "Merge commit message");
-        ImGui::SetCursorScreenPos(ImVec2(x, ImGui::GetCursorScreenPos().y + ui_px(4)));
-        ImGui::InputTextMultiline("##merge_msg", s_msg, sizeof(s_msg), ImVec2(w, floorf(ImGui::GetTextLineHeight() * 4.0f + ui_px(8))));
-        y = ImGui::GetItemRectMax().y + ui_px(12);
+        ImGui::SetCursorScreenPos(ImVec2(x, ImGui::GetItemRectMax().y + ui_px(2)));
+        ImGui::InputTextMultiline("##merge_msg", s_msg, sizeof(s_msg), ImVec2(w, floorf(lh * 3.0f + ImGui::GetStyle().FramePadding.y * 2.0f)));
+        y = ImGui::GetItemRectMax().y + ui_px(6);
     }
 
     // Footer: Abort (left), Skip + Continue (right).
@@ -410,7 +424,7 @@ void conflicts_content() {
             const bool am = s->state.op == GIT_OP_AM;
             const char* skip = am ? "Skip this patch" : "Skip this commit";
             const f32 sw = chg_button_w(skip);
-            ImGui::SetCursorScreenPos(ImVec2(rx - ui_px(8) - sw, y));
+            ImGui::SetCursorScreenPos(ImVec2(rx - ui_px(6) - sw, y));
             if (theme_button(skip)) run_action(CONFLICT_SKIP, nullptr);
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
                 ImGui::SetTooltip(am ? "Leave this patch out and go on with the next one" : "Leave this commit out and go on with the next one");
@@ -437,7 +451,7 @@ void conflicts_dialogs_draw() {
     char title[96];
     const char* verb = s ? conflict_op_verb(s->state.op) : "";
     snprintf(title, sizeof(title), "Abort the %s?", verb);
-    if (ui_modal_begin("##abort", title, &s_confirm_abort, ui_px(460))) {
+    if (ui_modal_begin("##abort", title, &s_confirm_abort, ui_px(400))) {
         ImGui::PushTextWrapPos(0.0f);
         ImGui::Text("Aborting puts the branch back to where it was before the %s. Resolved conflicts and changes made during it are lost.", verb);
         ImGui::PopTextWrapPos();

@@ -120,7 +120,7 @@ static void publish_done(TaskCtx* t) {
 }
 
 void publish_dialog_draw() {
-    if (!ui_modal_begin("##publish", "Publish repository", &s_open, ui_px(560))) return;
+    if (!ui_modal_begin("##publish", "Publish repository", &s_open, ui_px(500))) return;
     const RepoSnap* s = repo_snap();
     const bool running = s_task != 0;
     // Enterprise accounts: where to create it (only drawn with more than one host).
@@ -146,7 +146,7 @@ void publish_dialog_draw() {
         snprintf(text, sizeof(text), "Sign in to %s with the GitHub CLI to publish this repository.", s_host);
         snprintf(button, sizeof(button), "Sign in to %s", s_host);
         ui_form_note(BANNER_INFO, text);
-        ImGui::Dummy(ImVec2(0.0f, ui_px(4)));
+        ImGui::Dummy(ImVec2(0.0f, ui_px(2)));
         if (ImGui::Button(button)) github_sign_in_open(s_host);
     } else {
         note = false;
@@ -169,7 +169,7 @@ void publish_dialog_draw() {
     ImGui::InputTextWithHint("##desc", "Optional", s_form.description, sizeof(s_form.description));
     ui_form_gap();
     ui_form_label("Owner");
-    ImGui::SetNextItemWidth(ui_px(280));
+    ImGui::SetNextItemWidth(ui_px(240));
     const char* owner_name = s_owner == 0 || s_owner > s_orgs.logins.count ? (me ? me : "(not signed in)") : gh_org_str(&s_orgs, s_orgs.logins.data[s_owner - 1]);
     if (ImGui::BeginCombo("##owner", owner_name)) {
         if (ImGui::Selectable(me ? me : "(not signed in)", s_owner == 0)) s_owner = 0;
@@ -197,10 +197,10 @@ void publish_dialog_draw() {
     }
     if (running) ImGui::EndDisabled();
     if (running) {
-        ImGui::Dummy(ImVec2(0.0f, ui_px(6)));
+        ImGui::Dummy(ImVec2(0.0f, ui_px(3)));
         TaskInfo info = {};
         task_info(s_task, &info);
-        if (ui_progress_button("##pub_progress", "Publishing", ImVec2(ImGui::GetContentRegionAvail().x, ImGui::GetFrameHeight() + ui_px(6)), true,
+        if (ui_progress_button("##pub_progress", "Publishing", ImVec2(ImGui::GetContentRegionAvail().x, ImGui::GetFrameHeight() + ui_px(2)), true,
                                info.fraction, info.text[0] ? info.text : info.label) == PROGBTN_CANCEL)
             task_cancel(s_task);
     }

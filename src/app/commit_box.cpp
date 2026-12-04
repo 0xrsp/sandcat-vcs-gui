@@ -43,11 +43,21 @@ void commit_box_set_message(const char* message) {
 
 // ---- layout ---------------------------------------------------------------------------------------------------
 
-static f32 pad() { return ui_px(12); }
-static f32 gap() { return ui_px(8); }
-static f32 desc_h() { return floorf(ImGui::GetTextLineHeight() * 4.0f + ImGui::GetStyle().FramePadding.y * 2.0f); }
+// Dense: summary (1 line), description (3 lines, growing to 8 while focused or when the text is longer), the
+// co-authors / amend toggles on one row, a slim full-width commit button.
+static bool s_desc_active;              // the description had the focus last frame (its height follows)
+static f32 pad() { return theme_section_pad(); }
+static f32 pad_y() { return ui_px(6); }
+static f32 gap() { return ui_px(4); }
+static f32 desc_h() {
+    u32 lines = 1;
+    for (const char* p = s_msg.description; *p; ++p) lines += *p == '\n';
+    u32 rows = s_desc_active ? (lines + 1 > 6 ? lines + 1 : 6) : lines;
+    rows = rows < 3 ? 3 : rows > 8 ? 8 : rows;
+    return floorf(ImGui::GetTextLineHeight() * (f32)rows + ImGui::GetStyle().FramePadding.y * 2.0f);
+}
 static f32 coauthors_h() { return floorf(ImGui::GetTextLineHeight() * 2.0f + ImGui::GetStyle().FramePadding.y * 2.0f); }
-static f32 button_h() { return floorf(ImGui::GetFrameHeight() + ui_px(8)); }
+static f32 button_h() { return floorf(ImGui::GetFrameHeight() + ui_px(2)); }
 
 static bool amend_pushed(const RepoSnap* s) {
     const char* head = git_status_str(&s->status, s->status.branch_oid);
@@ -57,9 +67,9 @@ static bool amend_pushed(const RepoSnap* s) {
 f32 commit_box_height() {
     const RepoSnap* s = repo_snap();
     if (conflicts_resolving()) return 0.0f;
-    f32 h = pad() * 2.0f + ImGui::GetFrameHeight() + gap() + desc_h() + gap() + ImGui::GetFrameHeight() + ui_px(12) + button_h();
+    f32 h = pad_y() * 2.0f + ImGui::GetFrameHeight() + gap() + desc_h() + gap() + ImGui::GetFrameHeight() + gap() + button_h();
     if (s_show_coauthors) h += gap() + coauthors_h();
-    if (s_amend && s && amend_pushed(s)) h += ImGui::GetTextLineHeight() + ui_px(4);
+    if (s_amend && s && amend_pushed(s)) h += ImGui::GetTextLineHeight() + gap();
     return h;
 }
 
@@ -253,10 +263,10 @@ void commit_box() {
     const f32 w = ImGui::GetContentRegionAvail().x, x = a.x + pad(), iw = w - pad() * 2.0f;
     dl->AddRectFilled(a, ImVec2(a.x + w, a.y + 1.0f), ImGui::GetColorU32(ImGuiCol_Border));
     ImGui::PushID("##commitbox");
-    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ui_px(6), ui_px(6)));
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(gap(), gap()));
 
     // Summary (as wide as the description; the 50 / 72 counter sits inside its frame).
-    ImGui::SetCursorScreenPos(ImVec2(x, a.y + pad()));
+    ImGui::SetCursorScreenPos(ImVec2(x, a.y + pad_y()));
     if (g_app.focus_summary) {
         ImGui::SetKeyboardFocusHere();
         g_app.focus_summary = false;
@@ -267,6 +277,7 @@ void commit_box() {
     // Description.
     ImGui::SetCursorScreenPos(ImVec2(x, y));
     ImGui::InputTextMultiline("##description", s_msg.description, sizeof(s_msg.description), ImVec2(iw, desc_h()));
+    s_desc_active = ImGui::IsItemActive();
     if (!s_msg.description[0] && !ImGui::IsItemActive()) {
         const ImVec2 fp = ImGui::GetStyle().FramePadding, dmin = ImGui::GetItemRectMin();
         dl->AddText(ImVec2(dmin.x + fp.x, dmin.y + fp.y), ImGui::GetColorU32(ImGuiCol_TextDisabled), "Description");
@@ -299,8 +310,8 @@ void commit_box() {
         ImGui::SetTooltip(can_amend ? "Replace the last commit with this message and the selected changes" : "There is no commit to amend here");
     y = ImGui::GetItemRectMax().y;
     if (s_amend && s && amend_pushed(s)) {
-        dl->AddText(ImVec2(x, y + ui_px(4)), ui_col(g_pal.warn), "Already pushed: amending needs a force push.");
-        y += ImGui::GetTextLineHeight() + ui_px(4);
+        ui_text_ellipsis(dl, ImVec2(x, y + gap()), iw, "Already pushed: amending needs a force push.", ui_col(g_pal.warn));
+        y += ImGui::GetTextLineHeight() + gap();
     }
 
     // Commit button.
@@ -313,7 +324,7 @@ void commit_box() {
     else snprintf(label, sizeof(label), "Commit to %s", branch);
     const char* why = blocked_reason(s, files);
     const bool enabled = !why[0];
-    ImGui::SetCursorScreenPos(ImVec2(x, y + ui_px(12)));
+    ImGui::SetCursorScreenPos(ImVec2(x, y + gap()));
     if (!enabled) ImGui::BeginDisabled();
     ImGui::PushFont(g_fonts.medium, 0.0f);
     theme_primary_push();
