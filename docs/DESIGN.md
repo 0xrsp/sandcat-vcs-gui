@@ -238,6 +238,19 @@ branch, undo of the last commit, gh not signed in, git / gh missing.
 - Progress comes on stderr with `\r` updates; only with `--progress` when stderr isn't a terminal.
 - A git that waits for credentials on a console would hang forever without `GIT_TERMINAL_PROMPT=0`.
 - The `gh` credential helper string is run by git's shell: forward slashes and quotes keep `C:\Program Files\...` intact.
+- `git diff --no-index` also exits 1 on errors ("error: Could not access 'x'"): exit 1 with empty stdout = failure.
+- `---` / `+++` lines get a trailing TAB when the name contains a space; quoted names ("a/\303\244") still appear
+  for control characters, `"` and `\` despite `core.quotepath=false`. Diff runs pin `--src-prefix=a/ --dst-prefix=b/
+  --no-relative --no-textconv --no-ext-diff --submodule=short` against user config (noprefix, mnemonicPrefix,
+  diff.relative, textconv, diff.submodule=log) and `diff.suppressBlankEmpty` makes empty context lines bare "\n".
+- Pathspecs are globs by default (`[x].txt` matches `x.txt`): path lists run with `GIT_LITERAL_PATHSPECS=1`. Never
+  run `git add -A` / `reset` / `restore` with an empty `--pathspec-from-file` (= the whole tree).
+- `git apply` (working tree, no `--index`) converts through autocrlf / filters, so discard patches built from the
+  LF diff apply to CRLF working files.
+- Partial staging and the no-newline marker: a source line without a final newline that is no longer last in the
+  resulting image is emitted as `-x \ No newline` + `+x` (it gains a newline instead of running into the next line).
+- `git update-ref -d HEAD` would delete HEAD itself on a detached HEAD; undoing a root commit deletes the branch ref
+  (`symbolic-ref HEAD`) with the old sha as a guard.
 
 ## 10. Decision log
 
