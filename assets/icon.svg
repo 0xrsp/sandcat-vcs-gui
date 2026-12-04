@@ -1,16 +1,22 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <!-- lw-gh-gui icon: a round badge in the inverted colors of a violet / white app badge - lime disc inside a black
-       outline ring - with a one-color black cat bust: pointed ears, slanted (evil) eyes cut out of the head.
+  <!-- lw-gh-gui icon: a round badge in the exact inverted colors of the GitHub Desktop badge (255 - each channel):
+       its violet gradient #9133AE (top) .. #5E2C8D (bottom) becomes #6ECC51 .. #A1D372, its off-white figure #F6F8FA
+       becomes #090705 - used for the one-color cat bust (pointed ears, slanted evil eyes cut out of the head) and the
+       outline ring.
        Master for assets/icon.ico; regenerate it with tools/make_icon.ps1. -->
   <defs>
     <!-- The cat is clipped to the OUTER circle: its black body runs into the black ring with no lime seam between. -->
     <clipPath id="badge">
       <circle cx="32" cy="32" r="31"/>
     </clipPath>
+    <linearGradient id="disc" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#6ECC51"/>
+      <stop offset="1" stop-color="#A1D372"/>
+    </linearGradient>
   </defs>
-  <circle cx="32" cy="32" r="31" fill="#000000"/>
-  <circle cx="32" cy="32" r="25.5" fill="#8FC31F"/>
-  <g clip-path="url(#badge)" fill="#000000" fill-rule="evenodd">
+  <circle cx="32" cy="32" r="31" fill="#090705"/>
+  <circle cx="32" cy="32" r="25.5" fill="url(#disc)"/>
+  <g clip-path="url(#badge)" fill="#090705" fill-rule="evenodd">
     <path d="M14 64 C14 51 21.5 46 32 46 C42.5 46 50 51 50 64 Z"/>
     <path d="M17.5 30
              L17 13 L27 21.8
