@@ -13,7 +13,7 @@ static bool gui_path(char* out, u32 cap) {
     if (!n || n >= MAX_PATH) return false;
     wchar_t* slash = wcsrchr(w, L'\\');
     if (!slash) return false;
-    wcscpy_s(slash + 1, (size_t)(w + MAX_PATH - slash - 1), L"lw-gh-gui.exe");
+    wcscpy_s(slash + 1, (size_t)(w + MAX_PATH - slash - 1), L"sandcat.exe");
     if (GetFileAttributesW(w) == INVALID_FILE_ATTRIBUTES) return false;
     return utf8_from_wide(out, cap, w) != 0;
 }
@@ -21,7 +21,7 @@ static bool gui_path(char* out, u32 cap) {
 bool e2e_gui_available(const char* test) {
     char p[MAX_PATH * 3];
     if (gui_path(p, sizeof(p))) return true;
-    printf("  skipped %s: lw-gh-gui.exe is not next to lw-gh-tests.exe\n", test);
+    printf("  skipped %s: sandcat.exe is not next to lw-gh-tests.exe\n", test);
     return false;
 }
 
@@ -62,7 +62,7 @@ bool e2e_run_ex(const char* repo, const char* script, E2eRun* out, int want_exit
     out->exit_code = -1;
     char exe[MAX_PATH * 3];
     if (!gui_path(exe, sizeof(exe))) {
-        CHECKF(false, "lw-gh-gui.exe not found");
+        CHECKF(false, "sandcat.exe not found");
         return false;
     }
     char dir[1024], state[1200], gh[1200], gh_env[1300];

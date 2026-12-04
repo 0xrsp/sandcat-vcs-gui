@@ -68,7 +68,7 @@ static DemoFile s_files[] = {
 static const u32 SAMPLE_ROW = 2;
 
 static const DemoRepo s_repos[] = {
-    { "lw-gh-gui", "octo-org", 0 },
+    { "sandcat", "octo-org", 0 },
     { "peregrine-decomp", "octo-org", 0 },
     { "ez-pc-bench", "octo-org", 1 },
     { "design-system", "octo-org", 1 },
@@ -582,9 +582,9 @@ void demo_init(const char* dialog) {
     if (!strcmp(dialog, "options")) options_open();
     else if (!strcmp(dialog, "error"))
         ui_error_show("Push failed",
-                      "To https://github.com/octo-org/lw-gh-gui.git\n"
+                      "To https://github.com/octo-org/sandcat.git\n"
                       " ! [rejected]        feature/diff-view -> feature/diff-view (non-fast-forward)\n"
-                      "error: failed to push some refs to 'https://github.com/octo-org/lw-gh-gui.git'\n"
+                      "error: failed to push some refs to 'https://github.com/octo-org/sandcat.git'\n"
                       "hint: Updates were rejected because the tip of your current branch is behind\n"
                       "hint: its remote counterpart. If you want to integrate the remote changes,\n"
                       "hint: use 'git pull' before pushing again.\n"
@@ -623,5 +623,5 @@ bool demo_command(u8 cmd) {
     }
 }
 
-const char* demo_repo_name() { return s_no_repo ? nullptr : "lw-gh-gui"; }
-const char* demo_repo_path() { return s_no_repo ? nullptr : "C:\\demo\\lw-gh-gui"; }
+const char* demo_repo_name() { return s_no_repo ? nullptr : "sandcat"; }
+const char* demo_repo_path() { return s_no_repo ? nullptr : "C:\\demo\\sandcat"; }

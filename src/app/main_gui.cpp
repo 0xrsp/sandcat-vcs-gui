@@ -120,9 +120,9 @@ static void set_title() {
     if (const char* name = ui_title()) {
         wchar_t w[1024];
         wide_from_utf8(w, 1024, name);
-        swprintf(title, 1200, L"%s - lw-gh-gui", w);
+        swprintf(title, 1200, L"%s - Sandcat", w);
     } else {
-        wcscpy_s(title, L"lw-gh-gui");
+        wcscpy_s(title, L"Sandcat");
     }
     SetWindowTextW(s_hwnd, title);
 }
@@ -442,12 +442,12 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     // Scripted runs: WS_EX_NOACTIVATE, or Windows hands them the activation when the foreground window closes (seen with
     // eight end-to-end tests at once); scripts inject input into ImGui and never need the focus.
     const DWORD ex_style = s_scripted ? WS_EX_NOACTIVATE : 0;
-    s_hwnd = CreateWindowExW(ex_style, wc.lpszClassName, L"lw-gh-gui", WS_OVERLAPPEDWINDOW, rect.left, rect.top,
+    s_hwnd = CreateWindowExW(ex_style, wc.lpszClassName, L"Sandcat", WS_OVERLAPPEDWINDOW, rect.left, rect.top,
                              rect.right - rect.left, rect.bottom - rect.top, nullptr, nullptr, inst, nullptr);
     style_title_bar(s_hwnd);
     DragAcceptFiles(s_hwnd, TRUE);
     if (!create_device(s_hwnd)) {
-        MessageBoxW(nullptr, L"Failed to create a Direct3D 11 device.", L"lw-gh-gui", MB_ICONERROR);
+        MessageBoxW(nullptr, L"Failed to create a Direct3D 11 device.", L"Sandcat", MB_ICONERROR);
         return 1;
     }
     if (use_placement) {

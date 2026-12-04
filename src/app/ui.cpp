@@ -417,9 +417,9 @@ static void about_link(const char* label, const char* url) {
 }
 
 static void about_dialog() {
-    if (!ui_modal_begin("##about", "About lw-gh-gui", &g_app.show_about, ui_px(520))) return;
+    if (!ui_modal_begin("##about", "About Sandcat", &g_app.show_about, ui_px(520))) return;
     ImGui::PushFont(g_fonts.medium, theme_font_size(1.3f));
-    ImGui::TextUnformatted("lw-gh-gui");
+    ImGui::TextUnformatted("Sandcat");
     ImGui::PopFont();
     ImGui::SameLine();
     ImGui::TextColored(g_pal.on_surface_variant, "version " LW_VERSION_STR);
@@ -433,7 +433,7 @@ static void about_dialog() {
     about_tool("gh", g_gh.ok, g_gh.version, g_gh.exe, g_gh.error);
     ImGui::PopTextWrapPos();
     ImGui::Dummy(ImVec2(0.0f, ui_px(6)));
-    ImGui::TextColored(g_pal.on_surface_variant, "lw-gh-gui is MIT licensed. Built with:");
+    ImGui::TextColored(g_pal.on_surface_variant, "Sandcat is MIT licensed. Built with:");
     about_link("Dear ImGui (MIT)", "https://github.com/ocornut/imgui/blob/master/LICENSE.txt");
     ImGui::SameLine(0.0f, ui_px(16));
     about_link("Inter (SIL OFL 1.1)", "https://github.com/rsms/inter/blob/master/LICENSE.txt");
@@ -444,7 +444,7 @@ static void about_dialog() {
     static const char* const buttons[] = { "Copy versions", "Close" };
     if (ui_modal_buttons(buttons, 2, 1, 1, true, false, 1u << 0) == 0) {
         char text[2400];
-        snprintf(text, sizeof(text), "lw-gh-gui %s\ngit %u.%u.%u (%s)\ngh %u.%u.%u (%s)", LW_VERSION_STR, g_git.version[0], g_git.version[1],
+        snprintf(text, sizeof(text), "Sandcat %s\ngit %u.%u.%u (%s)\ngh %u.%u.%u (%s)", LW_VERSION_STR, g_git.version[0], g_git.version[1],
                  g_git.version[2], g_git.ok ? g_git.exe : "not found", g_gh.version[0], g_gh.version[1], g_gh.version[2],
                  g_gh.ok ? g_gh.exe : "not found");
         ImGui::SetClipboardText(text);

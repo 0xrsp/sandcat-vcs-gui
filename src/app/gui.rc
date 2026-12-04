@@ -16,11 +16,11 @@ BEGIN
     BEGIN
         BLOCK "040904B0"
         BEGIN
-            VALUE "FileDescription", "lw-gh-gui - git and GitHub client"
+            VALUE "FileDescription", "Sandcat - lightweight git and GitHub client"
             VALUE "FileVersion", LW_VERSION_STR
-            VALUE "ProductName", "lw-gh-gui"
+            VALUE "ProductName", "Sandcat"
             VALUE "ProductVersion", LW_VERSION_STR
-            VALUE "OriginalFilename", "lw-gh-gui.exe"
+            VALUE "OriginalFilename", "sandcat.exe"
         END
     END
     BLOCK "VarFileInfo"

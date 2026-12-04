@@ -55,7 +55,7 @@ const CmdDesc g_cmds[CMD_COUNT] = {
     { "Commit", CG_CHANGES, NEEDS_REPO, cmd_commit },
 
     { "Keyboard shortcuts", CG_HELP, NEEDS_NONE, cmd_shortcuts },
-    { "About lw-gh-gui", CG_HELP, NEEDS_NONE, cmd_about },
+    { "About Sandcat", CG_HELP, NEEDS_NONE, cmd_about },
 };
 
 // The first key of a command is the one the menus show.
