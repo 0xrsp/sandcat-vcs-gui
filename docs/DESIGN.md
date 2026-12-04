@@ -575,6 +575,10 @@ shared header. Everything that runs git / gh is in `toolbar_logic.*` / `github_l
 - 2026-12-04 - Commits and annotated tags use `--cleanup=whitespace`, not `strip`: there is no comment template in
   a GUI, and `strip` silently drops message lines starting with `#` ("#123 fixes ...").
 - 2026-12-04 - One `GitIdentity` (git/config.h); commit.h reuses it (two same-named structs = silent ODR corruption).
+- 2026-12-04 - Scripted GUI windows (`--script`, `--shot`) are created `WS_EX_NOACTIVATE`: shown without activation
+  and behind everything was not enough - with eight end-to-end tests running, Windows occasionally handed one of them
+  the activation when the foreground window closed (the e2e focus watch caught it 2 times in ~10 full runs; 0 in 9
+  runs after the change).
 - 2026-12-04 - `proc_run` never returns while a pipe helper thread runs: after the grace waits it cancels their
   pending synchronous I/O (CancelSynchronousIo) until they exit. A process that broke away from the job can hold a
   pipe end forever; closing a synchronous pipe handle under a pending ReadFile can block, and the threads use the

@@ -424,8 +424,11 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     RECT rect;
     bool maximized;
     const bool use_placement = initial_rect(&rect, &maximized);
-    s_hwnd = CreateWindowW(wc.lpszClassName, L"lw-gh-gui", WS_OVERLAPPEDWINDOW, rect.left, rect.top, rect.right - rect.left,
-                           rect.bottom - rect.top, nullptr, nullptr, inst, nullptr);
+    // Scripted runs: WS_EX_NOACTIVATE, or Windows hands them the activation when the foreground window closes (seen with
+    // eight end-to-end tests at once); scripts inject input into ImGui and never need the focus.
+    const DWORD ex_style = s_scripted ? WS_EX_NOACTIVATE : 0;
+    s_hwnd = CreateWindowExW(ex_style, wc.lpszClassName, L"lw-gh-gui", WS_OVERLAPPEDWINDOW, rect.left, rect.top,
+                             rect.right - rect.left, rect.bottom - rect.top, nullptr, nullptr, inst, nullptr);
     style_title_bar(s_hwnd);
     DragAcceptFiles(s_hwnd, TRUE);
     if (!create_device(s_hwnd)) {

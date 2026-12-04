@@ -204,8 +204,5 @@ names kept in labels (`ui_label_esc`). Open:
 
 - History "View on GitHub" for a commit is untested against a live GitHub remote (URL from `gh_url_html`).
 - Co-authors without GitHub user lookup; one commit draft shared by all repositories; no graph lanes in History.
-- 2026-12-04: one full parallel run right after a rebuild (another build running) had 2 failed tests (not captured;
-  the next 5 runs passed). Suspect timing in the GUI end-to-end tests under load - when it recurs, keep the runner's
-  output (failures print in full) and harden the waits.
 - One serial test run hung ~6 min in "remote clone cancel removes partial dir" before the `proc_run` fix
   (2026-12-04: pending pipe reads cancelled, helper threads always joined); if it recurs, capture a dump.
