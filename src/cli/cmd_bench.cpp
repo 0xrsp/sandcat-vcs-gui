@@ -62,6 +62,27 @@ bool b_branches(BenchCtx* c, Err* err) {
     return ok;
 }
 
+// The pre-§12 format: %(upstream:track) and %(upstream:short) for every branch.
+bool b_branches_old(BenchCtx* c, Err* err) {
+    const char* args[] = { "for-each-ref",
+                           "--format=%(refname)%1e%(objectname)%1e%(upstream)%1e%(upstream:short)%1e%(upstream:remotename)%1e"
+                           "%(upstream:track,nobracket)%1e%(HEAD)%1e%(symref)%1e%(worktreepath)%1e%(committerdate:raw)%1e"
+                           "%(contents:subject)%00",
+                           "refs/heads", "refs/remotes" };
+    ProcResult pr;
+    if (!git_simple(c->repo, args, ARRAY_COUNT(args), &pr)) {
+        git_err(err, &pr);
+        proc_result_free(&pr);
+        return false;
+    }
+    GitRefs r = {};
+    const bool ok = git_branches_parse(pr.out.data, pr.out.count, &r, err);
+    proc_result_free(&pr);
+    c->entries = r.branches.count;
+    git_refs_free(&r);
+    return ok;
+}
+
 bool b_branches_lazy(BenchCtx* c, Err* err) {
     GitRefs r;
     const bool ok = git_branches_ex(c->repo, GIT_TRACK_GONE_ONLY, &r, err);
@@ -136,7 +157,7 @@ bool b_snap_old(BenchCtx* c, Err* err) {
     if (!b_status(c, err)) return false;
     const u32 n = c->entries;
     b_state(c, err);
-    b_branches(c, err);
+    b_branches_old(c, err);
     b_tags(c, err);
     b_stash(c, err);
     b_remotes(c, err);
@@ -228,8 +249,9 @@ const BenchItem k_items[] = {
     { "status", b_status, "snap" },
     { "status --ignored=matching", b_status_ignored, "snap" },
     { "repo state (files)", b_state, "snap" },
-    { "branches (for-each-ref + track)", b_branches, "snap" },
-    { "branches (track of HEAD only)", b_branches_lazy, "snap" },
+    { "branches (before: track + :short)", b_branches_old, "snap" },
+    { "branches (track, no :short)", b_branches, "snap" },
+    { "branches (no track, no :short)", b_branches_lazy, "snap" },
     { "tags", b_tags, "snap" },
     { "stash list", b_stash, "snap" },
     { "remotes", b_remotes, "snap" },

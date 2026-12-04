@@ -156,7 +156,6 @@ branch picker + branch dialogs, sync button with auto fetch, CI checks + pull re
 behaviour, repository settings (DESIGN.md §6.7). Open:
 
 - Clone / publish only talk to github.com (no host choice for Enterprise accounts yet; URL clones work anywhere).
-- Status-only refresh for watcher events (today every file change rebuilds the whole snapshot).
 - F5 doesn't re-poll CI checks of a finished commit (the popover's Refresh does).
 
 ## Phase 3 - hardening and polish (4 workstreams in parallel)
@@ -174,12 +173,19 @@ Landed: `--script` / `--script-file` (`app/dev_script*.{h,cpp}`, DESIGN.md §8; 
 - `--demo-dialog` stays a start-up flag (demo mode is chosen before the first frame), not a step.
 - New views / dialogs: label custom `InvisibleButton` widgets with `dev_item_label` so scripts can click them.
 
-### P2 `perf` - big repositories
+### P2 `perf` - big repositories (done, branch `perf`)
 
-- Measure and fix on a large clone (e.g. git/git, plus a synthetic 100k-file tree and a repo with ~1000 branches):
-  snapshot refresh cost (7 git calls), status-only refresh for watcher events, `%(upstream:track)` on many branches,
-  watcher churn from build folders (ignored paths), history deep paging (`--skip` walk: boundary continuation),
-  `git_diff_revs_all` total cap / streaming, startup time, idle CPU 0 %, memory. Record numbers in DESIGN.md.
+Landed (DESIGN.md §12): `tools/perf_data.ps1` (git/git clone, 100k-file tree, 1000 branches, 208k commits),
+`lw-gh-cli bench`, snapshot parts built concurrently + partial refreshes from classified watcher events, ignored-path
+event filter, branch list without per-branch track walks, history frontier continuation, repository open overlapped
+with the first snapshot, output caps (log, diffs, blobs, `gh api`). Open:
+
+- Linked worktrees: the watcher only sees the working tree; ref / HEAD changes in the common git dir outside it
+  arrive with the next activation or write task (watch `GitRepoInfo.common_dir` too).
+- A "many untracked files - add a .gitignore?" banner (P4 / view): `RepoSnap.status` has the count; status with
+  `-uall` lists every file of an untracked build folder until it is ignored.
+- Status on 100k files is ~250 ms of lstat inside git (index refresh); only the user's own fsmonitor / untracked
+  cache could cut it, and our lock-free status can't persist either (DESIGN.md §9).
 
 ### P3 `security` - review + fixes (done, branch `security`)
 
@@ -187,8 +193,6 @@ Landed: [SECURITY.md](SECURITY.md) (threat model, defences, limitations), `core/
 deletes / `.gitignore` / clone / `git_run` env / credential helper / `gh api`, `tests/test_security.cpp`; askpass
 decided against (DESIGN.md §10). Follow-ups for other owners:
 
-- P2: output caps (or streaming) for `git log` pages, `git_diff_revs_all`, `cat-file blob` and `--paginate` calls
-  (today only the 4 GiB table limit bounds a hostile commit message / blob).
 - P4: show the target host in the CI check row tooltip (details URLs come from third-party CI apps); escape `##`
   in ImGui labels built from file / branch names (`Ignore all *.x##y files`), or use `###` IDs.
 
