@@ -454,17 +454,18 @@ static void multi_content(u32 marked) {
 static void note_strip(const char* text, const char* button, bool* pressed) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 a = ImGui::GetCursorScreenPos();
-    const f32 w = ImGui::GetContentRegionAvail().x, h = floorf(ImGui::GetFrameHeight() + ui_px(8));
+    const f32 w = ImGui::GetContentRegionAvail().x, h = theme_banner_height(), pad = theme_section_pad(), is = theme_icon_size();
     dl->AddRectFilled(a, ImVec2(a.x + w, a.y + h), theme_mix_u32(g_pal.card, g_pal.warn, 0.10f));
     dl->AddRectFilled(ImVec2(a.x, a.y + h - 1.0f), ImVec2(a.x + w, a.y + h), ImGui::GetColorU32(ImGuiCol_Border));
-    ui_icon(dl, ICON_INFO, ImVec2(floorf(a.x + ui_px(20)), floorf(a.y + h * 0.5f)), ui_px(14), ui_col(g_pal.warn));
+    ui_icon(dl, ICON_INFO, ImVec2(floorf(a.x + pad + is * 0.5f), floorf(a.y + h * 0.5f)), is, ui_col(g_pal.warn));
     f32 bw = 0.0f;
     if (button) {
         bw = chg_tool_button_w(button);
-        ImGui::SetCursorScreenPos(ImVec2(a.x + w - bw - ui_px(10), floorf(a.y + (h - ImGui::GetFrameHeight()) * 0.5f)));
+        ImGui::SetCursorScreenPos(ImVec2(a.x + w - bw - pad, floorf(a.y + (h - ImGui::GetFrameHeight()) * 0.5f)));
         if (theme_tool_button(button) && pressed) *pressed = true;
     }
-    ui_text_ellipsis(dl, ImVec2(a.x + ui_px(34), floorf(a.y + (h - ImGui::GetTextLineHeight()) * 0.5f)), w - ui_px(44) - bw, text,
+    const f32 tx = a.x + pad + is + ui_px(6);
+    ui_text_ellipsis(dl, ImVec2(tx, floorf(a.y + (h - ImGui::GetTextLineHeight()) * 0.5f)), a.x + w - pad * 2.0f - bw - tx, text,
                      ui_col(g_pal.on_surface));
     ImGui::SetCursorScreenPos(ImVec2(a.x, a.y + h));
     ImGui::Dummy(ImVec2(w, 0.0f));
@@ -526,7 +527,7 @@ void changes_content() {
     }
     if (!d) {
         const ImVec2 a = ImGui::GetCursorScreenPos();
-        ImGui::GetWindowDrawList()->AddText(ImVec2(a.x + ui_px(16), a.y + ui_px(16)), ui_col(g_pal.on_surface_variant),
+        ImGui::GetWindowDrawList()->AddText(ImVec2(a.x + ui_px(8), a.y + ui_px(8)), ui_col(g_pal.on_surface_variant),
                                             s_disp.busy ? "Loading the diff..." : "The diff couldn't be loaded.");
         return;
     }

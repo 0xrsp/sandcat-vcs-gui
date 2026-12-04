@@ -305,7 +305,7 @@ static f32 fit_scale(u32 w, u32 h, ImVec2 size) {
 
 // One version in its panel: title (Deleted / Added color), the image on the checkerboard with a colored frame, caption.
 static void panel(ImDrawList* dl, const ImgSide& s, const char* title, ImVec4 accent, ImVec2 a, ImVec2 size) {
-    const f32 lh = ImGui::GetTextLineHeight(), gap = ui_px(8);
+    const f32 lh = ImGui::GetTextLineHeight(), gap = ui_px(4);
     ImGui::PushFont(g_fonts.medium, 0.0f);
     const f32 tw = ImGui::CalcTextSize(title).x;
     dl->AddText(ImVec2(floorf(a.x + (size.x - tw) * 0.5f), a.y), ui_col(accent), title);
@@ -314,7 +314,7 @@ static void panel(ImDrawList* dl, const ImgSide& s, const char* title, ImVec4 ac
     if (!s.ok) {
         const char* msg = s.error[0] ? s.error : "Loading the image\xE2\x80\xA6";
         const ImVec2 ts = ImGui::CalcTextSize(msg, nullptr, false, size.x);
-        dl->AddText(ImGui::GetFont(), ImGui::GetFontSize(), ImVec2(floorf(a.x + (size.x - ts.x) * 0.5f), floorf(ia.y + ui_px(24))),
+        dl->AddText(ImGui::GetFont(), ImGui::GetFontSize(), ImVec2(floorf(a.x + (size.x - ts.x) * 0.5f), floorf(ia.y + ui_px(12))),
                     ui_col(s.error[0] ? g_pal.error : g_pal.on_surface_variant), msg, nullptr, size.x);
         return;
     }
@@ -336,7 +336,7 @@ static void panel(ImDrawList* dl, const ImgSide& s, const char* title, ImVec4 ac
 // Swipe / onion: both versions in one box at a common scale.
 static void overlay(ImDrawList* dl, bool swipe, ImVec2 a, ImVec2 size) {
     const ImgSide &o = s_side[0], &n = s_side[1];
-    const f32 lh = ImGui::GetTextLineHeight(), gap = ui_px(8);
+    const f32 lh = ImGui::GetTextLineHeight(), gap = ui_px(4);
     const ImVec2 box_size(size.x, fmaxf(size.y - lh * 2.0f - gap * 2.0f - (swipe ? 0.0f : ImGui::GetFrameHeight() + gap), 1.0f));
     const u32 mw = o.w > n.w ? o.w : n.w, mh = o.h > n.h ? o.h : n.h;
     const f32 scale = fit_scale(mw, mh, box_size);
@@ -401,7 +401,7 @@ void image_diff_draw(const char* id, const ImageDiffSrc* src, u8 status, ImVec2 
     ImGui::BeginChild("##image_diff", size, ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 a = ImGui::GetCursorScreenPos(), avail = ImGui::GetContentRegionAvail();
-    const f32 pad = ui_px(16), gap = ui_px(16);
+    const f32 pad = theme_section_pad(), gap = ui_px(10);
     const bool loaded = s_shown_path[0] && !strcmp(s_shown_path, src->path ? src->path : "");
     if (!loaded) {
         dl->AddText(ImVec2(a.x + pad, a.y + pad), ui_col(g_pal.on_surface_variant), s_loading ? "Loading the image\xE2\x80\xA6" : "");
@@ -413,7 +413,7 @@ void image_diff_draw(const char* id, const ImageDiffSrc* src, u8 status, ImVec2 
             static const char* const modes[] = { "2-up", "Swipe", "Onion skin" };
             ImGui::SetCursorScreenPos(ImVec2(a.x + pad, y));
             theme_segmented("##img_mode", modes, 3, &s_mode);
-            y += ImGui::GetFrameHeight() + ui_px(12);
+            y += ImGui::GetFrameHeight() + ui_px(6);
         }
         const ImVec2 area(a.x + pad, y), asz(fmaxf(avail.x - pad * 2.0f, 1.0f), fmaxf(a.y + avail.y - y - pad, 1.0f));
         if (both_ok && s_mode != 0) {

@@ -172,49 +172,52 @@ static void pick_item(void*, u32 i, FilterListItem* out) {
 }
 
 static void picker_row(const RepoSnap* s) {
+    // One header strip (theme_header_height, like the history filter row): branch picker + close.
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    const f32 pad = ui_px(10);
+    const f32 pad = ui_px(4);
     const ImVec2 a = ImGui::GetCursorScreenPos();
-    const f32 w = ImGui::GetContentRegionAvail().x, h = ImGui::GetFrameHeight();
+    const f32 w = ImGui::GetContentRegionAvail().x, h = ImGui::GetFrameHeight(), strip = theme_header_height();
     const f32 xs = h;   // close button
-    const ImVec2 b0(a.x + pad, a.y + pad), b1(a.x + w - pad - xs - ui_px(6), a.y + pad + h);
+    const f32 top = floorf((strip - h) * 0.5f);
+    const ImVec2 b0(a.x + pad, a.y + top), b1(a.x + w - pad - xs - ui_px(4), a.y + top + h);
     ImGui::SetCursorScreenPos(b0);
     const bool clicked = ImGui::InvisibleButton("##cmp_pick", ImVec2(b1.x - b0.x, h));
     const bool hov = ImGui::IsItemHovered();
     const bool open = ImGui::IsPopupOpen("##cmp_branches");
-    dl->AddRectFilled(b0, b1, ui_col(open || hov ? g_pal.container_high : g_pal.container), ui_px(4));
-    dl->AddRect(b0, b1, ui_col(open ? g_pal.primary : g_pal.outline), ui_px(4), 1.0f);
-    const f32 is = ui_px(14), ty = floorf(b0.y + (h - ImGui::GetTextLineHeight()) * 0.5f);
-    ui_icon(dl, ICON_BRANCH, ImVec2(floorf(b0.x + ui_px(8) + is * 0.5f), floorf(b0.y + h * 0.5f)), is, ui_col(g_pal.on_surface_variant));
-    f32 x = b0.x + ui_px(8) + is + ui_px(8);
+    const f32 r = ImGui::GetStyle().FrameRounding;
+    dl->AddRectFilled(b0, b1, ui_col(open || hov ? g_pal.container_high : g_pal.container), r);
+    dl->AddRect(b0, b1, ui_col(open ? g_pal.primary : g_pal.outline), r, 1.0f);
+    const f32 is = ui_px(12), ty = floorf(b0.y + (h - ImGui::GetTextLineHeight()) * 0.5f);
+    ui_icon(dl, ICON_BRANCH, ImVec2(floorf(b0.x + ui_px(6) + is * 0.5f), floorf(b0.y + h * 0.5f)), is, ui_col(g_pal.on_surface_variant));
+    f32 x = b0.x + ui_px(6) + is + ui_px(6);
     if (s_branch[0]) {
         const char* pre = "Compare to ";
         dl->AddText(ImVec2(x, ty), ui_col(g_pal.on_surface_variant), pre);
         x += ImGui::CalcTextSize(pre).x;
         ImGui::PushFont(g_fonts.medium, 0.0f);
-        ui_text_ellipsis(dl, ImVec2(x, ty), b1.x - ui_px(26) - x, s_branch, ui_col(g_pal.on_surface));
+        ui_text_ellipsis(dl, ImVec2(x, ty), b1.x - ui_px(20) - x, s_branch, ui_col(g_pal.on_surface));
         ImGui::PopFont();
     } else {
-        ui_text_ellipsis(dl, ImVec2(x, ty), b1.x - ui_px(26) - x, "Select a branch to compare\xE2\x80\xA6", ui_col(g_pal.on_surface_variant));
+        ui_text_ellipsis(dl, ImVec2(x, ty), b1.x - ui_px(20) - x, "Select a branch to compare\xE2\x80\xA6", ui_col(g_pal.on_surface_variant));
     }
-    ui_icon(dl, ICON_CHEVRON_DOWN, ImVec2(floorf(b1.x - ui_px(12)), floorf(b0.y + h * 0.5f)), ui_px(11), ui_col(g_pal.on_surface_variant));
+    ui_icon(dl, ICON_CHEVRON_DOWN, ImVec2(floorf(b1.x - ui_px(10)), floorf(b0.y + h * 0.5f)), ui_px(10), ui_col(g_pal.on_surface_variant));
     if ((clicked || s_open_picker) && s) {
         s_open_picker = false;
         filter_list_reset(&s_picker);
         ImGui::OpenPopup("##cmp_branches");
     }
     // Close: back to the history.
-    ImGui::SetCursorScreenPos(ImVec2(b1.x + ui_px(6), b0.y));
+    ImGui::SetCursorScreenPos(ImVec2(b1.x + ui_px(4), b0.y));
     if (ImGui::InvisibleButton("##cmp_close", ImVec2(xs, h))) compare_close();
     const bool xh = ImGui::IsItemHovered();
     if (xh) {
-        dl->AddRectFilled(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), ui_col(theme_mix(g_pal.card, g_pal.on_surface, 0.08f)), ui_px(4));
+        dl->AddRectFilled(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), ui_col(theme_mix(g_pal.card, g_pal.on_surface, 0.08f)), r);
         ImGui::SetTooltip("Back to the history");
     }
-    ui_icon(dl, ICON_X, ImVec2(floorf(b1.x + ui_px(6) + xs * 0.5f), floorf(b0.y + h * 0.5f)), ui_px(12),
+    ui_icon(dl, ICON_X, ImVec2(floorf(b1.x + ui_px(4) + xs * 0.5f), floorf(b0.y + h * 0.5f)), ui_px(10),
             ui_col(xh ? g_pal.on_surface : g_pal.on_surface_variant));
 
-    if (s && filter_list_begin_popup("##cmp_branches", ImVec2(b0.x, b1.y + ui_px(4)))) {
+    if (s && filter_list_begin_popup("##cmp_branches", ImVec2(b0.x, b1.y + ui_px(3)))) {
         s_pick_rows.count = 0;
         const char* cur = repo_branch_name(s);
         for (u8 sec = 0; sec < 2; ++sec)
@@ -226,14 +229,14 @@ static void picker_row(const RepoSnap* s) {
         static const char* const sections[] = { "Branches", "Remote branches" };
         const FilterListDesc d = { s_pick_rows.count, pick_item, nullptr, sections, 2, "Filter branches",
                                    "No other branches to compare with.", 0.0f };
-        const i32 pick = filter_list_draw("##cmp_list", &s_picker, &d, fmaxf(ui_px(360), b1.x - b0.x));
+        const i32 pick = filter_list_draw("##cmp_list", &s_picker, &d, fmaxf(ui_px(320), b1.x - b0.x));
         if (pick >= 0) {
             ImGui::CloseCurrentPopup();
             compare_open(git_refs_str(&s->refs, s->refs.branches.data[s_pick_rows.data[pick]].name));
         }
         filter_list_end_popup();
     }
-    const f32 y = b1.y + pad;
+    const f32 y = a.y + strip;
     dl->AddRectFilled(ImVec2(a.x, y - 1.0f), ImVec2(a.x + w, y), ImGui::GetColorU32(ImGuiCol_Border));
     ImGui::SetCursorScreenPos(ImVec2(a.x, y));
     ImGui::Dummy(ImVec2(w, 0.0f));          // an item at the new cursor (ImGui boundary rule), then exactly there
@@ -296,21 +299,24 @@ static void merge_text(const RepoSnap* s, char* text, u32 cap) {
     else snprintf(text, cap, "%s is up to date with all commits from %s.", cur, s_branch);
 }
 
+static f32 merge_pad() { return theme_section_pad(); }
+static f32 merge_pad_y() { return ui_px(6); }
+static f32 merge_gap() { return ui_px(4); }
+
 static f32 merge_box_height(const char* text, f32 w) {
-    const f32 pad = ui_px(12), gap = ui_px(8);
-    const f32 text_h = ImGui::CalcTextSize(text, nullptr, false, w - pad * 2.0f).y;
-    return floorf(pad + text_h + gap + ImGui::GetFrameHeight() + ui_px(6) + gap + ImGui::GetFrameHeight() + pad);
+    const f32 text_h = ImGui::CalcTextSize(text, nullptr, false, w - merge_pad() * 2.0f).y;
+    return floorf(merge_pad_y() * 2.0f + text_h + merge_gap() + ImGui::GetFrameHeight() + ui_px(2) + merge_gap() + ImGui::GetFrameHeight());
 }
 
 // The bottom box: what a merge does, "Merge into <current>", then squash / rebase as smaller buttons.
 static void merge_box(const RepoSnap* s, const char* text, f32 h) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 a = ImGui::GetCursorScreenPos();
-    const f32 w = ImGui::GetContentRegionAvail().x, pad = ui_px(12), gap = ui_px(8);
+    const f32 w = ImGui::GetContentRegionAvail().x, pad = merge_pad(), gap = merge_gap();
     dl->AddRectFilled(a, ImVec2(a.x + w, a.y + h), theme_mix_u32(g_pal.card, g_pal.on_surface, 0.025f));
     dl->AddRectFilled(a, ImVec2(a.x + w, a.y + 1.0f), ImGui::GetColorU32(ImGuiCol_Border));
     const char* cur = s->status.detached ? "HEAD" : repo_branch_name(s);
-    f32 y = a.y + pad;
+    f32 y = a.y + merge_pad_y();
     const f32 text_h = ImGui::CalcTextSize(text, nullptr, false, w - pad * 2.0f).y;
     dl->AddText(ImGui::GetFont(), ImGui::GetFontSize(), ImVec2(a.x + pad, y), ui_col(g_pal.on_surface_variant), text, nullptr, w - pad * 2.0f);
     y += text_h + gap;
@@ -322,13 +328,13 @@ static void merge_box(const RepoSnap* s, const char* text, f32 h) {
     ImGui::BeginDisabled(!can);
     theme_primary_push();
     ImGui::PushFont(g_fonts.medium, 0.0f);
-    const f32 bh = ImGui::GetFrameHeight() + ui_px(6);
+    const f32 bh = ImGui::GetFrameHeight() + ui_px(2);
     const bool merge = ImGui::Button(label, ImVec2(w - pad * 2.0f, bh));
     ImGui::PopFont();
     theme_primary_pop();
     y += bh + gap;
     // Two equal outlined buttons.
-    const f32 half = floorf((w - pad * 2.0f - ui_px(6)) * 0.5f);
+    const f32 half = floorf((w - pad * 2.0f - gap) * 0.5f);
     ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, theme_mix(g_pal.card, g_pal.on_surface, 0.08f));
     ImGui::PushStyleColor(ImGuiCol_ButtonActive, theme_mix(g_pal.card, g_pal.on_surface, 0.14f));
@@ -337,7 +343,7 @@ static void merge_box(const RepoSnap* s, const char* text, f32 h) {
     const bool squash = ImGui::Button("Squash and merge", ImVec2(half, ImGui::GetFrameHeight()));
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_DelayNormal))
         ImGui::SetTooltip("Stage the changes of %s on %s as one change to commit", s_branch, cur);
-    ImGui::SetCursorScreenPos(ImVec2(a.x + pad + half + ui_px(6), y));
+    ImGui::SetCursorScreenPos(ImVec2(a.x + pad + half + gap, y));
     const bool rebase = ImGui::Button("Rebase\xE2\x80\xA6", ImVec2(half, ImGui::GetFrameHeight()));
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_DelayNormal))
         ImGui::SetTooltip("Rebase %s onto %s", cur, s_branch);

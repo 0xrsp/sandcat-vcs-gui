@@ -32,15 +32,15 @@ static void label(const char* text) {
     ImGui::PopFont();
 }
 
-static void section_gap() { ImGui::Dummy(ImVec2(0.0f, ui_px(10))); }
+static void section_gap() { ImGui::Dummy(ImVec2(0.0f, ui_px(6))); }
 
 // Status line of a detected tool: check + version + path, or the error.
 static void tool_status(bool ok, const u32 v[3], const char* exe, const char* error) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 p = ImGui::GetCursorScreenPos();
-    const f32 is = ui_px(14), lh = ImGui::GetTextLineHeight();
+    const f32 is = ui_px(12), lh = ImGui::GetTextLineHeight();
     ui_icon(dl, ok ? ICON_CHECK : ICON_ERROR, ImVec2(floorf(p.x + is * 0.5f), floorf(p.y + lh * 0.5f)), is, ui_col(ok ? g_pal.ok : g_pal.error));
-    ImGui::SetCursorScreenPos(ImVec2(p.x + is + ui_px(8), p.y));
+    ImGui::SetCursorScreenPos(ImVec2(p.x + is + ui_px(6), p.y));
     ImGui::PushTextWrapPos(0.0f);
     if (ok) ImGui::Text("Version %u.%u.%u  -  %s", v[0], v[1], v[2], exe);
     else ImGui::TextColored(g_pal.error, "%s", error[0] ? error : "Not found");
@@ -127,8 +127,8 @@ static void page_git() {
 
 static void page_appearance() {
     label("Theme");
-    const f32 avail = ImGui::GetContentRegionAvail().x, gap = ui_px(8);
-    const f32 tile_w = floorf((avail - gap) * 0.5f), tile_h = floorf(ImGui::GetTextLineHeight() + ui_px(16));
+    const f32 avail = ImGui::GetContentRegionAvail().x, gap = ui_px(4);
+    const f32 tile_w = floorf((avail - gap) * 0.5f), tile_h = floorf(ImGui::GetTextLineHeight() + ui_px(10));
     ImDrawList* dl = ImGui::GetWindowDrawList();
     for (u32 i = 0; i < theme_count(); ++i) {
         if (i & 1) ImGui::SameLine(0.0f, gap);
@@ -139,11 +139,11 @@ static void page_appearance() {
         ImGui::PopID();
         const bool on = theme_mode() == (ThemeMode)i;
         const ImVec2 b(a.x + tile_w, a.y + tile_h);
-        if (on || hov) dl->AddRectFilled(a, b, ui_col(on ? g_pal.secondary_container : theme_mix(g_pal.card, g_pal.on_surface, 0.05f)), ui_px(4));
-        dl->AddRect(a, b, ui_col(on ? g_pal.secondary : g_pal.outline_variant), ui_px(4), 1.0f);
-        const f32 sh = tile_h - ui_px(14);
-        const f32 sw = theme_swatch(dl, ImVec2(a.x + ui_px(7), a.y + ui_px(7)), sh, (ThemeMode)i);
-        dl->AddText(ImVec2(a.x + ui_px(7) + sw + ui_px(10), floorf(a.y + (tile_h - ImGui::GetTextLineHeight()) * 0.5f)),
+        if (on || hov) dl->AddRectFilled(a, b, ui_col(on ? g_pal.secondary_container : theme_mix(g_pal.card, g_pal.on_surface, 0.05f)), ui_px(3));
+        dl->AddRect(a, b, ui_col(on ? g_pal.secondary : g_pal.outline_variant), ui_px(3), 1.0f);
+        const f32 sh = tile_h - ui_px(10);
+        const f32 sw = theme_swatch(dl, ImVec2(a.x + ui_px(5), a.y + ui_px(5)), sh, (ThemeMode)i);
+        dl->AddText(ImVec2(a.x + ui_px(5) + sw + ui_px(8), floorf(a.y + (tile_h - ImGui::GetTextLineHeight()) * 0.5f)),
                     ui_col(g_pal.on_surface), theme_name((ThemeMode)i));
         if (clicked) {
             theme_set_mode((ThemeMode)i);
@@ -205,27 +205,27 @@ static void page_advanced() {
 }
 
 void options_draw() {
-    if (!ui_modal_begin("##options", "Options", &s_open, ui_px(760))) return;
+    if (!ui_modal_begin("##options", "Options", &s_open, ui_px(620))) return;
     static const char* const pages[] = { "Integrations", "Git", "Appearance", "Diffs", "Prompts", "Advanced" };
-    const f32 h = ui_px(400), nav_w = ui_px(160);
+    const f32 h = ui_px(270), nav_w = ui_px(130);
     ImGui::BeginChild("##nav", ImVec2(nav_w, h));
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    const f32 rh = floorf(ImGui::GetTextLineHeight() + ui_px(14));
+    const f32 rh = theme_row_height() + ui_px(2);
     for (u32 i = 0; i < ARRAY_COUNT(pages); ++i) {
         const ImVec2 a = ImGui::GetCursorScreenPos();
         ImGui::PushID((int)i);
-        if (ImGui::InvisibleButton("##page", ImVec2(nav_w - ui_px(8), rh))) s_page = i;
+        if (ImGui::InvisibleButton("##page", ImVec2(nav_w - ui_px(6), rh))) s_page = i;
         const bool hov = ImGui::IsItemHovered();
         ImGui::PopID();
         const bool on = s_page == i;
-        if (on || hov) dl->AddRectFilled(a, ImVec2(a.x + nav_w - ui_px(8), a.y + rh), ui_col(on ? g_pal.secondary_container : theme_mix(g_pal.card, g_pal.on_surface, 0.05f)), ui_px(4));
-        if (on) dl->AddRectFilled(ImVec2(a.x, a.y + ui_px(6)), ImVec2(a.x + ui_px(3), a.y + rh - ui_px(6)), ui_col(g_pal.primary), ui_px(2));
+        if (on || hov) dl->AddRectFilled(a, ImVec2(a.x + nav_w - ui_px(6), a.y + rh), ui_col(on ? g_pal.secondary_container : theme_mix(g_pal.card, g_pal.on_surface, 0.05f)), ui_px(3));
+        if (on) dl->AddRectFilled(ImVec2(a.x, a.y + ui_px(4)), ImVec2(a.x + ui_px(2), a.y + rh - ui_px(4)), ui_col(g_pal.primary), ui_px(1));
         ImGui::PushFont(on ? g_fonts.medium : g_fonts.regular, 0.0f);
-        dl->AddText(ImVec2(a.x + ui_px(12), floorf(a.y + (rh - ImGui::GetTextLineHeight()) * 0.5f)), ui_col(on ? g_pal.on_surface : g_pal.on_surface_variant), pages[i]);
+        dl->AddText(ImVec2(a.x + ui_px(8), floorf(a.y + (rh - ImGui::GetTextLineHeight()) * 0.5f)), ui_col(on ? g_pal.on_surface : g_pal.on_surface_variant), pages[i]);
         ImGui::PopFont();
     }
     ImGui::EndChild();
-    ImGui::SameLine(0.0f, ui_px(16));
+    ImGui::SameLine(0.0f, ui_px(10));
     ImGui::BeginChild("##page", ImVec2(0.0f, h));
     switch (s_page) {
         case 0: page_integrations(); break;

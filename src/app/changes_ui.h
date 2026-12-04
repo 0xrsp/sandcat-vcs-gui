@@ -8,8 +8,8 @@
 #include <math.h>
 
 // Widths of theme_button / theme_tool_button (their paddings in theme.cpp), for right-aligned button rows.
-inline f32 chg_button_w(const char* label) { return ImGui::CalcTextSize(label, nullptr, true).x + 28.0f * theme_scale(); }
-inline f32 chg_tool_button_w(const char* label) { return ImGui::CalcTextSize(label, nullptr, true).x + 2.0f * floorf(8.0f * theme_scale()); }
+inline f32 chg_button_w(const char* label) { return theme_button_width(label); }
+inline f32 chg_tool_button_w(const char* label) { return theme_tool_button_width(label); }
 
 // ---- view_changes.cpp ----
 ChgSet* changes_set();                      // synced with the current snapshot (null without one)

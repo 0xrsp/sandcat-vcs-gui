@@ -7,18 +7,21 @@
 
 static_assert(BADGE_MODIFIED == 0 && BADGE_CONFLICTED == 7, "badges 0..7 follow DiffFileStatus (git/diff.h)");
 
-f32 file_list_row_height() { return floorf(ImGui::GetTextLineHeight() + ui_px(11)); }
+f32 file_list_row_height() { return theme_row_height(); }
+
+static f32 check_size() { return ui_px(13); }
+static f32 badge_size() { return ui_px(12); }
 
 static void header_row(const FileListDesc* d, FileListResult* r, f32 w) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 a = ImGui::GetCursorScreenPos();
-    const f32 h = floorf(ImGui::GetFrameHeight() + ui_px(10)), pad = ui_px(10), box = ui_px(15);
+    const f32 h = theme_header_height(), pad = theme_section_pad(), box = check_size();
     if (ImGui::InvisibleButton("##header", ImVec2(w, h)) && d->count) r->header_toggled = true;
     const bool hov = ImGui::IsItemHovered() && d->count;
     ui_draw_check(dl, ImVec2(a.x + pad, floorf(a.y + (h - box) * 0.5f)), box, d->header_check, hov);
     char text[64];
     snprintf(text, sizeof(text), "%u changed file%s", d->count, d->count == 1 ? "" : "s");
-    dl->AddText(ImVec2(a.x + pad + box + ui_px(10), floorf(a.y + (h - ImGui::GetTextLineHeight()) * 0.5f)),
+    dl->AddText(ImVec2(a.x + pad + box + ui_px(6), floorf(a.y + (h - ImGui::GetTextLineHeight()) * 0.5f)),
                 ui_col(g_pal.on_surface_variant), text);
     dl->AddRectFilled(ImVec2(a.x, a.y + h - 1.0f), ImVec2(a.x + w, a.y + h), ImGui::GetColorU32(ImGuiCol_Border));
 }
@@ -79,7 +82,7 @@ FileListResult file_list_draw(const char* id, const FileListDesc* d, FileListSta
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 0));
     ImGui::BeginChild("##rows", ImVec2(size.x, fmaxf(size.y - header_h, 1.0f)), ImGuiChildFlags_None, ImGuiWindowFlags_None);
-    const f32 rh = file_list_row_height(), pad = ui_px(10), box = ui_px(15), bs = ui_px(14);
+    const f32 rh = file_list_row_height(), pad = theme_section_pad(), box = check_size(), bs = badge_size();
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const f32 w = ImGui::GetContentRegionAvail().x;
     const f32 view_h = ImGui::GetWindowHeight();
@@ -88,7 +91,7 @@ FileListResult file_list_draw(const char* id, const FileListDesc* d, FileListSta
     if (!d->count && d->empty_text) {
         const ImVec2 ts = ImGui::CalcTextSize(d->empty_text);
         const ImVec2 wp = ImGui::GetWindowPos();
-        dl->AddText(ImVec2(floorf(wp.x + (w - ts.x) * 0.5f), floorf(wp.y + ui_px(24))), ui_col(g_pal.on_surface_variant), d->empty_text);
+        dl->AddText(ImVec2(floorf(wp.x + (w - ts.x) * 0.5f), floorf(wp.y + ui_px(12))), ui_col(g_pal.on_surface_variant), d->empty_text);
     }
     if (st->focused && keyboard(d, st, &r, fmaxf(1.0f, floorf(view_h / rh) - 1.0f))) st->scroll_to_selected = true;
     const bool scroll = st->scroll_to_selected && st->selected >= 0;
@@ -112,7 +115,7 @@ FileListResult file_list_draw(const char* id, const FileListDesc* d, FileListSta
             if (scroll && i == st->selected) ImGui::ScrollToItem(ImGuiScrollFlags_KeepVisibleEdgeY);
             ImGui::PopID();
             const ImVec2 box_a(a.x + pad, floorf(a.y + (rh - box) * 0.5f));
-            const bool on_box = d->checkboxes && hov && mouse.x >= box_a.x - ui_px(4) && mouse.x < box_a.x + box + ui_px(4);
+            const bool on_box = d->checkboxes && hov && mouse.x >= box_a.x - ui_px(4) && mouse.x < box_a.x + box + ui_px(3);
             if (clicked) {
                 if (on_box && !right) {
                     r.toggled = i;
@@ -143,9 +146,9 @@ FileListResult file_list_draw(const char* id, const FileListDesc* d, FileListSta
             if (d->checkboxes) ui_draw_check(dl, box_a, box, it.check, on_box);
             const ImU32 name_col = ui_col(accent ? g_pal.on_primary : g_pal.on_surface);
             const ImU32 dir_col = accent ? theme_mix_u32(g_pal.on_primary, g_pal.primary, 0.3f) : ui_col(g_pal.on_surface_variant);
-            const f32 tx = a.x + pad + (d->checkboxes ? box + ui_px(10) : 0.0f);
+            const f32 tx = a.x + pad + (d->checkboxes ? box + ui_px(6) : 0.0f);
             const f32 bx = a.x + w - pad - bs;
-            ui_path_text(dl, ImVec2(tx, floorf(a.y + (rh - ImGui::GetTextLineHeight()) * 0.5f)), bx - ui_px(10) - tx,
+            ui_path_text(dl, ImVec2(tx, floorf(a.y + (rh - ImGui::GetTextLineHeight()) * 0.5f)), bx - ui_px(6) - tx,
                          it.path ? it.path : "", dir_col, name_col);
             ui_status_badge(dl, ImVec2(bx, floorf(a.y + (rh - bs) * 0.5f)), bs, it.badge);
             if (hov && !on_box && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {

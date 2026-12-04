@@ -152,7 +152,7 @@ static void page_remote() {
     ui_form_hint("For a fork, \"upstream\" points at the repository it was forked from, so its changes can be fetched and merged.");
     const RepoGitHub* gh = repo_github();
     if (gh->has_info && gh->info.fork && gh->info.has_parent && !s_edit.upstream_url[0]) {
-        ImGui::Dummy(ImVec2(0.0f, ui_px(4)));
+        ImGui::Dummy(ImVec2(0.0f, ui_px(2)));
         char label[400];
         snprintf(label, sizeof(label), "Use %s", gh->info.parent.full_name);
         if (ImGui::Button(label))
@@ -174,14 +174,14 @@ static void page_fork() {
     ui_form_gap();
     int b = s_edit.fork_behavior == TBF_SELF ? 1 : 0;
     if (ImGui::RadioButton("To contribute to the parent repository", b == 0)) b = 0;
-    ImGui::Indent(ui_px(26));
+    ImGui::Indent(ui_px(23));
     ui_form_hint("Pull requests and \"update from default branch\" use the parent (upstream).");
-    ImGui::Unindent(ui_px(26));
-    ImGui::Dummy(ImVec2(0.0f, ui_px(4)));
+    ImGui::Unindent(ui_px(23));
+    ImGui::Dummy(ImVec2(0.0f, ui_px(2)));
     if (ImGui::RadioButton("For my own purposes", b == 1)) b = 1;
-    ImGui::Indent(ui_px(26));
+    ImGui::Indent(ui_px(23));
     ui_form_hint("Pull requests and comparisons use this fork (origin).");
-    ImGui::Unindent(ui_px(26));
+    ImGui::Unindent(ui_px(23));
     s_edit.fork_behavior = b ? TBF_SELF : TBF_PARENT;
     if (s_was.fork_behavior == TBF_UNSET && !(gh->has_info && gh->info.fork)) s_edit.fork_behavior = s_was.fork_behavior;  // don't write it for non-forks
 }
@@ -192,8 +192,8 @@ static void page_ignore() {
         return;
     }
     ui_form_hint("Patterns of files git should not track (.gitignore at the repository root). Already tracked files stay tracked.");
-    ImGui::Dummy(ImVec2(0.0f, ui_px(4)));
-    ImGui::PushFont(g_fonts.mono, theme_font_size(0.9333f));
+    ImGui::Dummy(ImVec2(0.0f, ui_px(2)));
+    ImGui::PushFont(g_fonts.mono, theme_mono_size());
     ImGui::InputTextMultiline("##ignore", s_ignore, sizeof(s_ignore), ImVec2(-FLT_MIN, ImGui::GetContentRegionAvail().y), ImGuiInputTextFlags_AllowTabInput);
     ImGui::PopFont();
 }
@@ -222,28 +222,28 @@ static void page_identity() {
 }
 
 void repo_settings_draw() {
-    if (!ui_modal_begin("##repo_settings", "Repository settings", &s_open, ui_px(760))) return;
+    if (!ui_modal_begin("##repo_settings", "Repository settings", &s_open, ui_px(640))) return;
     static const char* const pages[] = { "Remote", "Fork behavior", "Ignored files", "Git identity" };
-    const f32 h = ui_px(380), nav_w = ui_px(170);
+    const f32 h = ui_px(270), nav_w = ui_px(130);
     ImGui::BeginChild("##nav", ImVec2(nav_w, h));
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    const f32 rh = floorf(ImGui::GetTextLineHeight() + ui_px(14));
+    const f32 rh = theme_row_height() + ui_px(2);
     for (u32 i = 0; i < ARRAY_COUNT(pages); ++i) {
         const ImVec2 a = ImGui::GetCursorScreenPos();
         ImGui::PushID((int)i);
-        if (ImGui::InvisibleButton("##page", ImVec2(nav_w - ui_px(8), rh))) s_page = (u8)i;
+        if (ImGui::InvisibleButton("##page", ImVec2(nav_w - ui_px(6), rh))) s_page = (u8)i;
         const bool hov = ImGui::IsItemHovered();
         ImGui::PopID();
         const bool on = s_page == i;
         if (on || hov)
-            dl->AddRectFilled(a, ImVec2(a.x + nav_w - ui_px(8), a.y + rh), ui_col(on ? g_pal.secondary_container : theme_mix(g_pal.card, g_pal.on_surface, 0.05f)), ui_px(4));
-        if (on) dl->AddRectFilled(ImVec2(a.x, a.y + ui_px(6)), ImVec2(a.x + ui_px(3), a.y + rh - ui_px(6)), ui_col(g_pal.primary), ui_px(2));
+            dl->AddRectFilled(a, ImVec2(a.x + nav_w - ui_px(6), a.y + rh), ui_col(on ? g_pal.secondary_container : theme_mix(g_pal.card, g_pal.on_surface, 0.05f)), ui_px(3));
+        if (on) dl->AddRectFilled(ImVec2(a.x, a.y + ui_px(4)), ImVec2(a.x + ui_px(2), a.y + rh - ui_px(4)), ui_col(g_pal.primary), ui_px(1));
         ImGui::PushFont(on ? g_fonts.medium : g_fonts.regular, 0.0f);
-        dl->AddText(ImVec2(a.x + ui_px(12), floorf(a.y + (rh - ImGui::GetTextLineHeight()) * 0.5f)), ui_col(on ? g_pal.on_surface : g_pal.on_surface_variant), pages[i]);
+        dl->AddText(ImVec2(a.x + ui_px(8), floorf(a.y + (rh - ImGui::GetTextLineHeight()) * 0.5f)), ui_col(on ? g_pal.on_surface : g_pal.on_surface_variant), pages[i]);
         ImGui::PopFont();
     }
     ImGui::EndChild();
-    ImGui::SameLine(0.0f, ui_px(16));
+    ImGui::SameLine(0.0f, ui_px(10));
     ImGui::BeginChild("##page", ImVec2(0.0f, h));
     if (s_loading) {
         ui_spinner(ImGui::GetTextLineHeight());

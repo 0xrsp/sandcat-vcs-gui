@@ -16,9 +16,9 @@ void filter_list_free(FilterListState* st) { vec_free(&st->rows); }
 
 bool filter_list_begin_popup(const char* id, ImVec2 pos) {
     ImGui::SetNextWindowPos(pos);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(ui_px(10), ui_px(10)));
-    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ui_px(8), ui_px(8)));
-    ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, ui_px(6));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(ui_px(6), ui_px(6)));
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ui_px(6), ui_px(4)));
+    ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, ui_px(4));
     ImGui::PushStyleColor(ImGuiCol_Border, theme_is_dark() ? g_pal.outline : g_pal.outline_variant);
     const bool open = ImGui::BeginPopup(id);
     ImGui::PopStyleColor();
@@ -81,7 +81,7 @@ i32 filter_list_draw(const char* id, FilterListState* st, const FilterListDesc* 
     if (edited || !is_item(st, st->cursor)) st->cursor = step_item(st, -1, 1);
     if (!is_item(st, st->cursor)) st->cursor = -1;
 
-    const f32 rh = floorf(ImGui::GetTextLineHeight() + ui_px(12));
+    const f32 rh = theme_row_height();
     const u32 all_rows = d->count + headers_all;        // unfiltered: the popup keeps its size while typing
     const f32 fit = (f32)(all_rows < 3 ? 3 : all_rows > 12 ? 12 : all_rows);
     const f32 list_h = d->list_height > 0.0f ? d->list_height : rh * fit;
@@ -104,7 +104,7 @@ i32 filter_list_draw(const char* id, FilterListState* st, const FilterListDesc* 
     ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0, 0, 0, 0));
     ImGui::BeginChild("##list", ImVec2(width, list_h), ImGuiChildFlags_None, ImGuiWindowFlags_NoNav);
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    const f32 w = ImGui::GetContentRegionAvail().x, pad = ui_px(10), is = ui_px(14);
+    const f32 w = ImGui::GetContentRegionAvail().x, pad = ui_px(6), is = ui_px(12);
     if (scroll_to_cursor && st->cursor >= 0) {
         const f32 top = rh * (f32)st->cursor, sy = ImGui::GetScrollY(), vh = ImGui::GetWindowHeight();
         if (top < sy) ImGui::SetScrollY(top);
@@ -114,7 +114,7 @@ i32 filter_list_draw(const char* id, FilterListState* st, const FilterListDesc* 
         const char* t = d->empty_text ? d->empty_text : "Nothing matches the filter.";
         const ImVec2 ts = ImGui::CalcTextSize(t);
         const ImVec2 wp = ImGui::GetWindowPos();
-        dl->AddText(ImVec2(floorf(wp.x + (w - ts.x) * 0.5f), floorf(wp.y + ui_px(20))), ui_col(g_pal.on_surface_variant), t);
+        dl->AddText(ImVec2(floorf(wp.x + (w - ts.x) * 0.5f), floorf(wp.y + ui_px(10))), ui_col(g_pal.on_surface_variant), t);
     }
     ImGuiListClipper clip;
     clip.Begin((int)st->rows.count, rh);
@@ -126,7 +126,7 @@ i32 filter_list_draw(const char* id, FilterListState* st, const FilterListDesc* 
                 ImGui::Dummy(ImVec2(w, rh));
                 ImGui::PushFont(g_fonts.medium, theme_font_size(0.85f));
                 const char* title = d->sections[v & ~FILTER_LIST_SECTION];
-                dl->AddText(ImVec2(a.x + pad, floorf(a.y + rh - ImGui::GetTextLineHeight() - ui_px(4))), ui_col(g_pal.on_surface_variant), title);
+                dl->AddText(ImVec2(a.x + pad, floorf(a.y + rh - ImGui::GetTextLineHeight() - ui_px(2))), ui_col(g_pal.on_surface_variant), title);
                 ImGui::PopFont();
                 continue;
             }
@@ -143,16 +143,16 @@ i32 filter_list_draw(const char* id, FilterListState* st, const FilterListDesc* 
                 ImGui::OpenPopup("##item_menu", ImGuiPopupFlags_NoReopen);
             }
             ImGui::PopID();
-            if (st->cursor == r) dl->AddRectFilled(a, ImVec2(a.x + w, a.y + rh), ui_col(g_pal.secondary_container), ui_px(4));
+            if (st->cursor == r) dl->AddRectFilled(a, ImVec2(a.x + w, a.y + rh), ui_col(g_pal.secondary_container), ui_px(2));
             const f32 cy = floorf(a.y + rh * 0.5f);
             if (it.current) ui_icon(dl, ICON_CHECK, ImVec2(floorf(a.x + pad + is * 0.5f), cy), is, ui_col(g_pal.primary));
             else ui_icon(dl, it.icon, ImVec2(floorf(a.x + pad + is * 0.5f), cy), is, ui_col(g_pal.on_surface_variant));
-            const f32 tx = a.x + pad + is + ui_px(10), ty = floorf(a.y + (rh - ImGui::GetTextLineHeight()) * 0.5f);
+            const f32 tx = a.x + pad + is + ui_px(6), ty = floorf(a.y + (rh - ImGui::GetTextLineHeight()) * 0.5f);
             f32 detail_w = 0.0f;
             if (it.detail && it.detail[0]) {
                 detail_w = fminf(ImGui::CalcTextSize(it.detail).x, w * 0.4f);
                 ui_text_ellipsis(dl, ImVec2(floorf(a.x + w - pad - detail_w), ty), detail_w + 1.0f, it.detail, ui_col(g_pal.on_surface_variant));
-                detail_w += ui_px(12);
+                detail_w += ui_px(8);
             }
             const char* label = it.label ? it.label : "";
             const char* hit = st->filter[0] ? ci_find(label, st->filter) : nullptr;
@@ -175,8 +175,8 @@ i32 filter_list_draw(const char* id, FilterListState* st, const FilterListDesc* 
         for (u32 r = 0; r < st->rows.count && !open; ++r) {
             if (st->rows.data[r] != (u32)st->menu_item) continue;
             ImGui::PushID((int)r);
-            ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(ui_px(8), ui_px(8)));
-            ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ui_px(8), ui_px(6)));
+            ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(ui_px(6), ui_px(5)));
+            ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ui_px(6), ui_px(5)));
             if (ImGui::BeginPopup("##item_menu")) {
                 open = true;
                 d->menu(d->user, (u32)st->menu_item);

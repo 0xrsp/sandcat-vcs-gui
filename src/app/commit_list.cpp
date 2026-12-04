@@ -7,14 +7,7 @@
 #include <string.h>
 #include <time.h>
 
-static f32 small_size() { return theme_font_size(0.86f); }   // PushFont size (style scaling applies on top)
-
-f32 commit_list_row_height() {
-    ImGui::PushFont(nullptr, small_size());
-    const f32 meta = ImGui::GetTextLineHeight();
-    ImGui::PopFont();
-    return floorf(ImGui::GetTextLineHeight() + meta + ui_px(18));
-}
+f32 commit_list_row_height() { return theme_row_height(); }
 
 const char* commit_list_date(i64 t, char* buf, u32 cap) {
     const __time64_t tt = (__time64_t)t;
@@ -48,8 +41,8 @@ static bool badge_shown(const GitLog* log, const GitCommitRef& r) {
 f32 commit_list_badges(ImDrawList* dl, const GitLog* log, const GitCommit* c, f32 right, f32 cy, f32 max_w) {
     if (!c->ref_count || max_w < ui_px(30)) return 0.0f;
     ImFont* font = g_fonts.medium;
-    const f32 fs = floorf(ImGui::GetFontSize() * 0.8f);
-    const f32 h = floorf(fs + ui_px(5)), padx = ui_px(6), gap = ui_px(4), r = ui_px(3), max_one = ui_px(140);
+    const f32 fs = floorf(ImGui::GetFontSize() * 0.85f);
+    const f32 h = floorf(fs + ui_px(3)), padx = ui_px(4), gap = ui_px(3), r = ui_px(2), max_one = ui_px(120);
     const f32 y = floorf(cy - h * 0.5f);
     // Right to left in reverse order, so the first decoration (the HEAD branch) ends up leftmost.
     u32 shown = 0, total = 0;
@@ -71,8 +64,10 @@ f32 commit_list_badges(ImDrawList* dl, const GitLog* log, const GitCommit* c, f3
             // No room: "+N" for this one and the rest.
             const f32 mw = floorf(font->CalcTextSizeA(fs, FLT_MAX, 0.0f, more).x + padx * 2.0f);
             if (right - (x - mw) <= max_w) {
-                dl->AddRectFilled(ImVec2(x - mw, y), ImVec2(x, y + h), theme_mix_u32(g_pal.card, g_pal.on_surface, 0.08f), r);
-                dl->AddText(font, fs, ImVec2(x - mw + padx, floorf(y + (h - fs) * 0.5f) - 1.0f), ui_col(g_pal.on_surface_variant), more);
+                if (dl) {
+                    dl->AddRectFilled(ImVec2(x - mw, y), ImVec2(x, y + h), theme_mix_u32(g_pal.card, g_pal.on_surface, 0.08f), r);
+                    dl->AddText(font, fs, ImVec2(x - mw + padx, floorf(y + (h - fs) * 0.5f)), ui_col(g_pal.on_surface_variant), more);
+                }
                 x -= mw + gap;
             }
             break;
@@ -81,12 +76,14 @@ f32 commit_list_badges(ImDrawList* dl, const GitLog* log, const GitCommit* c, f3
         if (ref.kind == GIT_REF_TAG) fg = g_pal.warn;
         else if (ref.kind == GIT_REF_REMOTE) fg = g_pal.on_surface_variant;
         const ImVec2 a(x - w, y), b(x, y + h);
-        dl->AddRectFilled(a, b, theme_mix_u32(g_pal.card, fg, theme_is_dark() ? 0.22f : 0.12f), r);
-        dl->AddRect(a, b, theme_mix_u32(g_pal.card, fg, 0.55f), r, 1.0f);
-        dl->PushClipRect(a, ImVec2(b.x - padx + 1.0f, b.y), true);
-        const ImU32 tc = ref.kind == GIT_REF_TAG ? theme_mix_u32(fg, g_pal.on_surface, 0.35f) : ui_col(fg);
-        dl->AddText(font, fs, ImVec2(a.x + padx, floorf(y + (h - fs) * 0.5f) - 1.0f), tc, name);
-        dl->PopClipRect();
+        if (dl) {
+            dl->AddRectFilled(a, b, theme_mix_u32(g_pal.card, fg, theme_is_dark() ? 0.22f : 0.12f), r);
+            dl->AddRect(a, b, theme_mix_u32(g_pal.card, fg, 0.55f), r, 1.0f);
+            dl->PushClipRect(a, ImVec2(b.x - padx + 1.0f, b.y), true);
+            const ImU32 tc = ref.kind == GIT_REF_TAG ? theme_mix_u32(fg, g_pal.on_surface, 0.35f) : ui_col(fg);
+            dl->AddText(font, fs, ImVec2(a.x + padx, floorf(y + (h - fs) * 0.5f)), tc, name);
+            dl->PopClipRect();
+        }
         x -= w + gap;
         ++shown;
     }
@@ -134,14 +131,17 @@ CommitListResult commit_list_draw(const char* id, const CommitListDesc* d, Commi
     ImGui::BeginChild("##rows", size, ImGuiChildFlags_None, ImGuiWindowFlags_None);
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const f32 w = ImGui::GetContentRegionAvail().x, view_h = ImGui::GetWindowHeight();
-    const f32 pad = ui_px(12), small = small_size();
+    const f32 pad = theme_section_pad(), line_h = ImGui::GetTextLineHeight();
+    // Right-hand columns: author (dim, cut), compact age ("3d"), unpushed arrow. Fixed widths so they line up.
+    const f32 arrow_w = ui_px(14), age_w = floorf(ImGui::CalcTextSize("00mo").x);
+    const f32 author_w = w > ui_px(260) ? floorf(fminf(ui_px(110), w * 0.24f)) : 0.0f;
     st->focused = ImGui::IsWindowFocused();
 
     if (!d->count && d->empty_text) {
         const ImVec2 wp = ImGui::GetWindowPos();
-        const f32 wrap = w - ui_px(32);
+        const f32 wrap = w - ui_px(24);
         const ImVec2 ts = ImGui::CalcTextSize(d->empty_text, nullptr, false, wrap);
-        dl->AddText(ImGui::GetFont(), ImGui::GetFontSize(), ImVec2(floorf(wp.x + (w - ts.x) * 0.5f), floorf(wp.y + ui_px(24))),
+        dl->AddText(ImGui::GetFont(), ImGui::GetFontSize(), ImVec2(floorf(wp.x + (w - ts.x) * 0.5f), floorf(wp.y + ui_px(12))),
                     ui_col(g_pal.on_surface_variant), d->empty_text, nullptr, wrap);
     }
     if (st->focused && keyboard(d, st, &res, (i32)fmaxf(1.0f, floorf(view_h / rh) - 1.0f))) st->scroll_to_selected = true;
@@ -155,7 +155,7 @@ CommitListResult commit_list_draw(const char* id, const CommitListDesc* d, Commi
     ImGuiListClipper clip;
     clip.Begin((int)rows, rh);
     if (scroll) clip.IncludeItemByIndex(st->selected);
-    char ago[64], meta[320];
+    char ago[64];
     while (clip.Step()) {
         for (int i = clip.DisplayStart; i < clip.DisplayEnd; ++i) {
             const ImVec2 a = ImGui::GetCursorScreenPos();
@@ -189,39 +189,42 @@ CommitListResult commit_list_draw(const char* id, const CommitListDesc* d, Commi
             const bool sel = st->selected == i, accent = sel && st->focused;
             if (sel) dl->AddRectFilled(a, ImVec2(a.x + w, a.y + rh), ui_col(accent ? g_pal.primary : g_pal.secondary_container));
             else if (hov) dl->AddRectFilled(a, ImVec2(a.x + w, a.y + rh), ui_col(theme_mix(g_pal.card, g_pal.on_surface, 0.05f)));
-            dl->AddRectFilled(ImVec2(a.x, a.y + rh - 1.0f), ImVec2(a.x + w, a.y + rh), ui_col(theme_mix(g_pal.card, g_pal.outline_variant, 0.6f)));
 
             const GitCommit* c = it.commit;
             const ImU32 fg = ui_col(accent ? g_pal.on_primary : g_pal.on_surface);
             const ImU32 dim = accent ? theme_mix_u32(g_pal.on_primary, g_pal.primary, 0.25f) : ui_col(g_pal.on_surface_variant);
-            ImGui::PushFont(nullptr, small);
-            const f32 meta_h = ImGui::GetTextLineHeight();
-            ImGui::PopFont();
-            const f32 line_h = ImGui::GetTextLineHeight();
-            const f32 y1 = floorf(a.y + (rh - line_h - meta_h - ui_px(3)) * 0.5f), y2 = y1 + line_h + ui_px(3);
+            const f32 y1 = floorf(a.y + (rh - line_h) * 0.5f), cy = floorf(a.y + rh * 0.5f);
+            // Right to left: unpushed arrow, age, author.
             f32 right = a.x + w - pad;
             bool over_arrow = false;
             if (it.unpushed) {
-                const f32 is = ui_px(13);
-                ui_icon(dl, ICON_PUSH, ImVec2(floorf(right - is * 0.5f), floorf(a.y + rh * 0.5f)), is, accent ? fg : ui_col(g_pal.primary));
-                over_arrow = hov && ImGui::GetIO().MousePos.x >= right - is - ui_px(4);
+                const f32 is = ui_px(11);
+                ui_icon(dl, ICON_PUSH, ImVec2(floorf(right - is * 0.5f), cy), is, accent ? fg : ui_col(g_pal.primary));
+                over_arrow = hov && ImGui::GetIO().MousePos.x >= right - arrow_w;
                 if (over_arrow) ImGui::SetTooltip("Not pushed yet");
-                right -= is + ui_px(10);
             }
-            const f32 bw = commit_list_badges(dl, it.log, c, right, floorf(y1 + line_h * 0.5f), (right - a.x - pad) * 0.45f);
-            const f32 subj_w = right - (bw > 0.0f ? bw + ui_px(8) : 0.0f) - (a.x + pad);
+            right -= arrow_w;
+            ui_time_short(c->author_time, ago, sizeof(ago));
+            dl->AddText(ImVec2(floorf(right - ImGui::CalcTextSize(ago).x), y1), dim, ago);
+            right -= age_w + ui_px(8);
+            if (author_w > 0.0f) {
+                ui_text_ellipsis(dl, ImVec2(right - author_w, y1), author_w, git_log_str(it.log, c->author_name), dim);
+                right -= author_w + ui_px(8);
+            }
+            // Subject, then the ref badges right after it (the subject is cut first, badges keep up to 45 %).
+            const f32 x0 = a.x + pad, avail = right - x0;
+            const f32 bw = commit_list_badges(nullptr, it.log, c, right, cy, avail * 0.45f);
             const char* subject = git_log_str(it.log, c->subject);
+            const char* shown = subject[0] ? subject : "(no message)";
+            const f32 subj_w = fmaxf(avail - (bw > 0.0f ? bw + ui_px(6) : 0.0f), 0.0f);
             if (const char* hit = ci_find(subject, d->highlight)) {
-                const f32 x0 = ImGui::CalcTextSize(subject, hit).x, x1 = ImGui::CalcTextSize(subject, hit + strlen(d->highlight)).x;
-                if (x0 < subj_w)
-                    dl->AddRectFilled(ImVec2(a.x + pad + x0, y1), ImVec2(a.x + pad + fminf(x1, subj_w), y1 + line_h),
+                const f32 hx0 = ImGui::CalcTextSize(subject, hit).x, hx1 = ImGui::CalcTextSize(subject, hit + strlen(d->highlight)).x;
+                if (hx0 < subj_w)
+                    dl->AddRectFilled(ImVec2(x0 + hx0, y1), ImVec2(x0 + fminf(hx1, subj_w), y1 + line_h),
                                       theme_mix_u32(g_pal.card, g_pal.warn, theme_is_dark() ? 0.35f : 0.28f), ui_px(2));
             }
-            ui_text_ellipsis(dl, ImVec2(a.x + pad, y1), subj_w, subject[0] ? subject : "(no message)", fg);
-            ImGui::PushFont(nullptr, small);
-            snprintf(meta, sizeof(meta), "%s \xE2\x80\xA2 %s", git_log_str(it.log, c->author_name), ui_time_ago(c->author_time, ago, sizeof(ago)));
-            ui_text_ellipsis(dl, ImVec2(a.x + pad, y2), right - a.x - pad, meta, dim);
-            ImGui::PopFont();
+            const f32 drawn = ui_text_ellipsis(dl, ImVec2(x0, y1), subj_w, shown, fg);
+            if (bw > 0.0f) commit_list_badges(dl, it.log, c, x0 + drawn + ui_px(6) + bw, cy, avail * 0.45f);
             if (hov && !over_arrow && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
                 char date[32];
                 ImGui::SetNextWindowSize(ImVec2(fminf(ui_px(520), ImGui::CalcTextSize(subject).x + ui_px(24)), 0.0f));
@@ -249,8 +252,8 @@ CommitListResult commit_list_draw(const char* id, const CommitListDesc* d, Commi
         if (menu_pos.x >= 0.0f) ImGui::SetNextWindowPos(menu_pos);
     }
     if (d->context_menu) {
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(ui_px(8), ui_px(8)));
-        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ui_px(8), ui_px(6)));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(ui_px(6), ui_px(5)));
+        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ui_px(6), ui_px(5)));
         if (ImGui::BeginPopup("##ctx")) {
             if (st->menu_row >= 0 && st->menu_row < (i32)d->count) d->context_menu(d->user, (u32)st->menu_row);
             ImGui::EndPopup();

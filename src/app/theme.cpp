@@ -316,6 +316,25 @@ f32 theme_font_size(f32 mult) {
 
 f32 theme_scale() { return s_scale; }
 
+// ---- density metrics ------------------------------------------------------------------------------------
+
+f32 theme_px(f32 v) { return floorf(v * s_scale * ImGui::GetStyle().FontScaleMain + 0.5f); }
+f32 theme_mono_size() { return theme_font_size(THEME_MONO_MULT); }
+f32 theme_text_height() {
+    const ImGuiStyle& st = ImGui::GetStyle();
+    return roundf(st.FontSizeBase * st.FontScaleMain * st.FontScaleDpi);
+}
+f32 theme_frame_height() { return theme_text_height() + floorf(ImGui::GetStyle().FramePadding.y) * 2.0f; }
+f32 theme_row_height() { return theme_text_height() + theme_px(7); }
+f32 theme_header_height() { return theme_frame_height() + theme_px(6); }
+f32 theme_toolbar_height() { return theme_frame_height() + theme_px(10); }
+f32 theme_tab_height() { return theme_text_height() + theme_px(11); }
+f32 theme_banner_height() { return theme_frame_height() + theme_px(4); }
+f32 theme_statusbar_height() { return theme_text_height() + theme_px(8); }
+f32 theme_section_pad() { return theme_px(8); }
+f32 theme_gap() { return theme_px(6); }
+f32 theme_icon_size() { return theme_px(13); }
+
 f32 theme_int_input_width(u32 digits) {
     const ImGuiStyle& st = ImGui::GetStyle();
     const f32 text = ImGui::CalcTextSize("0").x * (f32)(digits ? digits : 1);
@@ -333,19 +352,19 @@ void theme_apply_style(f32 scale) {
     ImGuiStyle& s = ImGui::GetStyle();
     const f32 font_scale_main = s.FontScaleMain;    // the user's zoom survives a theme / DPI change
     s = ImGuiStyle();
-    // A desktop app with a few large panes (GitHub Desktop proportions), not a dense tool window.
-    s.WindowPadding = ImVec2(10, 8);
-    s.FramePadding = ImVec2(8, 4);
-    s.ItemSpacing = ImVec2(8, 6);
-    s.ItemInnerSpacing = ImVec2(6, 4);
-    s.CellPadding = ImVec2(6, 2);
-    s.IndentSpacing = 14;
-    s.ScrollbarSize = 11;
+    // Dense power-user metrics (IDE panel feel): 13 px body text, 19 px frames, 3 px item rows (DESIGN.md §10).
+    s.WindowPadding = ImVec2(6, 4);
+    s.FramePadding = ImVec2(6, 3);
+    s.ItemSpacing = ImVec2(6, 3);
+    s.ItemInnerSpacing = ImVec2(4, 3);
+    s.CellPadding = ImVec2(4, 1);
+    s.IndentSpacing = 12;
+    s.ScrollbarSize = 10;
     s.ScrollbarPadding = 1;
-    s.GrabMinSize = 12;
+    s.GrabMinSize = 10;
     s.TabBarOverlineSize = 2;
     s.TabBarBorderSize = 1;
-    s.TabMinWidthShrink = 56;                       // crowded tab bars shrink tabs this far before scrolling
+    s.TabMinWidthShrink = 48;                       // crowded tab bars shrink tabs this far before scrolling
     // Small radii, 1 px outlines on frames (inputs, buttons), popups and group boxes. Tabs are flat: the tab
     // bar is one strip of the page color, the selected tab takes the panel color (overline when focused).
     s.WindowRounding = 0;
@@ -368,7 +387,7 @@ void theme_apply_style(f32 scale) {
     s.ScaleAllSizes(scale);
     s.FontScaleDpi = scale;
     s.FontScaleMain = font_scale_main;
-    s.FontSizeBase = roundf(15.0f * scale) / scale;    // whole-pixel body text (15 px at 100 %)
+    s.FontSizeBase = roundf(THEME_BODY_PX * scale) / scale;    // whole-pixel body text (13 px at 100 %)
 
     ImVec4* c = s.Colors;
     const ImVec4 none = { 0, 0, 0, 0 };
@@ -457,7 +476,7 @@ static bool rect_button(const char* label, ImVec4 bg, ImVec4 fg, ImVec4 border, 
     return pressed;
 }
 
-static ImVec2 button_padding() { return ImVec2(14 * s_scale, 5 * s_scale); }
+static ImVec2 button_padding() { return ImVec2(floorf(10 * s_scale), ImGui::GetStyle().FramePadding.y); }
 
 // Disabled primary buttons: BeginDisabled would fade the fill and its text together (low contrast on every theme), so
 // they get a muted fill with dim but readable text at full alpha instead.
@@ -515,12 +534,12 @@ void theme_progress(f32 fraction, f32 height, f32 width) {
 
 void theme_warnings(const char* const* lines, u32 count) {
     if (count == 0) return;
-    const f32 pad = 8 * s_scale, stripe = 3 * s_scale;
+    const f32 pad = floorf(4 * s_scale), stripe = floorf(3 * s_scale);
     ImGui::PushStyleColor(ImGuiCol_ChildBg, g_pal.warn_container);
     ImGui::PushStyleColor(ImGuiCol_Border, mix(g_pal.warn_container, g_pal.warn, 0.55f));
     ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 3 * s_scale);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(12 * s_scale + stripe, pad));
-    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(8 * s_scale, 4 * s_scale));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(floorf(8 * s_scale) + stripe, pad));
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(floorf(6 * s_scale), floorf(2 * s_scale)));
     ImGui::BeginChild("##warnings", ImVec2(0, 0),
                       ImGuiChildFlags_Borders | ImGuiChildFlags_AlwaysUseWindowPadding | ImGuiChildFlags_AutoResizeY,
                       ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
@@ -589,7 +608,16 @@ void theme_table_headers() {
 // ---- toolbar controls ----------------------------------------------------------------------
 
 // Toolbar rows on top of panels: every control is one frame tall, so they line up with inputs on the same row.
-static ImVec2 tool_padding() { return ImVec2(floorf(8.0f * s_scale), ImGui::GetStyle().FramePadding.y); }
+static ImVec2 tool_padding() { return ImVec2(floorf(6.0f * s_scale), ImGui::GetStyle().FramePadding.y); }
+
+f32 theme_tool_button_width(const char* label) { return ImGui::CalcTextSize(label, nullptr, true).x + tool_padding().x * 2.0f; }
+
+f32 theme_button_width(const char* label) {
+    ImGui::PushFont(g_fonts.medium, 0.0f);
+    const f32 w = ImGui::CalcTextSize(label, nullptr, true).x + button_padding().x * 2.0f;
+    ImGui::PopFont();
+    return w;
+}
 
 bool theme_tool_button(const char* label) {
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, tool_padding());

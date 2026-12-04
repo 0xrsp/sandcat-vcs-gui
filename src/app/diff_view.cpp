@@ -161,7 +161,7 @@ static void build(DiffViewState* st, const DiffFile* f, bool split, u32 tab) {
     st->max_cols = max_cols + 3;
     u32 digits = 1;
     for (u32 v = max_no; v >= 10; v /= 10) ++digits;
-    st->digits = digits < 3 ? 3 : digits;
+    st->digits = digits < 2 ? 2 : digits;
 }
 
 static void clear_interaction(DiffViewState* st) {
@@ -292,7 +292,7 @@ static void draw_row_side(ImDrawList* dl, const DiffViewOpts* o, const DiffViewS
     if (bg) dl->AddRectFilled(ImVec2(x + g.gutter_w, y), ImVec2(xr, y + g.rh), bg);
     dl->AddRectFilled(ImVec2(x, y), ImVec2(x + g.gutter_w, y + g.rh), gutter);
     if (change && hov_gutter) dl->AddRectFilled(ImVec2(x, y), ImVec2(x + g.gutter_w, y + g.rh), g_diffc.hover_gutter);
-    if (change && o->selectable && sel) dl->AddRectFilled(ImVec2(x, y), ImVec2(x + ui_px(3), y + g.rh), g_diffc.sel_marker);
+    if (change && o->selectable && sel) dl->AddRectFilled(ImVec2(x, y), ImVec2(x + ui_px(2), y + g.rh), g_diffc.sel_marker);
     const ImU32 num_col = change && sel ? g_diffc.text : g_diffc.dim;
     if (g.split) {
         draw_number(dl, g, x + g.num_w, y, side ? l.new_no : l.old_no, num_col);
@@ -313,7 +313,7 @@ static void draw_hunk_row(ImDrawList* dl, const DiffViewOpts* o, const DiffViewS
     dl->AddRectFilled(ImVec2(g.x0, y), ImVec2(xr, y + g.rh), g_diffc.hunk_bg);
     if (o->selectable) {
         if (st->hover_row == (i32)row) dl->AddRectFilled(ImVec2(g.x0, y), ImVec2(g.x0 + g.gutter_w, y + g.rh), g_diffc.hover_gutter);
-        const f32 box = floorf(g.rh * 0.62f);
+        const f32 box = fminf(ui_px(11), g.rh - ui_px(4));
         const u8 state = hunk_check(o, st, hunk_of_line(o->file, line));
         ui_draw_check(dl, ImVec2(floorf(g.x0 + (g.gutter_w - box) * 0.5f), floorf(y + (g.rh - box) * 0.5f)), box, state,
                       st->hover_row == (i32)row);
@@ -560,16 +560,16 @@ void diff_view_draw(const char* id, const DiffViewOpts* o, DiffViewState* st, Im
         st->key_tab = tab;
     }
 
-    ImGui::PushFont(g_fonts.mono, theme_font_size(0.9333f));
+    ImGui::PushFont(g_fonts.mono, theme_mono_size());
     DiffGeom g = {};
     g.split = o->split;
     g.tab = tab;
     g.cw = ImGui::CalcTextSize("0").x;
-    g.rh = floorf(ImGui::GetTextLineHeight() + ui_px(5));
+    g.rh = floorf(ImGui::GetTextLineHeight() + ui_px(3));
     g.ty = floorf((g.rh - ImGui::GetTextLineHeight()) * 0.5f);
-    g.pad = ui_px(8);
+    g.pad = ui_px(5);
     g.num_w = floorf((f32)st->digits * g.cw + g.pad * 2.0f);
-    g.sign_w = floorf(g.cw + ui_px(10));
+    g.sign_w = floorf(g.cw + ui_px(6));
     g.gutter_w = g.split ? g.num_w : g.num_w * 2.0f + g.sign_w;
     const f32 sb = ImGui::GetStyle().ScrollbarSize;
     const f32 total_h = (f32)st->rows.count * g.rh + g.rh;
@@ -682,13 +682,13 @@ bool diff_view_busy() {
 
 // ---- header ---------------------------------------------------------------------------------------------------
 
-f32 diff_view_header_height() { return floorf(ImGui::GetFrameHeight() + ui_px(14)); }
+f32 diff_view_header_height() { return theme_header_height(); }
 
 u8 diff_view_header(const char* path, const char* old_path, u8 badge, u32 added, u32 removed) {
     u8 changed = 0;
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 a = ImGui::GetCursorScreenPos();
-    const f32 w = ImGui::GetContentRegionAvail().x, h = diff_view_header_height(), pad = ui_px(12), gap = ui_px(10);
+    const f32 w = ImGui::GetContentRegionAvail().x, h = diff_view_header_height(), pad = theme_section_pad(), gap = theme_gap();
     dl->AddRectFilled(a, ImVec2(a.x + w, a.y + h), theme_mix_u32(g_pal.card, g_pal.on_surface, 0.025f));
     dl->AddRectFilled(ImVec2(a.x, a.y + h - 1.0f), ImVec2(a.x + w, a.y + h), ImGui::GetColorU32(ImGuiCol_Border));
 
@@ -696,9 +696,8 @@ u8 diff_view_header(const char* path, const char* old_path, u8 badge, u32 added,
     const ImGuiStyle& st = ImGui::GetStyle();
     const f32 fh = ImGui::GetFrameHeight(), cy = floorf(a.y + (h - fh) * 0.5f);
     const char* modes[] = { "Unified", "Split" };
-    const f32 tool_pad = floorf(8.0f * theme_scale());
-    const f32 ws_w = ImGui::CalcTextSize("Hide whitespace").x + tool_pad * 2.0f;
-    const f32 seg_w = ImGui::CalcTextSize(modes[0]).x + ImGui::CalcTextSize(modes[1]).x + tool_pad * 4.0f;
+    const f32 ws_w = theme_tool_button_width("Hide whitespace");
+    const f32 seg_w = floorf(theme_tool_button_width(modes[0])) + floorf(theme_tool_button_width(modes[1]));
     f32 x = a.x + w - pad - ws_w;
     ImGui::SetCursorScreenPos(ImVec2(x, cy));
     bool ws = g_settings.diff_hide_whitespace;
@@ -725,13 +724,13 @@ u8 diff_view_header(const char* path, const char* old_path, u8 badge, u32 added,
     if (added || removed) {
         x -= gap * 1.5f + mw;
         dl->AddText(ImVec2(x, ty), ui_col(g_pal.error), minus);
-        x -= ui_px(8) + pw;
+        x -= ui_px(6) + pw;
         dl->AddText(ImVec2(x, ty), ui_col(g_pal.ok), plus);
     }
     ImGui::PopFont();
 
     // Left: badge + path (renames: old -> new).
-    const f32 bs = ui_px(14);
+    const f32 bs = ui_px(12);
     ui_status_badge(dl, ImVec2(a.x + pad, floorf(a.y + (h - bs) * 0.5f)), bs, badge);
     const f32 px = a.x + pad + bs + gap, max_w = x - gap * 2.0f - px;
     const ImU32 dim = ui_col(g_pal.on_surface_variant), bright = ui_col(g_pal.on_surface);
