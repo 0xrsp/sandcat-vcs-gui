@@ -44,3 +44,7 @@ bool proc_find_exe(const char* name, char* out, u32 cap);
 void proc_quote_arg(Vec<wchar_t>* cmdline, const wchar_t* arg);
 // Opens a URL or file with the shell (browser, Explorer); true on success.
 bool shell_open(const char* url_or_path);
+// Starts a detached process (editor, terminal) and returns at once: no wait, no capture, no job (it outlives us).
+// Uses exe (PATH search as proc_run), args, cwd, env and new_console (own visible console; else console programs
+// get no window); stdin / callbacks / cancel / timeout are ignored. On failure the reason goes to `error`.
+bool proc_spawn(const ProcOpts* o, char* error, u32 cap);

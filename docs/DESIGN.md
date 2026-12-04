@@ -165,10 +165,35 @@ layout (§6.6).
   between frames (the UI never sees a half-built snapshot). Refresh triggers: after every task, on window
   activation, on file-system changes (ReadDirectoryChangesW, debounced 300 ms, `.git/` internals filtered except
   HEAD / refs / index), and every `auto_fetch_minutes` a background fetch.
+  Implementation (`app/repo.*`, pure parts in `app/repo_logic.*` with tests): `RepoSnap` = status (also branch, oid,
+  upstream, ahead / behind), repo state (from the git dir's files), branches, tags, stashes (+ our stash for the
+  current branch), remotes, unpushed shas, default branch, identity, FETCH_HEAD time; `GitRepoInfo` is read once when
+  the repository opens and reused. One refresh in flight plus one pending (coalesced); a repository switch bumps a
+  session id so late results are dropped. Write tasks refresh their repository through a task observer (no wrapper
+  code in the views). The watcher thread runs ReadDirectoryChangesW (overlapped, recursive) on the working tree root
+  and posts WM_NULL after 300 ms of quiet. Missing folders / non-repositories show Locate / Try again / Remove.
+  GitHub: the app-wide `GhAuthStatus` (refreshed on activation, at most every 30 s) never leaves the UI thread;
+  network tasks get credentials as strings via `repo_cred_for_url`. Per repository (cached by path): origin's parsed
+  URL and `GhRepoInfo`, fetched once and on `repo_refresh_github` (F5).
 - **Views** read only the current snapshot and their own UI state (selection, scroll, per-file line selections
   keyed by path so they survive refreshes); every action is a task.
 - **Errors**: a failed task shows git's / gh's message (`git_error_text`) in a dialog with the command that failed;
   nothing is retried silently.
+- **Files** (`src/app`): `ui.cpp` (frame: menus, hotkey dispatch, app dialogs, `ui_poll` -> `tasks_poll`),
+  `layout.*` (regions, filled through a `ViewTable` of view functions: the real `g_views` or the demo's),
+  `views.h` (every view function + command handler Phase 2 fills, one file per view), `hotkeys.*` (command table with
+  handlers + key chords; menus print from it), `tasks.*`, widgets (`widgets.*` small ones, `file_list.*`,
+  `diff_view.*`, `filter_list.*`, `modal.*` incl. the error dialog), `options_ui.cpp`, `external.*` (editor / shell /
+  Explorer / browser via `proc_spawn`), `demo.*` (`--demo`: sample data through the real widgets).
+- **Diff view**: rows are precomputed per file (unified: one per line; split: context on both sides, a removed run
+  paired with the following added run, empty filler cells); only visible rows are drawn, and only the visible
+  columns of each line are expanded (tabs, control characters), so 100k-line files and very long lines cost the same
+  as small ones. Changed-word emphasis = the paired lines minus their common prefix / suffix. The line selection is
+  the caller's (callbacks), so the view never owns commit state.
+- **OS dialogs** (folder / file pickers) can't run inside an ImGui frame: views queue one (`app_pick_folder`),
+  `main_gui.cpp` runs it after Present and the callback gets the path on the UI thread.
+- **Idle**: nothing animates while idle; `ui_busy` (10 fps) is true only while tasks run, a diff drag-selection
+  auto-scrolls or a modal's dimming fades in.
 
 ### 6.6 Layout (GitHub Desktop)
 
@@ -191,8 +216,11 @@ layout (§6.6).
 +---------------------+--------------------------------------------------------------+
 ```
 
-Banners above the content for: conflicts / merge / rebase / cherry-pick in progress, stashed changes on this
-branch, undo of the last commit, gh not signed in, git / gh missing.
+Banners (full width, between the toolbar and the panes) for: conflicts / merge / rebase / cherry-pick in progress,
+stashed changes on this branch, undo of the last commit, gh not signed in, git / gh missing. Without a repository
+the body is Desktop's "Let's get started" view (clone / create / add). The sidebar width is saved at 100 % scale
+(`sidebar_width`) and scaled by DPI * zoom; zoom (Ctrl+= / Ctrl+- / Ctrl+0) scales fonts and the layout sizes
+given in 100 %-pixels (`ui_px`).
 
 ## 7. Feature map (GitHub Desktop -> here)
 
@@ -309,6 +337,11 @@ branch, undo of the last commit, gh not signed in, git / gh missing.
   pull requests only as browser links (create / view).
 - 2026-12-04 - Fixed Desktop-like layout instead of docking: fewer, larger panes; docking adds nothing here.
 - 2026-12-04 - Fonts embedded as plain RCDATA (ez-pc-bench style), not peregrine's zstd-packed resources.
+- 2026-12-04 - GUI foundation: tasks = a few worker threads over a fixed slot table (writes FIFO per repository
+  key, reads concurrent, callbacks in completion order on the UI thread, cancelled tasks still get their callback to
+  free their data); external programs start through `proc_spawn` (detached, no job) with settings command lines
+  split into arguments and `{path}` substituted per argument; VS Code is started as its `Code.exe` (its `code` on
+  PATH is a `.cmd`).
 - 2026-12-04 - Commits and annotated tags use `--cleanup=whitespace`, not `strip`: there is no comment template in
   a GUI, and `strip` silently drops message lines starting with `#` ("#123 fixes ...").
 - 2026-12-04 - One `GitIdentity` (git/config.h); commit.h reuses it (two same-named structs = silent ODR corruption).

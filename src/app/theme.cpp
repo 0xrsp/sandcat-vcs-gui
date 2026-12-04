@@ -7,7 +7,8 @@
 
 ThemeFonts g_fonts;
 Palette g_pal;
-Syntax g_syn;
+DiffColors g_diffc;
+BadgeColors g_badge;
 
 static f32 s_scale = 1.0f;
 
@@ -27,9 +28,9 @@ static ImVec4 alpha(ImVec4 c, f32 a) { return ImVec4(c.x, c.y, c.z, a); }
 //   card    panels                       border   control outlines (buttons, inputs)
 //   raised  frames (inputs), popups      text / dim  body and secondary text
 //   title   group box titles             primary  buttons, checks, focus; secondary: selection
-//   ok / warn / error                    series   accent hues; the listing's syntax colors come from them:
-//                                                 0 registers, 1 imports, 2 functions / labels, 3 returns,
-//                                                 4 strings, 5 names / calls, 6 numbers, 7 jumps, 8 neutral
+//   ok / warn / error                    series   accent hues (swatches; series[1] = type-change badges)
+// Diffs: ok = added, error = removed, primary = hunk headers / selection. Badges: warn = modified, ok = added /
+// untracked, error = deleted, primary = renamed / copied.
 namespace {
 struct ThemeDef {
     const char* name;
@@ -123,55 +124,53 @@ static Palette make_palette(const ThemeDef* d) {
     return p;
 }
 
-static Syntax make_syntax(const Palette& p, bool dark) {
-    auto u = [](ImVec4 c) { return ImGui::ColorConvertFloat4ToU32(c); };
-    auto s = [&](u32 i) { return rgb(p.series[i]); };
-    Syntax y;
-    y.text = u(p.on_surface);
-    y.dim = u(p.on_surface_variant);
-    y.faint = u(mix(p.on_surface_variant, p.card, 0.35f));
-    y.mnemonic = u(p.on_surface);
-    y.call = u(s(5));
-    y.jump = u(s(7));
-    y.ret = u(s(3));
-    y.trap = u(p.on_surface_variant);
-    y.reg = u(s(0));
-    y.num = u(s(6));
-    y.name = u(s(5));
-    y.func = u(s(2));
-    y.label = u(mix(s(2), p.on_surface, 0.35f));
-    y.import = u(s(1));
-    y.string = u(s(4));
-    y.comment = u(p.on_surface_variant);
-    y.keyword = u(p.on_surface_variant);
-    y.segment = u(p.primary);
-    y.cursor_bg = u(p.secondary_container);
-    y.highlight_bg = u(mix(p.card, p.warn, dark ? 0.32f : 0.30f));
-    y.token_bg = u(mix(p.card, p.warn, dark ? 0.55f : 0.50f));
-    y.rule = u(p.outline_variant);
-    y.patch = u(p.error);
-    // Greyscale steps of the card, in ListingRegion order (lighter on dark themes, darker on light ones): functions
-    // alternate two steps, padding is the strongest, data kinds share a middle step, uninitialized the faintest.
-    const ImVec4 grey = dark ? ImVec4(1, 1, 1, 1) : ImVec4(0, 0, 0, 1);
-    auto step = [&](f32 t) { return u(mix(p.card, grey, t)); };
-    y.region_bg[0] = 0;
-    y.region_bg[1] = step(0.025f);      // function (even index)
-    y.region_bg[2] = step(0.065f);      // function (odd index)
-    y.region_bg[3] = step(0.045f);      // code outside functions
-    y.region_bg[4] = step(0.13f);       // padding
-    y.region_bg[5] = step(0.045f);      // data
-    y.region_bg[6] = step(0.045f);      // strings
-    y.region_bg[7] = step(0.045f);      // imports
-    y.region_bg[8] = step(0.015f);      // uninitialized
-    y.region_bg[9] = step(0.095f);      // unexplored
-    y.ov_code = u(mix(s(5), p.card, 0.15f));
-    y.ov_data = u(mix(s(2), p.card, 0.15f));
-    y.ov_string = u(mix(s(4), p.card, 0.15f));
-    y.ov_unexplored = u(mix(p.outline, p.card, 0.35f));
-    y.ov_uninit = u(mix(p.outline_variant, p.card, 0.3f));
-    y.ov_view = u(alpha(p.on_surface, 0.55f));
-    y.ov_cursor = u(p.error);
-    return y;
+static ImU32 u32_of(ImVec4 c) { return ImGui::ColorConvertFloat4ToU32(c); }
+
+// Diff backgrounds are tints of the card toward ok (added) / error (removed); dark themes need a little more.
+static DiffColors make_diff_colors(const Palette& p, bool dark) {
+    const f32 k = dark ? 1.0f : 0.0f;
+    DiffColors d;
+    d.text = u32_of(p.on_surface);
+    d.dim = u32_of(mix(p.on_surface_variant, p.card, 0.15f));
+    d.faint = u32_of(mix(p.on_surface_variant, p.card, 0.45f));
+    d.gutter_bg = u32_of(mix(p.card, p.on_surface, 0.025f + 0.01f * k));
+    d.gutter_line = u32_of(p.outline_variant);
+    auto side = [&](ImVec4 c, ImU32* bg, ImU32* gutter, ImU32* emph, ImU32* sign, ImU32* off) {
+        *bg = u32_of(mix(p.card, c, 0.10f + 0.04f * k));
+        *gutter = u32_of(mix(p.card, c, 0.22f + 0.06f * k));
+        *emph = u32_of(mix(p.card, c, 0.30f + 0.10f * k));
+        *sign = u32_of(mix(c, p.on_surface, 0.15f));
+        *off = u32_of(mix(p.card, c, 0.04f + 0.02f * k));
+    };
+    side(p.ok, &d.add_bg, &d.add_gutter, &d.add_emph, &d.add_sign, &d.add_bg_off);
+    side(p.error, &d.del_bg, &d.del_gutter, &d.del_emph, &d.del_sign, &d.del_bg_off);
+    d.hunk_bg = u32_of(mix(p.card, p.primary, 0.07f + 0.04f * k));
+    d.hunk_text = u32_of(mix(p.on_surface_variant, p.primary, 0.45f));
+    d.sel_marker = u32_of(p.primary);
+    d.hover_gutter = u32_of(mix(p.card, p.on_surface, 0.12f));
+    d.text_sel_bg = u32_of(alpha(p.primary, dark ? 0.35f : 0.25f));
+    d.filler_bg = u32_of(mix(p.card, p.on_surface, 0.04f + 0.01f * k));
+    return d;
+}
+
+static BadgeColors make_badge_colors(const Palette& p, bool dark) {
+    BadgeColors b;
+    const ImVec4 fg[BADGE_COUNT] = {
+        p.warn,                                 // modified
+        p.ok,                                   // added
+        p.error,                                // deleted
+        p.primary,                              // renamed
+        p.primary,                              // copied
+        rgb(p.series[1]),                       // type change
+        p.ok,                                   // untracked
+        mix(p.error, p.warn, 0.3f),             // conflicted
+        p.on_surface_variant,                   // ignored
+    };
+    for (u32 i = 0; i < BADGE_COUNT; ++i) {
+        b.fg[i] = u32_of(fg[i]);
+        b.bg[i] = u32_of(mix(p.card, fg[i], dark ? 0.16f : 0.10f));
+    }
+    return b;
 }
 
 // ---- theme choice --------------------------------------------------------------------------------------
@@ -334,14 +333,14 @@ void theme_apply_style(f32 scale) {
     ImGuiStyle& s = ImGui::GetStyle();
     const f32 font_scale_main = s.FontScaleMain;    // the user's zoom survives a theme / DPI change
     s = ImGuiStyle();
-    // Denser than ez-pc-bench: many docked panels, long tables.
-    s.WindowPadding = ImVec2(7, 5);
-    s.FramePadding = ImVec2(6, 3);
-    s.ItemSpacing = ImVec2(6, 4);
-    s.ItemInnerSpacing = ImVec2(5, 4);
-    s.CellPadding = ImVec2(6, 1);
+    // A desktop app with a few large panes (GitHub Desktop proportions), not a dense tool window.
+    s.WindowPadding = ImVec2(10, 8);
+    s.FramePadding = ImVec2(8, 4);
+    s.ItemSpacing = ImVec2(8, 6);
+    s.ItemInnerSpacing = ImVec2(6, 4);
+    s.CellPadding = ImVec2(6, 2);
     s.IndentSpacing = 14;
-    s.ScrollbarSize = 10;
+    s.ScrollbarSize = 11;
     s.ScrollbarPadding = 1;
     s.GrabMinSize = 12;
     s.TabBarOverlineSize = 2;
@@ -431,9 +430,13 @@ void theme_apply_style(f32 scale) {
     c[ImGuiCol_TextSelectedBg] = alpha(p.primary, 0.25f);
     c[ImGuiCol_TextLink] = p.primary;
     c[ImGuiCol_NavCursor] = p.primary;
-    c[ImGuiCol_ModalWindowDimBg] = ImVec4(0, 0, 0, 0.4f);
-    g_syn = make_syntax(p, theme_is_dark());
+    c[ImGuiCol_ModalWindowDimBg] = ImVec4(0, 0, 0, theme_is_dark() ? 0.55f : 0.35f);
+    g_diffc = make_diff_colors(p, theme_is_dark());
+    g_badge = make_badge_colors(p, theme_is_dark());
 }
+
+ImVec4 theme_mix(ImVec4 a, ImVec4 b, f32 t) { return mix(a, b, t); }
+ImU32 theme_mix_u32(ImVec4 a, ImVec4 b, f32 t) { return u32_of(mix(a, b, t)); }
 
 // ---- components ---------------------------------------------------------------------------
 

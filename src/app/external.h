@@ -1,0 +1,22 @@
+#pragma once
+// Launching other programs for the user (detached, core/proc.h proc_spawn): editor, terminal, Explorer, browser.
+// Command lines from the settings are split into arguments (Windows rules) and "{path}" is substituted inside each
+// argument, so a path is never re-parsed as part of a command string.
+#include "core/err.h"
+
+// Settings editor command ("{path}" = the file / folder; appended when absent), else VS Code when installed (`code`
+// on PATH -> its Code.exe), else the shell's default action for the path.
+bool ext_open_in_editor(const char* path, Err* err);
+// Settings shell command ("{path}" = the folder), else Windows Terminal (`wt -d <dir>`), else cmd.exe in a new console.
+bool ext_open_shell(const char* dir, Err* err);
+// Explorer with the file selected (a folder: opened).
+bool ext_show_in_explorer(const char* path, Err* err);
+// http(s) URLs only.
+bool ext_open_url(const char* url, Err* err);
+// Splits `cmdline` into arguments and substitutes {path}; out[0] = the program. `append_path`: add `path` as the last
+// argument when no argument mentions {path}. Returns the count (0 = empty / too long). The strings live in `buf`.
+u32 ext_split_command(const char* cmdline, const char* path, bool append_path, char* buf, u32 buf_cap, const char** out,
+                      u32 out_cap);
+// What the editor / shell launch would run (Options dialog): "C:\...\Code.exe", "wt", "(default app)" ...
+void ext_editor_describe(char* out, u32 cap);
+void ext_shell_describe(char* out, u32 cap);

@@ -2,19 +2,19 @@
 // Themes ported from ez-pc-bench (src/app/theme.*): plain Light / Dark (neutral grays, one blue accent) plus named
 // color schemes (Solarized, Monokai, Dracula, Nord, ...), Inter + Cascadia Mono, 1 px outlined controls, small
 // radii. One static table in theme.cpp; each row maps the scheme's published colors onto the palette roles below.
-// Spacing is denser than ez-pc-bench (a listing tool, not a dashboard). Listing / hex syntax colors (g_syn) are
-// derived from the same rows, so every scheme colors code consistently.
+// Diff colors (g_diffc) and file status badge colors (g_badge) are derived from the same rows, so every scheme
+// colors diffs consistently.
 #include "core/types.h"
 #include "imgui.h"
 
 struct ThemeFonts {
     ImFont* regular;    // Inter Regular (body)
     ImFont* medium;     // Inter Medium (titles, buttons)
-    ImFont* mono;       // Cascadia Mono (listing, hex, tables), falls back to Consolas / Inter
+    ImFont* mono;       // Cascadia Mono (diffs, git messages), falls back to Consolas / Inter
 };
 extern ThemeFonts g_fonts;
 
-constexpr u32 THEME_SERIES = 9;     // accent hues per theme (syntax colors are picked from them)
+constexpr u32 THEME_SERIES = 9;     // accent hues per theme (swatches, a few badge colors)
 
 // Color roles of the current theme.
 struct Palette {
@@ -32,21 +32,31 @@ struct Palette {
 };
 extern Palette g_pal;
 
-// Listing / hex / overview colors (ImU32), rebuilt with the style.
-struct Syntax {
-    ImU32 text, dim, faint;         // body, secondary (addresses, bytes), tertiary (punctuation)
-    ImU32 mnemonic, call, jump, ret, trap;
-    ImU32 reg, num, name, func, label, import, string, comment, keyword, segment;
-    ImU32 cursor_bg;                // the cursor line
-    ImU32 highlight_bg;             // every use of the highlighted token
-    ImU32 token_bg;                 // the token under the token cursor
-    ImU32 rule;                     // function separators
-    ImU32 patch;                    // patched bytes (listing address / bytes, hex view)
-    ImU32 region_bg[10];            // listing row backgrounds, indexed by ListingRegion (app/listing.h); 0 = none
-    // Overview bar / hex byte classes.
-    ImU32 ov_code, ov_data, ov_string, ov_unexplored, ov_uninit, ov_view, ov_cursor;
+// Diff view colors (ImU32), rebuilt with the style from the theme row (ok = added, error = removed, primary =
+// hunks / selection), so every scheme reads the same way.
+struct DiffColors {
+    ImU32 text, dim, faint;         // line text, line numbers, markers (CRLF, no newline at end of file)
+    ImU32 gutter_bg, gutter_line;   // number columns of context lines, gutter / text divider
+    ImU32 add_bg, add_gutter, add_emph, add_sign, add_bg_off;   // added line: text bg, gutter, changed words, "+", unselected
+    ImU32 del_bg, del_gutter, del_emph, del_sign, del_bg_off;
+    ImU32 hunk_bg, hunk_text;       // "@@ -a,b +c,d @@" rows
+    ImU32 sel_marker;               // bar on lines included in a partial commit
+    ImU32 hover_gutter;             // gutter under the mouse (selectable diffs)
+    ImU32 text_sel_bg;              // mouse text selection
+    ImU32 filler_bg;                // split view: no line on this side
 };
-extern Syntax g_syn;
+extern DiffColors g_diffc;
+
+// File status badges (Changes / History file lists). The first eight match DiffFileStatus (git/diff.h).
+enum BadgeKind : u8 {
+    BADGE_MODIFIED, BADGE_ADDED, BADGE_DELETED, BADGE_RENAMED, BADGE_COPIED, BADGE_TYPECHANGE, BADGE_UNTRACKED,
+    BADGE_CONFLICTED, BADGE_IGNORED, BADGE_COUNT
+};
+struct BadgeColors {
+    ImU32 fg[BADGE_COUNT];          // glyph + outline
+    ImU32 bg[BADGE_COUNT];          // faint fill
+};
+extern BadgeColors g_badge;
 
 void theme_load_fonts();                    // Inter from the exe's resources (Segoe UI fallback), Cascadia Mono
 void theme_apply_style(f32 dpi_scale);      // uses the current theme
@@ -67,6 +77,9 @@ void theme_bg_rgb(f32 out[3]);              // page color (window clear / title 
 void theme_text_rgb(f32 out[3]);            // body text color (title bar text)
 // Small preview of theme `t` at `pos`, `h` tall (menu entries). Returns the width.
 f32 theme_swatch(ImDrawList* dl, ImVec2 pos, f32 h, ThemeMode t);
+
+ImVec4 theme_mix(ImVec4 a, ImVec4 b, f32 t);    // a + (b - a) * t, alpha too
+ImU32 theme_mix_u32(ImVec4 a, ImVec4 b, f32 t);
 
 f32 theme_font_size(f32 mult);              // base font size * mult, snapped to whole pixels
 f32 theme_scale();                          // DPI scale of the last theme_apply_style

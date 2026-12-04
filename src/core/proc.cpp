@@ -340,6 +340,44 @@ void proc_result_free(ProcResult* r) {
     *r = {};
 }
 
+bool proc_spawn(const ProcOpts* o, char* error, u32 cap) {
+    if (cap) error[0] = 0;
+    wchar_t* wexe = wide_dup(o->exe ? o->exe : "");
+    wchar_t exe[MAX_PATH * 2];
+    const bool found = wexe && find_exe_w(wexe, exe, ARRAY_COUNT(exe));
+    free(wexe);
+    if (!found) {
+        snprintf(error, cap, "%s not found", o->exe ? o->exe : "(null)");
+        return false;
+    }
+    Vec<wchar_t> cmd = {};
+    proc_quote_arg(&cmd, exe);
+    for (u32 i = 0; i < o->arg_count; ++i) {
+        wchar_t* a = wide_dup(o->args[i] ? o->args[i] : "");
+        if (!a) { vec_free(&cmd); snprintf(error, cap, "bad argument %u", i); return false; }
+        proc_quote_arg(&cmd, a);
+        free(a);
+    }
+    wchar_t* wcwd = o->cwd ? wide_dup(o->cwd) : nullptr;
+    wchar_t* env = build_env(o->env, o->env_count);
+    STARTUPINFOW si = { sizeof(si) };
+    PROCESS_INFORMATION pi = {};
+    const DWORD flags = CREATE_UNICODE_ENVIRONMENT | CREATE_NEW_PROCESS_GROUP | (o->new_console ? CREATE_NEW_CONSOLE : CREATE_NO_WINDOW);
+    const BOOL ok = CreateProcessW(exe, cmd.data, nullptr, nullptr, FALSE, flags, env, wcwd, &si, &pi);
+    if (!ok) {
+        char msg[64];
+        snprintf(msg, sizeof(msg), "CreateProcess failed (error %lu)", GetLastError());
+        snprintf(error, cap, "%s", msg);
+    } else {
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+    }
+    vec_free(&cmd);
+    free(wcwd);
+    free(env);
+    return ok != FALSE;
+}
+
 bool shell_open(const char* url_or_path) {
     wchar_t* w = wide_dup(url_or_path);
     if (!w) return false;
