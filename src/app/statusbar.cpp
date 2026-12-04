@@ -125,10 +125,11 @@ u8 statusbar_draw(const SbState* st, ImVec2 size) {
         const char* shown = tail_fit(st->path, fs, fmaxf((l.right - l.x) * 0.38f, ui_px(80)), path, sizeof(path));
         if (segment(&l, "##path", ICON_FOLDER, shown, dim, tip)) click = SB_PATH;
         divider(&l);
-        char branch[600];
-        if (st->upstream && st->upstream[0]) snprintf(branch, sizeof(branch), "%s \xE2\x86\x92 %s", st->branch, st->upstream);
-        else snprintf(branch, sizeof(branch), "%s%s", st->branch, st->branch[0] ? "  (no upstream)" : "");
-        if (segment(&l, "##branch", ICON_BRANCH, branch, fg, "Go to branches (Ctrl+B)")) click = SB_BRANCH;
+        char branch[600] = {};
+        if (!st->branch[0]) branch[0] = 0;
+        else if (st->upstream && st->upstream[0]) snprintf(branch, sizeof(branch), "%s \xE2\x86\x92 %s", st->branch, st->upstream);
+        else snprintf(branch, sizeof(branch), "%s  (no upstream)", st->branch);
+        if (branch[0] && segment(&l, "##branch", ICON_BRANCH, branch, fg, "Go to branches (Ctrl+B)")) click = SB_BRANCH;
         if (st->has_ab && (st->ahead || st->behind)) {
             char ab[64];
             if (st->ahead && st->behind) snprintf(ab, sizeof(ab), "\xE2\x86\x91%u \xE2\x86\x93%u", st->ahead, st->behind);
@@ -161,7 +162,7 @@ void statusbar_real(ImVec2 size) {
     char branch[300] = {}, upstream[300] = {}, fetched[96] = {}, op[96] = {}, git[64], gh[300], sha[16], ago[64];
     st.path = app_repo_path();
     if (st.path) {
-        if (!s) snprintf(branch, sizeof(branch), "%s", repo_state() == REPO_OPENING ? "opening..." : "-");
+        if (!s) branch[0] = 0;             // opening / missing: no branch segment
         else if (s->status.detached) snprintf(branch, sizeof(branch), "detached at %s", repo_head_short(s, sha, sizeof(sha)));
         else if (s->status.initial) snprintf(branch, sizeof(branch), "%s (no commits yet)", repo_branch_name(s));
         else snprintf(branch, sizeof(branch), "%s", repo_branch_name(s));
