@@ -32,6 +32,11 @@ f32 ui_path_text(ImDrawList* dl, ImVec2 pos, f32 max_w, const char* path, ImU32 
 // Text cut at the right with "…" to fit max_w (single line). Returns the width drawn.
 f32 ui_text_ellipsis(ImDrawList* dl, ImVec2 pos, f32 max_w, const char* text, ImU32 col);
 
+// A user / repository string (branch, tag, remote, file name) for use inside an ImGui label (MenuItem, Selectable,
+// Button, RadioButton, Checkbox): "##" there would hide the rest of the label and change its ID, so a zero-width
+// space (U+200B, in Inter) goes between consecutive '#'. Display is unchanged. Returns buf.
+const char* ui_label_esc(const char* s, char* buf, u32 cap);
+
 // "just now", "5 minutes ago", "3 days ago", "on 2026-01-31" (unix seconds; 0 = "never").
 const char* ui_time_ago(i64 unix_seconds, char* buf, u32 cap);
 

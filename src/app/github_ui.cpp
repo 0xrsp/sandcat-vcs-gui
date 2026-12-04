@@ -175,6 +175,29 @@ static u8 outcome_icon(u8 o) {
 
 static bool s_dev_checks_popup;
 
+// The host of an http(s) URL ("ci.example.com"); false for anything else (no link then).
+static bool check_url_host(const char* url, char* host, u32 cap) {
+    host[0] = 0;
+    const char* p = nullptr;
+    if (!_strnicmp(url, "https://", 8)) p = url + 8;
+    else if (!_strnicmp(url, "http://", 7)) p = url + 7;
+    if (!p) return false;
+    const char* at = nullptr;           // user:pass@host
+    const char* e = p;
+    while (*e && *e != '/' && *e != '?' && *e != '#') {
+        if (*e == '@') at = e;
+        ++e;
+    }
+    if (at) p = at + 1;
+    const char* colon = (const char*)memchr(p, ':', (size_t)(e - p));
+    if (colon) e = colon;
+    if (e == p || (u32)(e - p) >= cap) return false;
+    for (const char* c = p; c < e; ++c)
+        if ((u8)*c <= ' ' || *c == '\\') return false;
+    snprintf(host, cap, "%.*s", (int)(e - p), p);
+    return true;
+}
+
 static void checks_popover(ImVec2 pos) {
     ImGui::SetNextWindowPos(pos, ImGuiCond_Always, ImVec2(1.0f, 0.0f));
     ImGui::SetNextWindowSizeConstraints(ImVec2(ui_px(440), 0.0f), ImVec2(ui_px(440), ui_px(460)));
@@ -205,7 +228,10 @@ static void checks_popover(ImVec2 pos) {
         const GhCheck& c = s_checks.checks.data[i];
         const ImVec2 a = ImGui::GetCursorScreenPos();
         ImGui::PushID((int)i);
-        const char* url = gh_checks_str(&s_checks, c.url);
+        // Details URLs come from the check's app (third-party sites): only http(s), and the tooltip names the host.
+        const char* raw_url = gh_checks_str(&s_checks, c.url);
+        char host[256];
+        const char* url = check_url_host(raw_url, host, sizeof(host)) ? raw_url : "";
         if (ImGui::InvisibleButton("##row", ImVec2(w, rh)) && url[0]) app_open_url(url);
         const bool hov = ImGui::IsItemHovered();
         ImGui::PopID();
@@ -222,7 +248,7 @@ static void checks_popover(ImVec2 pos) {
         ui_text_ellipsis(dl, ImVec2(tx, y0), a.x + w - tx - ui_px(8), gh_checks_str(&s_checks, c.name), ui_col(g_pal.on_surface));
         ImGui::PopFont();
         ui_text_ellipsis(dl, ImVec2(tx, y0 + lh), a.x + w - tx - ui_px(8), detail, ui_col(g_pal.on_surface_variant));
-        if (hov && url[0]) ImGui::SetTooltip("Open the details on GitHub");
+        if (hov && url[0]) ImGui::SetTooltip("Open the details on %s", host);
     }
     if (!s_checks.checks.count) ImGui::TextColored(g_pal.on_surface_variant, "%s", s_checks_loading ? "Loading..." : "No checks ran on this commit.");
     ImGui::EndChild();

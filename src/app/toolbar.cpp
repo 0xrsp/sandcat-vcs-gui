@@ -308,12 +308,13 @@ static void branch_menu(void*, u32 row) {
     if (ImGui::MenuItem("New branch from here...")) { ImGui::CloseCurrentPopup(); branch_new_open(name); }
     if (!b.is_head && cur[0]) {
         ImGui::Separator();
-        char label[400];
-        snprintf(label, sizeof(label), "Merge into %s...", cur);
+        char label[400], esc[300];
+        ui_label_esc(cur, esc, sizeof(esc));
+        snprintf(label, sizeof(label), "Merge into %s...", esc);
         if (ImGui::MenuItem(label)) { ImGui::CloseCurrentPopup(); branch_merge_open(TBB_MERGE, name); }
-        snprintf(label, sizeof(label), "Squash and merge into %s...", cur);
+        snprintf(label, sizeof(label), "Squash and merge into %s...", esc);
         if (ImGui::MenuItem(label)) { ImGui::CloseCurrentPopup(); branch_merge_open(TBB_SQUASH, name); }
-        snprintf(label, sizeof(label), "Rebase %s onto this...", cur);
+        snprintf(label, sizeof(label), "Rebase %s onto this...", esc);
         if (ImGui::MenuItem(label)) { ImGui::CloseCurrentPopup(); branch_merge_open(TBB_REBASE, name); }
     }
     ImGui::Separator();
@@ -360,8 +361,8 @@ void toolbar_branch_button(ImVec2 size) {
     // Footer: Desktop's "Choose a branch to merge into <current>".
     const char* cur = repo_branch_name(s);
     if (cur[0] && !s->status.initial) {
-        char label[400];
-        snprintf(label, sizeof(label), "Choose a branch to merge into %s", cur);
+        char label[400], esc[300];
+        snprintf(label, sizeof(label), "Choose a branch to merge into %s", ui_label_esc(cur, esc, sizeof(esc)));
         ImGui::PushStyleVar(ImGuiStyleVar_ButtonTextAlign, ImVec2(0.5f, 0.5f));
         if (ImGui::Button(label, ImVec2(w, ImGui::GetFrameHeight() + ui_px(6)))) {
             ImGui::CloseCurrentPopup();
@@ -627,8 +628,8 @@ void toolbar_sync_button(ImVec2 size) {
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(ui_px(10), ui_px(10)));
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ui_px(8), ui_px(6)));
     if (ImGui::BeginPopup("##sync_menu")) {
-        char label[300];
-        snprintf(label, sizeof(label), "Force push %s", remote);
+        char label[300], esc[200];
+        snprintf(label, sizeof(label), "Force push %s", ui_label_esc(remote, esc, sizeof(esc)));
         ImGui::PushFont(g_fonts.medium, 0.0f);
         const bool force = ImGui::Selectable(label, false, 0, ImVec2(size.x - ui_px(20), 0.0f));
         ImGui::PopFont();

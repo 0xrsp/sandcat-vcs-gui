@@ -364,7 +364,8 @@ static void file_menu(void*, u32 row) {
         if (ImGui::MenuItem(label)) ignore_files(paths.data, paths.count, false);
         char pat[300];
         if (n == 1 && chg_ignore_pattern(path, true, pat, sizeof(pat))) {
-            snprintf(label, sizeof(label), "Ignore all %s files (add to .gitignore)", pat);
+            char esc[400];
+            snprintf(label, sizeof(label), "Ignore all %s files (add to .gitignore)", ui_label_esc(pat, esc, sizeof(esc)));
             if (ImGui::MenuItem(label)) ignore_files(paths.data, 1, true);
         }
         vec_free(&paths);

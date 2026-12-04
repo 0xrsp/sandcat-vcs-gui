@@ -452,7 +452,8 @@ void history_commit_menu(const HistMenuCtx* m) {
         if (r.kind != GIT_REF_TAG || tags >= 6) continue;
         ++tags;
         char label[300];
-        snprintf(label, sizeof(label), "Delete tag %s\xE2\x80\xA6##del%u", git_log_str(log, r.name), i);
+        char esc[260];
+        snprintf(label, sizeof(label), "Delete tag %s\xE2\x80\xA6##del%u", ui_label_esc(git_log_str(log, r.name), esc, sizeof(esc)), i);
         if (ImGui::MenuItem(label, nullptr, false, !blocked)) {
             prepare(log, c);
             snprintf(s_dlg.op.name, sizeof(s_dlg.op.name), "%s", git_log_str(log, r.name));
@@ -479,7 +480,8 @@ void history_commit_menu(const HistMenuCtx* m) {
         const GitCommitRef& r = log->refs.data[c->ref_first + i];
         if (r.kind != GIT_REF_TAG) continue;
         char label[300];
-        snprintf(label, sizeof(label), "Copy tag %s##copy%u", git_log_str(log, r.name), i);
+        char esc[260];
+        snprintf(label, sizeof(label), "Copy tag %s##copy%u", ui_label_esc(git_log_str(log, r.name), esc, sizeof(esc)), i);
         if (ImGui::MenuItem(label)) ImGui::SetClipboardText(git_log_str(log, r.name));
     }
     char url[1024];

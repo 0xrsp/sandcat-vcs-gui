@@ -304,9 +304,9 @@ void commit_box() {
     }
 
     // Commit button.
-    char label[400];
+    char label[400], esc[300];
     const char* branch = s ? repo_branch_name(s) : "";
-    if (!branch[0]) branch = "HEAD";
+    branch = branch[0] ? ui_label_esc(branch, esc, sizeof(esc)) : "HEAD";
     if (s_task) snprintf(label, sizeof(label), s_amend ? "Amending..." : "Committing...");
     else if (s_amend) snprintf(label, sizeof(label), "Amend last commit on %s", branch);
     else if (files) snprintf(label, sizeof(label), "Commit %u file%s to %s", files, files == 1 ? "" : "s", branch);

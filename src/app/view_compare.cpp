@@ -260,7 +260,8 @@ static void row_menu(void*, u32 i) {
 
 // Merge / squash / rebase confirmation with what it will do.
 static void confirm(const RepoSnap* s, u8 kind) {
-    const char* cur = s->status.detached ? "HEAD" : repo_branch_name(s);
+    char esc[300];      // the title is shown up to a "##"
+    const char* cur = s->status.detached ? "HEAD" : ui_label_esc(repo_branch_name(s), esc, sizeof(esc));
     HistOp op = {};
     op.kind = kind;
     snprintf(op.name, sizeof(op.name), "%s", s_branch);
@@ -279,7 +280,8 @@ static void confirm(const RepoSnap* s, u8 kind) {
     } else {
         // More commits ahead of the other branch than ahead of the upstream: some of the replayed ones are pushed.
         const bool pushed = s->status.upstream && s_ahead > (s->status.has_ab ? s->status.ahead : 0);
-        snprintf(title, sizeof(title), "Rebase %s onto %s", cur, s_branch);
+        char esc_b[300];
+        snprintf(title, sizeof(title), "Rebase %s onto %s", cur, ui_label_esc(s_branch, esc_b, sizeof(esc_b)));
         snprintf(text, sizeof(text), "The %u commit%s of %s that %s doesn't have %s replayed on top of %s. This rewrites the history of "
                                      "%s%s", s_ahead, s_ahead == 1 ? "" : "s", cur, s_branch, s_ahead == 1 ? "is" : "are", s_branch, cur,
                  pushed ? ": its pushed commits change, so pushing afterwards needs a force push." : ".");
@@ -314,7 +316,8 @@ static void merge_box(const RepoSnap* s, const char* text, f32 h) {
     y += text_h + gap;
     const bool can = s_counts_loaded && !s->status.detached && !history_ops_blocked() && s_behind;
     char label[300];
-    snprintf(label, sizeof(label), "Merge into %s", cur);
+    char esc[300];
+    snprintf(label, sizeof(label), "Merge into %s", ui_label_esc(cur, esc, sizeof(esc)));
     ImGui::SetCursorScreenPos(ImVec2(a.x + pad, y));
     ImGui::BeginDisabled(!can);
     theme_primary_push();

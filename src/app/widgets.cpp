@@ -717,8 +717,8 @@ bool ui_commit_message(CommitMsg* m, const CommitMsgOpts* o) {
     const f32 dy = ImGui::GetItemRectMax().y;
 
     // Commit button.
-    char label[400];
-    const char* branch = o->branch && o->branch[0] ? o->branch : "HEAD";
+    char label[400], esc[300];
+    const char* branch = o->branch && o->branch[0] ? ui_label_esc(o->branch, esc, sizeof(esc)) : "HEAD";
     if (o->busy) snprintf(label, sizeof(label), "Committing...");
     else if (o->amend) snprintf(label, sizeof(label), "Amend last commit");
     else if (o->file_count) snprintf(label, sizeof(label), "Commit %u file%s to %s", o->file_count, o->file_count == 1 ? "" : "s", branch);
