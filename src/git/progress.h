@@ -81,6 +81,10 @@ const char* git_outcome_name(u8 outcome);
 // For implementers: err = git's message (plus " ! [rejected] ..." push lines), out->fail = classified kind.
 // Always returns false: `return git_op_fail(&r, out, err);` (r is not freed here).
 bool git_op_fail(const ProcResult* r, GitOpResult* out, Err* err);
+// For implementers: *out = { GF_NONE, outcome } (out may be null).
+void git_op_ok(GitOpResult* out, u8 outcome);
+// For implementers: err = "invalid <what>: '<s>'", out = { GF_ERROR, GO_DONE }. Always returns false.
+bool git_op_bad_arg(const char* what, const char* s, GitOpResult* out, Err* err);
 // A ref / remote / URL argument that can't be mistaken for an option: non-null, non-empty, no leading '-', no
 // control characters.
 bool git_arg_ok(const char* s);

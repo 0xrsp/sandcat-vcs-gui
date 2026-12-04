@@ -12,10 +12,6 @@ const char* k_literal_env[] = { "GIT_LITERAL_PATHSPECS=1" };
 
 bool has(const Vec<char>& v, const char* pat) { return v.data && strstr(v.data, pat); }
 
-void set_ok(GitOpResult* out, u8 outcome) {
-    if (out) *out = { GF_NONE, outcome };
-}
-
 bool starts(const char* s, u32 len, const char* p) {
     const u32 n = (u32)strlen(p);
     return len >= n && memcmp(s, p, n) == 0;
@@ -50,7 +46,7 @@ bool stash_op(const char* repo, const char* verb, u32 index, const char* expect_
         // Conflicts while applying: a state; pop keeps the entry.
         if (r.started && !r.cancelled && git_fail_classify(&r) == GF_ERROR && git_has_unmerged(repo)) {
             proc_result_free(&r);
-            set_ok(out, GO_CONFLICTS);
+            git_op_ok(out, GO_CONFLICTS);
             return true;
         }
         git_op_fail(&r, out, err);
@@ -58,7 +54,7 @@ bool stash_op(const char* repo, const char* verb, u32 index, const char* expect_
         return false;
     }
     proc_result_free(&r);
-    set_ok(out, GO_DONE);
+    git_op_ok(out, GO_DONE);
     return true;
 }
 
@@ -171,7 +167,7 @@ bool git_stash_push(const char* repo, const GitStashPushOpts* o, GitOpResult* ou
     }
     const bool nothing = has(r.out, "No local changes to save") || has(r.err, "No local changes to save");
     proc_result_free(&r);
-    set_ok(out, nothing ? GO_NOTHING : GO_DONE);
+    git_op_ok(out, nothing ? GO_NOTHING : GO_DONE);
     return true;
 }
 

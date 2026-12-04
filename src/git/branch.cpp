@@ -7,16 +7,6 @@
 
 namespace {
 
-void set_ok(GitOpResult* out, u8 outcome) {
-    if (out) *out = { GF_NONE, outcome };
-}
-
-bool bad_arg(const char* what, const char* s, GitOpResult* out, Err* err) {
-    err_set(err, "invalid %s: '%s'", what, s ? s : "");
-    if (out) *out = { GF_ERROR, GO_DONE };
-    return false;
-}
-
 bool run_op(const char* repo, const char* const* args, u32 n, GitOpResult* out, Err* err) {
     ProcResult r;
     if (!git_simple(repo, args, n, &r)) {
@@ -25,7 +15,7 @@ bool run_op(const char* repo, const char* const* args, u32 n, GitOpResult* out, 
         return false;
     }
     proc_result_free(&r);
-    set_ok(out, GO_DONE);
+    git_op_ok(out, GO_DONE);
     return true;
 }
 
@@ -41,8 +31,8 @@ bool git_worktree_dirty(const char* repo) {
 }
 
 bool git_branch_create(const char* repo, const char* name, const char* start, bool checkout, GitOpResult* out, Err* err) {
-    if (!git_arg_ok(name)) return bad_arg("branch name", name, out, err);
-    if (start && !git_arg_ok(start)) return bad_arg("start point", start, out, err);
+    if (!git_arg_ok(name)) return git_op_bad_arg("branch name", name, out, err);
+    if (start && !git_arg_ok(start)) return git_op_bad_arg("start point", start, out, err);
     const char* args[6];
     u32 n = 0;
     if (checkout) {
@@ -63,30 +53,30 @@ bool git_branch_create(const char* repo, const char* name, const char* start, bo
 }
 
 bool git_branch_rename(const char* repo, const char* old_name, const char* new_name, GitOpResult* out, Err* err) {
-    if (!git_arg_ok(old_name)) return bad_arg("branch name", old_name, out, err);
-    if (!git_arg_ok(new_name)) return bad_arg("branch name", new_name, out, err);
+    if (!git_arg_ok(old_name)) return git_op_bad_arg("branch name", old_name, out, err);
+    if (!git_arg_ok(new_name)) return git_op_bad_arg("branch name", new_name, out, err);
     const char* args[] = { "branch", "-m", "--", old_name, new_name };
     return run_op(repo, args, ARRAY_COUNT(args), out, err);
 }
 
 bool git_branch_delete(const char* repo, const char* name, bool force, GitOpResult* out, Err* err) {
-    if (!git_arg_ok(name)) return bad_arg("branch name", name, out, err);
+    if (!git_arg_ok(name)) return git_op_bad_arg("branch name", name, out, err);
     const char* args[] = { "branch", force ? "-D" : "-d", "--", name };
     return run_op(repo, args, ARRAY_COUNT(args), out, err);
 }
 
 bool git_branch_delete_remote(const char* repo, const char* remote, const char* name, const GitNetOpts* net,
                               GitOpResult* out, Err* err) {
-    if (!git_arg_ok(name)) return bad_arg("branch name", name, out, err);
+    if (!git_arg_ok(name)) return git_op_bad_arg("branch name", name, out, err);
     char spec[1024];
     const int sn = snprintf(spec, sizeof(spec), ":refs/heads/%s", name);
-    if (sn <= 0 || (u32)sn >= sizeof(spec)) return bad_arg("branch name", name, out, err);     // never a cut name
+    if (sn <= 0 || (u32)sn >= sizeof(spec)) return git_op_bad_arg("branch name", name, out, err);     // never a cut name
     const char* specs[] = { spec };
     return git_push_refspecs(repo, remote, specs, 1, net, out, err);
 }
 
 bool git_switch(const char* repo, const GitSwitchOpts* o, GitOpResult* out, Err* err) {
-    if (!git_arg_ok(o->target)) return bad_arg("switch target", o->target, out, err);
+    if (!git_arg_ok(o->target)) return git_op_bad_arg("switch target", o->target, out, err);
     char new_name[512];
     if (o->kind == GSW_TRACK) {
         const char* n = o->new_name;
@@ -94,7 +84,7 @@ bool git_switch(const char* repo, const GitSwitchOpts* o, GitOpResult* out, Err*
             const char* slash = strchr(o->target, '/');
             n = slash ? slash + 1 : nullptr;
         }
-        if (!git_arg_ok(n) || strlen(n) >= sizeof(new_name)) return bad_arg("branch name", n, out, err);
+        if (!git_arg_ok(n) || strlen(n) >= sizeof(new_name)) return git_op_bad_arg("branch name", n, out, err);
         strcpy_s(new_name, n);
     }
 
@@ -157,6 +147,6 @@ bool git_switch(const char* repo, const GitSwitchOpts* o, GitOpResult* out, Err*
         return false;
     }
     proc_result_free(&r);
-    set_ok(out, stashed ? GO_STASHED : GO_DONE);
+    git_op_ok(out, stashed ? GO_STASHED : GO_DONE);
     return true;
 }

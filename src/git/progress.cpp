@@ -349,6 +349,16 @@ bool git_op_fail(const ProcResult* r, GitOpResult* out, Err* err) {
     return false;
 }
 
+void git_op_ok(GitOpResult* out, u8 outcome) {
+    if (out) *out = { GF_NONE, outcome };
+}
+
+bool git_op_bad_arg(const char* what, const char* s, GitOpResult* out, Err* err) {
+    err_set(err, "invalid %s: '%s'", what, s ? s : "");
+    if (out) *out = { GF_ERROR, GO_DONE };
+    return false;
+}
+
 bool git_arg_ok(const char* s) {
     if (!s || !s[0] || s[0] == '-') return false;
     for (; *s; ++s)

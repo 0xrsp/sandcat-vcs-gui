@@ -3,12 +3,6 @@
 #include <stdio.h>
 #include <string.h>
 
-static bool tag_bad_arg(const char* what, const char* s, GitOpResult* out, Err* err) {
-    err_set(err, "invalid %s: '%s'", what, s ? s : "");
-    if (out) *out = { GF_ERROR, GO_DONE };
-    return false;
-}
-
 static bool tag_run(const GitRun* g, GitOpResult* out, Err* err) {
     ProcResult r;
     if (!git_run(g, &r)) {
@@ -17,13 +11,13 @@ static bool tag_run(const GitRun* g, GitOpResult* out, Err* err) {
         return false;
     }
     proc_result_free(&r);
-    if (out) *out = { GF_NONE, GO_DONE };
+    git_op_ok(out, GO_DONE);
     return true;
 }
 
 bool git_tag_create(const char* repo, const GitTagOpts* o, GitOpResult* out, Err* err) {
-    if (!git_arg_ok(o->name)) return tag_bad_arg("tag name", o->name, out, err);
-    if (o->rev && !git_arg_ok(o->rev)) return tag_bad_arg("revision", o->rev, out, err);
+    if (!git_arg_ok(o->name)) return git_op_bad_arg("tag name", o->name, out, err);
+    if (o->rev && !git_arg_ok(o->rev)) return git_op_bad_arg("revision", o->rev, out, err);
     const bool annotated = o->message && o->message[0];
     const char* args[10];
     u32 n = 0;
@@ -50,7 +44,7 @@ bool git_tag_create(const char* repo, const GitTagOpts* o, GitOpResult* out, Err
 }
 
 bool git_tag_delete(const char* repo, const char* name, GitOpResult* out, Err* err) {
-    if (!git_arg_ok(name)) return tag_bad_arg("tag name", name, out, err);
+    if (!git_arg_ok(name)) return git_op_bad_arg("tag name", name, out, err);
     const char* args[] = { "tag", "-d", "--", name };
     GitRun g = {};
     g.cwd = repo;
@@ -61,20 +55,20 @@ bool git_tag_delete(const char* repo, const char* name, GitOpResult* out, Err* e
 
 bool git_tag_push(const char* repo, const char* remote, const char* name, const GitNetOpts* net, GitOpResult* out,
                   Err* err) {
-    if (!git_arg_ok(name)) return tag_bad_arg("tag name", name, out, err);
+    if (!git_arg_ok(name)) return git_op_bad_arg("tag name", name, out, err);
     char spec[1100];
     const int sn = snprintf(spec, sizeof(spec), "refs/tags/%s:refs/tags/%s", name, name);
-    if (sn <= 0 || (u32)sn >= sizeof(spec)) return tag_bad_arg("tag name", name, out, err);    // never a cut name
+    if (sn <= 0 || (u32)sn >= sizeof(spec)) return git_op_bad_arg("tag name", name, out, err);    // never a cut name
     const char* specs[] = { spec };
     return git_push_refspecs(repo, remote, specs, 1, net, out, err);
 }
 
 bool git_tag_delete_remote(const char* repo, const char* remote, const char* name, const GitNetOpts* net,
                            GitOpResult* out, Err* err) {
-    if (!git_arg_ok(name)) return tag_bad_arg("tag name", name, out, err);
+    if (!git_arg_ok(name)) return git_op_bad_arg("tag name", name, out, err);
     char spec[600];
     const int sn = snprintf(spec, sizeof(spec), ":refs/tags/%s", name);
-    if (sn <= 0 || (u32)sn >= sizeof(spec)) return tag_bad_arg("tag name", name, out, err);
+    if (sn <= 0 || (u32)sn >= sizeof(spec)) return git_op_bad_arg("tag name", name, out, err);
     const char* specs[] = { spec };
     return git_push_refspecs(repo, remote, specs, 1, net, out, err);
 }

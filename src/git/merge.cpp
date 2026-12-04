@@ -10,16 +10,6 @@ const char* k_literal_env[] = { "GIT_LITERAL_PATHSPECS=1" };
 
 bool has(const Vec<char>& v, const char* pat) { return v.data && strstr(v.data, pat); }
 
-void set_ok(GitOpResult* out, u8 outcome) {
-    if (out) *out = { GF_NONE, outcome };
-}
-
-bool bad_arg(const char* what, const char* s, GitOpResult* out, Err* err) {
-    err_set(err, "invalid %s: '%s'", what, s ? s : "");
-    if (out) *out = { GF_ERROR, GO_DONE };
-    return false;
-}
-
 bool run(const char* repo, const char* const* args, u32 n, ProcResult* r, bool literal = false,
          const char* stdin_data = nullptr, u32 stdin_size = 0) {
     GitRun g = {};
@@ -39,7 +29,7 @@ bool run(const char* repo, const char* const* args, u32 n, ProcResult* r, bool l
 bool finish_failed(const char* repo, ProcResult* r, GitOpResult* out, Err* err) {
     if (r->started && !r->cancelled && !r->timed_out && git_fail_classify(r) == GF_ERROR && git_has_unmerged(repo)) {
         proc_result_free(r);
-        set_ok(out, GO_CONFLICTS);
+        git_op_ok(out, GO_CONFLICTS);
         return true;
     }
     git_op_fail(r, out, err);
@@ -51,7 +41,7 @@ bool simple_op(const char* repo, const char* const* args, u32 n, GitOpResult* ou
     ProcResult r;
     if (!run(repo, args, n, &r)) return finish_failed(repo, &r, out, err);
     proc_result_free(&r);
-    set_ok(out, GO_DONE);
+    git_op_ok(out, GO_DONE);
     return true;
 }
 
@@ -81,50 +71,50 @@ bool git_has_unmerged(const char* repo) {
 }
 
 bool git_merge(const char* repo, const char* rev, GitOpResult* out, Err* err) {
-    if (!git_arg_ok(rev)) return bad_arg("revision", rev, out, err);
+    if (!git_arg_ok(rev)) return git_op_bad_arg("revision", rev, out, err);
     const char* args[] = { "merge", "--no-edit", "--", rev };
     ProcResult r;
     if (!run(repo, args, ARRAY_COUNT(args), &r)) return finish_failed(repo, &r, out, err);
     const u8 outcome = merge_outcome(&r);
     proc_result_free(&r);
-    set_ok(out, outcome);
+    git_op_ok(out, outcome);
     return true;
 }
 
 bool git_merge_squash(const char* repo, const char* rev, GitOpResult* out, Err* err) {
-    if (!git_arg_ok(rev)) return bad_arg("revision", rev, out, err);
+    if (!git_arg_ok(rev)) return git_op_bad_arg("revision", rev, out, err);
     const char* args[] = { "merge", "--squash", "--", rev };
     ProcResult r;
     if (!run(repo, args, ARRAY_COUNT(args), &r)) return finish_failed(repo, &r, out, err);
     const u8 outcome = merge_outcome(&r) == GO_UP_TO_DATE ? GO_UP_TO_DATE : GO_MERGED;
     proc_result_free(&r);
-    set_ok(out, outcome);
+    git_op_ok(out, outcome);
     return true;
 }
 
 bool git_merge_update_from_default(const char* repo, const char* remote, const char* default_branch, GitOpResult* out,
                                    Err* err) {
-    if (!git_arg_ok(remote)) return bad_arg("remote", remote, out, err);
-    if (!git_arg_ok(default_branch)) return bad_arg("branch", default_branch, out, err);
+    if (!git_arg_ok(remote)) return git_op_bad_arg("remote", remote, out, err);
+    if (!git_arg_ok(default_branch)) return git_op_bad_arg("branch", default_branch, out, err);
     char ref[1024];
     const int rn = snprintf(ref, sizeof(ref), "refs/remotes/%s/%s", remote, default_branch);
-    if (rn <= 0 || (u32)rn >= sizeof(ref)) return bad_arg("branch", default_branch, out, err);
+    if (rn <= 0 || (u32)rn >= sizeof(ref)) return git_op_bad_arg("branch", default_branch, out, err);
     return git_merge(repo, ref, out, err);
 }
 
 bool git_rebase(const char* repo, const char* onto, GitOpResult* out, Err* err) {
-    if (!git_arg_ok(onto)) return bad_arg("revision", onto, out, err);
+    if (!git_arg_ok(onto)) return git_op_bad_arg("revision", onto, out, err);
     const char* args[] = { "rebase", "--", onto };
     ProcResult r;
     if (!run(repo, args, ARRAY_COUNT(args), &r)) return finish_failed(repo, &r, out, err);
     const bool same = has(r.out, "is up to date") || has(r.err, "is up to date");
     proc_result_free(&r);
-    set_ok(out, same ? GO_UP_TO_DATE : GO_REBASED);
+    git_op_ok(out, same ? GO_UP_TO_DATE : GO_REBASED);
     return true;
 }
 
 bool git_cherry_pick(const char* repo, const char* const* shas, u32 count, bool record_origin, GitOpResult* out, Err* err) {
-    if (!count) return bad_arg("commit list", "", out, err);
+    if (!count) return git_op_bad_arg("commit list", "", out, err);
     Vec<const char*> a = {};
     vec_push(&a, (const char*)"cherry-pick");
     if (record_origin) vec_push(&a, (const char*)"-x");
@@ -132,7 +122,7 @@ bool git_cherry_pick(const char* repo, const char* const* shas, u32 count, bool 
     for (u32 i = 0; i < count; ++i) {
         if (!git_arg_ok(shas[i])) {
             vec_free(&a);
-            return bad_arg("commit", shas[i], out, err);
+            return git_op_bad_arg("commit", shas[i], out, err);
         }
         vec_push(&a, shas[i]);
     }
@@ -142,7 +132,7 @@ bool git_cherry_pick(const char* repo, const char* const* shas, u32 count, bool 
 }
 
 bool git_revert(const char* repo, const char* sha, GitOpResult* out, Err* err) {
-    if (!git_arg_ok(sha)) return bad_arg("commit", sha, out, err);
+    if (!git_arg_ok(sha)) return git_op_bad_arg("commit", sha, out, err);
     // Merge commit? "<sha> <parent> <parent>..."
     const char* q[] = { "rev-list", "--parents", "-n", "1", sha, "--" };
     ProcResult r;
@@ -233,7 +223,7 @@ bool git_seq_abort(const char* repo, u8 op, GitOpResult* out, Err* err) {
         return false;
     }
     proc_result_free(&r);
-    set_ok(out, GO_DONE);
+    git_op_ok(out, GO_DONE);
     return true;
 }
 
