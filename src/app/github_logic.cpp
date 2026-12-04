@@ -31,6 +31,20 @@ bool ghl_pr_compare_url(const GhlPrTarget* t, const char* branch, char* out, u32
 
 // ---- publish ----------------------------------------------------------------------------------------------------------------
 
+u32 ghl_hosts(const GhAuthStatus* s, char (*out)[256], u32 cap) {
+    if (!cap) return 0;
+    u32 n = 0;
+    snprintf(out[n++], 256, "github.com");
+    for (u32 i = 0; s && i < s->accounts.count && n < cap; ++i) {
+        const char* h = gh_auth_str(s, s->accounts.data[i].host);
+        if (!h[0] || strlen(h) >= 256) continue;
+        bool seen = false;
+        for (u32 k = 0; k < n && !seen; ++k) seen = !_stricmp(out[k], h);
+        if (!seen) snprintf(out[n++], 256, "%s", h);
+    }
+    return n;
+}
+
 const char* ghl_repo_name_sanitize(const char* in, char* out, u32 cap) {
     if (!cap) return out;
     u32 n = 0;

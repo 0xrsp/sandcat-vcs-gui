@@ -618,7 +618,50 @@ void cmd_compare_on_github() {
     if (gh_url_encode(b, true, branch, sizeof(branch)) && snprintf(url, sizeof(url), "%s/compare/%s", base, branch) < (int)sizeof(url)) app_open_url(url);
 }
 
+// ---- GitHub host choice (clone / publish) ----------------------------------------------------------------------------
+
+static char s_dev_extra_host[256];      // dev (--open clone-host:<h> / publish-host:<h>): an extra Enterprise host
+
+bool github_host_combo(const char* id, const char* label, char* host, u32 cap) {
+    char hosts[GHL_HOSTS_MAX][256];
+    const GhAuthStatus* auth = repo_gh_auth();
+    u32 n = ghl_hosts(auth, hosts, GHL_HOSTS_MAX - 1);
+    if (s_dev_extra_host[0]) snprintf(hosts[n++], sizeof(hosts[0]), "%s", s_dev_extra_host);
+    bool known = false;
+    for (u32 i = 0; i < n && !known; ++i) known = !_stricmp(hosts[i], host);
+    if (!known) snprintf(host, cap, "github.com");
+    if (n < 2) return false;
+    bool changed = false;
+    if (label) ui_form_label(label);
+    ImGui::SetNextItemWidth(ui_px(280));
+    if (ImGui::BeginCombo(id, host)) {
+        for (u32 i = 0; i < n; ++i) {
+            const bool on = auth && gh_auth_active(auth, hosts[i]);
+            char label[320];
+            snprintf(label, sizeof(label), "%s%s##%u", hosts[i], on ? "" : "  (not signed in)", i);
+            if (ImGui::Selectable(label, !_stricmp(hosts[i], host)) && _stricmp(hosts[i], host)) {
+                snprintf(host, cap, "%s", hosts[i]);
+                changed = true;
+            }
+        }
+        ImGui::EndCombo();
+    }
+    return changed;
+}
+
 bool github_dev_open(const char* name) {
+    if (!strncmp(name, "clone-host:", 11) || !strncmp(name, "publish-host:", 13)) {
+        const bool clone = name[0] == 'c';
+        snprintf(s_dev_extra_host, sizeof(s_dev_extra_host), "%s", name + (clone ? 11 : 13));
+        if (clone) {
+            clone_dialog_open(CLONE_TAB_GITHUB, nullptr);
+            clone_dialog_host(s_dev_extra_host);
+        } else {
+            publish_dialog_open();
+            publish_dialog_host(s_dev_extra_host);
+        }
+        return true;
+    }
     if (!strcmp(name, "signin")) github_sign_in_open("github.com");
     else if (!strcmp(name, "signin-done")) {
         github_sign_in_open("github.com");

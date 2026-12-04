@@ -1,4 +1,5 @@
-// Clone dialog: "GitHub.com" (the signed-in user's repositories through gh, filterable, grouped by owner) or "URL"
+// Clone dialog: "GitHub.com" (the signed-in user's repositories through gh, filterable, grouped by owner; a host
+// selector when gh is also signed in to GitHub Enterprise hosts) or "URL"
 // (any URL / path, or owner/name), the destination folder, progress with cancel. A clone of a GitHub fork gets an
 // "upstream" remote for its parent and asks how the fork will be used.
 #include "app/app.h"
@@ -25,7 +26,10 @@ static bool s_dest_edited;              // the user typed / chose a destination:
 static char s_dest_for[2048];           // the URL the default destination was made for
 static FilterListState s_fl;
 
-// GitHub list (loaded once per dialog open; kept until reopened).
+// GitHub list (loaded once per dialog open and host; kept until reopened). s_host: github.com or an Enterprise host gh
+// is signed in to (the host selector only shows with more than one).
+static char s_host[256] = "github.com";
+static char s_list_host[256];           // host of s_list / the load in flight
 static GhRepoList s_list;
 static bool s_list_loaded, s_list_loading;
 static char s_list_error[512];
@@ -65,7 +69,7 @@ static void list_work(TaskCtx* t) {
 }
 
 static void build_order() {
-    const char* me = signed_in_login("github.com");
+    const char* me = signed_in_login(s_list_host);
     s_order.count = 0;
     s_section_of.count = 0;
     for (u32 i = 0; i < s_list.repos.count; ++i) vec_push(&s_order, i);
@@ -102,6 +106,11 @@ static void build_order() {
 static void list_done(TaskCtx* t) {
     CloneListReq* r = (CloneListReq*)t->user;
     s_list_loading = false;
+    if (_stricmp(r->host, s_host) != 0) {       // the host changed meanwhile: load the new one's list
+        gh_repo_list_free(&r->list);
+        free(r);
+        return;
+    }
     if (t->ok) {
         gh_repo_list_free(&s_list);
         s_list = r->list;
@@ -120,7 +129,8 @@ static void list_load() {
     if (s_list_loading || !g_gh.ok) return;
     CloneListReq* r = (CloneListReq*)calloc(1, sizeof(CloneListReq));
     if (!r) return;
-    snprintf(r->host, sizeof(r->host), "github.com");
+    snprintf(r->host, sizeof(r->host), "%s", s_host);
+    snprintf(s_list_host, sizeof(s_list_host), "%s", s_host);
     const TaskDesc d = { "Loading your GitHub repositories", "", TASK_READ, list_work, list_done, r };
     if (task_start(&d)) s_list_loading = true;
     else free(r);
@@ -266,10 +276,20 @@ static void github_tab(f32 list_h) {
         ImGui::Dummy(ImVec2(0.0f, list_h - ImGui::GetFrameHeight()));
         return;
     }
-    if (!signed_in_login("github.com")) {
-        ui_form_note(BANNER_INFO, "Sign in to GitHub with the GitHub CLI to see your repositories here. You can always clone by URL.");
+    // Enterprise accounts: which host's repositories to list (only drawn with more than one host).
+    const f32 y0 = ImGui::GetCursorPosY();
+    if (github_host_combo("##clone_host", nullptr, s_host, sizeof(s_host))) clone_dialog_host(s_host);
+    if (ImGui::GetCursorPosY() > y0) {
+        list_h = fmaxf(list_h - (ImGui::GetCursorPosY() - y0), ui_px(80));
+        ImGui::Dummy(ImVec2(0.0f, ui_px(2)));
+    }
+    if (!signed_in_login(s_host)) {
+        char text[400], button[300];
+        snprintf(text, sizeof(text), "Sign in to %s with the GitHub CLI to see your repositories here. You can always clone by URL.", s_host);
+        snprintf(button, sizeof(button), "Sign in to %s", s_host);
+        ui_form_note(BANNER_INFO, text);
         ImGui::Dummy(ImVec2(0.0f, ui_px(4)));
-        if (ImGui::Button("Sign in to GitHub.com")) github_sign_in_open("github.com");
+        if (ImGui::Button(button)) github_sign_in_open(s_host);
         ImGui::Dummy(ImVec2(0.0f, list_h - ImGui::GetFrameHeight() * 3.0f));
         return;
     }
@@ -315,7 +335,7 @@ static void github_tab(f32 list_h) {
 void clone_dialog_draw() {
     if (!ui_modal_begin("##clone", "Clone a repository", &s_open, ui_px(640))) return;
     const bool running = s_task != 0;
-    static const char* const tabs[] = { "GitHub.com", "URL" };
+    const char* const tabs[] = { _stricmp(s_host, "github.com") ? "GitHub Enterprise" : "GitHub.com", "URL" };
     u8 tab = s_tab;
     if (running) ImGui::BeginDisabled();
     if (ui_tabs("##clone_tabs", tabs, nullptr, 2, &tab)) s_tab = tab;
@@ -369,6 +389,21 @@ void clone_dialog_draw() {
         clone_start(url);
     }
     ui_modal_end();
+}
+
+void clone_dialog_host(const char* host) {
+    char h[256];
+    snprintf(h, sizeof(h), "%s", host && host[0] ? host : "github.com");     // host may be s_host itself
+    snprintf(s_host, sizeof(s_host), "%s", h);
+    if (!_stricmp(h, s_list_host) && (s_list_loaded || s_list_loading)) return;
+    gh_repo_list_free(&s_list);
+    s_list_loaded = false;
+    s_list_error[0] = 0;
+    s_pick = -1;
+    s_order.count = 0;
+    s_section_of.count = 0;
+    s_section_count = 0;
+    filter_list_reset(&s_fl);
 }
 
 void clone_dev_run(const char* url) {
