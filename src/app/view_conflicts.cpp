@@ -322,7 +322,7 @@ static void file_row(const RepoSnap* s, const GitStatusEntry& e, u32 row, f32 w)
         ImGui::Separator();
         if (ImGui::MenuItem("Mark as resolved", nullptr, false, marks == 0 || is_delete_kind(e.conflict))) run_action(CONFLICT_MARK_RESOLVED, path);
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled) && marks && marks != ~0u && !is_delete_kind(e.conflict))
-            ImGui::SetTooltip("The file still has conflict markers.");
+            theme_tooltip("The file still has conflict markers.");
         ImGui::EndPopup();
     }
     ImGui::PopID();
@@ -427,7 +427,7 @@ void conflicts_content() {
             ImGui::SetCursorScreenPos(ImVec2(rx - ui_px(6) - sw, y));
             if (theme_button(skip)) run_action(CONFLICT_SKIP, nullptr);
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
-                ImGui::SetTooltip(am ? "Leave this patch out and go on with the next one" : "Leave this commit out and go on with the next one");
+                theme_tooltip(am ? "Leave this patch out and go on with the next one" : "Leave this commit out and go on with the next one");
         }
         ImGui::SetCursorScreenPos(ImVec2(rx, y));
         if (!ok) ImGui::BeginDisabled();
@@ -435,7 +435,7 @@ void conflicts_content() {
         if (!ok) ImGui::EndDisabled();
         if (busy) ImGui::EndDisabled();
         if (!ok && !s_task && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-            ImGui::SetTooltip(merge && !s_msg[0] ? "Enter a commit message." : "Resolve every conflicted file first.");
+            theme_tooltip(merge && !s_msg[0] ? "Enter a commit message." : "Resolve every conflicted file first.");
     }
     (void)dl;
 }

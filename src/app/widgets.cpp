@@ -486,11 +486,11 @@ i32 ui_banner(const char* id, u8 kind, const char* text, const char* const* acti
     const f32 drawn = ui_text_ellipsis(dl, tp, text_max, line, ui_col(g_pal.on_surface));
     const bool cut = nl || text_w(line) > text_max;
     if (cut && ImGui::IsMouseHoveringRect(tp, ImVec2(tp.x + drawn, tp.y + ImGui::GetTextLineHeight())) && ImGui::IsWindowHovered()) {
-        ImGui::BeginTooltip();
+        theme_tooltip_begin();
         ImGui::PushTextWrapPos(ImGui::GetFontSize() * 40.0f);
         ImGui::TextUnformatted(text);
         ImGui::PopTextWrapPos();
-        ImGui::EndTooltip();
+        theme_tooltip_end();
     }
     i32 result = -1;
     f32 x = a.x + w - pad - buttons_w + gap;
@@ -680,7 +680,7 @@ u8 ui_progress_button(const char* id, const char* label, ImVec2 size, bool busy,
     dl->AddLine(ImVec2(z.x - xw, a.y + ui_px(4)), ImVec2(z.x - xw, z.y - ui_px(4)), ui_col(g_pal.outline_variant));
     ui_icon(dl, ICON_X, ImVec2(floorf(z.x - xw * 0.5f), floorf(a.y + size.y * 0.5f)), ui_px(11), ui_col(on_x ? g_pal.on_surface : g_pal.on_surface_variant));
     dl->AddRect(a, z, ui_col(g_pal.outline), r, 1.0f);
-    if (on_x) ImGui::SetTooltip("Cancel");
+    if (on_x) theme_tooltip("Cancel");
     return pressed && on_x ? PROGBTN_CANCEL : PROGBTN_NONE;
 }
 
@@ -722,7 +722,7 @@ bool ui_summary_input(const char* id, const char* hint, char* buf, u32 cap, f32 
         const ImU32 col = len <= 50 ? ui_col(g_pal.on_surface_variant) : len <= 72 ? ui_col(g_pal.warn) : ui_col(g_pal.error);
         dl->AddText(ImVec2(floorf(z.x - st.FramePadding.x - text_w(num)), floorf(imin.y + (h - ImGui::GetTextLineHeight()) * 0.5f)), col, num);
         if (on_counter)
-            ImGui::SetTooltip(len <= 50 ? "Great commit summaries contain fewer than 50 characters."
+            theme_tooltip(len <= 50 ? "Great commit summaries contain fewer than 50 characters."
                                         : "Summaries over 50 characters get cut off in many tools (72 at most).\n"
                                           "Place extra information in the description.");
     }
@@ -778,7 +778,7 @@ bool ui_commit_message(CommitMsg* m, const CommitMsgOpts* o) {
     if (!enabled) {
         ImGui::EndDisabled();
         if (!o->busy && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-            ImGui::SetTooltip(!o->can_commit ? "Select the files (or lines) to commit." : "Enter a summary.");
+            theme_tooltip(!o->can_commit ? "Select the files (or lines) to commit." : "Enter a summary.");
     }
     ImGui::PopID();
     return pressed && enabled;

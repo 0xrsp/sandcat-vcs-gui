@@ -2,6 +2,8 @@
 #include "imgui_internal.h"
 #include <windows.h>
 #include <math.h>
+#include <stdarg.h>
+#include <stdio.h>
 #include <string.h>
 #include <wchar.h>
 
@@ -28,7 +30,7 @@ static ImVec4 alpha(ImVec4 c, f32 a) { return ImVec4(c.x, c.y, c.z, a); }
 //   card    panels                       border   control outlines (buttons, inputs)
 //   raised  frames (inputs), popups      text / dim  body and secondary text
 //   title   group box titles             primary  buttons, checks, focus; secondary: selection
-//   ok / warn / error                    series   accent hues (swatches; series[1] = type-change badges)
+//   ok / warn / error                    series   accent hues (series[1] = type-change badges)
 // Diffs: ok = added, error = removed, primary = hunk headers / selection. Badges: warn = modified, ok = added /
 // untracked, error = deleted, primary = renamed / copied.
 namespace {
@@ -41,45 +43,16 @@ struct ThemeDef {
 };
 }  // namespace
 
+// Rows in ThemeMode order after THEME_SYSTEM.
 static const ThemeDef THEMES[] = {
-    { "Light", "light", false,
-      0xF3F3F3, 0xFFFFFF, 0xF7F7F7, 0xE0E0E0, 0x8A8A8A, 0x1F1F1F, 0x5E5E5E, 0x1F1F1F, 0x005FB8, 0x005FB8, 0x0F7B0F, 0x9D5D00, 0xC42B1C,
-      { 0x0E7490, 0x7C3AED, 0xA16207, 0xE11D48, 0xC026D3, 0x2563EB, 0x15803D, 0xEA580C, 0x64748B } },
     { "Dark", "dark", true,
       0x181818, 0x1F1F1F, 0x272727, 0x333333, 0x6E6E6E, 0xE6E6E6, 0xA3A3A3, 0xE6E6E6, 0x4CA2F5, 0x4CA2F5, 0x6CCB5F, 0xE5B33E, 0xFF6B6B,
       { 0x22D3EE, 0xA78BFA, 0xFACC15, 0xFB7185, 0xE879F9, 0x60A5FA, 0x4ADE80, 0xFB923C, 0x94A3B8 } },
-    { "Solarized Dark", "solarized-dark", true,
-      0x00212B, 0x002B36, 0x073642, 0x0E4452, 0x657B83, 0x93A1A1, 0x839496, 0x268BD2, 0x268BD2, 0x6C71C4, 0x859900, 0xB58900, 0xDC322F,
-      { 0x2AA198, 0x6C71C4, 0xB58900, 0xDC322F, 0xD33682, 0x268BD2, 0x859900, 0xCB4B16, 0x839496 } },
-    { "Solarized Light", "solarized-light", false,
-      0xEEE8D5, 0xFDF6E3, 0xF5EFDC, 0xD9D2BC, 0x839496, 0x073642, 0x586E75, 0x268BD2, 0x268BD2, 0x6C71C4, 0x859900, 0xB58900, 0xDC322F,
-      { 0x2AA198, 0x6C71C4, 0xB58900, 0xDC322F, 0xD33682, 0x268BD2, 0x859900, 0xCB4B16, 0x657B83 } },
-    { "Monokai", "monokai", true,
-      0x1E1F1C, 0x272822, 0x3E3D32, 0x3E3D32, 0x75715E, 0xF8F8F2, 0xA6A28C, 0x66D9EF, 0x66D9EF, 0xAE81FF, 0xA6E22E, 0xFD971F, 0xF92672,
-      { 0x66D9EF, 0xAE81FF, 0xE6DB74, 0xF92672, 0xD670D6, 0x7AA6FF, 0xA6E22E, 0xFD971F, 0xA6A28C } },
-    { "Dracula", "dracula", true,
-      0x21222C, 0x282A36, 0x343746, 0x44475A, 0x6272A4, 0xF8F8F2, 0xA4ACCB, 0xBD93F9, 0xBD93F9, 0xFF79C6, 0x50FA7B, 0xFFB86C, 0xFF5555,
-      { 0x8BE9FD, 0xBD93F9, 0xF1FA8C, 0xFF5555, 0xFF79C6, 0x8DA2F7, 0x50FA7B, 0xFFB86C, 0xA4ACCB } },
-    { "Nord", "nord", true,
-      0x272C36, 0x2E3440, 0x3B4252, 0x434C5E, 0x7B88A1, 0xD8DEE9, 0xA3ACBD, 0x88C0D0, 0x88C0D0, 0x81A1C1, 0xA3BE8C, 0xEBCB8B, 0xBF616A,
-      { 0x88C0D0, 0x81A1C1, 0xEBCB8B, 0xBF616A, 0xB48EAD, 0x5E81AC, 0xA3BE8C, 0xD08770, 0x8FBCBB } },
-    { "Gruvbox Dark", "gruvbox-dark", true,
-      0x1D2021, 0x282828, 0x3C3836, 0x3C3836, 0x7C6F64, 0xEBDBB2, 0xA89984, 0xFABD2F, 0xFABD2F, 0x8EC07C, 0xB8BB26, 0xFE8019, 0xFB4934,
-      { 0x8EC07C, 0x83A598, 0xFABD2F, 0xFB4934, 0xD3869B, 0x458588, 0xB8BB26, 0xFE8019, 0x928374 } },
-    { "One Dark", "one-dark", true,
-      0x21252B, 0x282C34, 0x2C313A, 0x3E4451, 0x6E7787, 0xD7DAE0, 0xABB2BF, 0x61AFEF, 0x61AFEF, 0xC678DD, 0x98C379, 0xE5C07B, 0xE06C75,
-      { 0x56B6C2, 0xC678DD, 0xE5C07B, 0xE06C75, 0xD373A9, 0x61AFEF, 0x98C379, 0xD19A66, 0xABB2BF } },
-    { "Catppuccin Mocha", "catppuccin-mocha", true,
-      0x181825, 0x1E1E2E, 0x313244, 0x313244, 0x6C7086, 0xCDD6F4, 0xA6ADC8, 0xCBA6F7, 0xCBA6F7, 0xF5C2E7, 0xA6E3A1, 0xFAB387, 0xF38BA8,
-      { 0x89DCEB, 0xCBA6F7, 0xF9E2AF, 0xF38BA8, 0xF5C2E7, 0x89B4FA, 0xA6E3A1, 0xFAB387, 0x9399B2 } },
-    { "Catppuccin Latte", "catppuccin-latte", false,
-      0xE6E9EF, 0xEFF1F5, 0xDCE0E8, 0xCCD0DA, 0x7C7F93, 0x4C4F69, 0x5C5F77, 0x8839EF, 0x8839EF, 0x1E66F5, 0x40A02B, 0xFE640B, 0xD20F39,
-      { 0x179299, 0x8839EF, 0xDF8E1D, 0xD20F39, 0xEA76CB, 0x1E66F5, 0x40A02B, 0xFE640B, 0x7C7F93 } },
-    { "GitHub Light", "github-light", false,
-      0xF6F8FA, 0xFFFFFF, 0xF6F8FA, 0xD8DEE4, 0x8C959F, 0x1F2328, 0x59636E, 0x1F2328, 0x0969DA, 0x0969DA, 0x1A7F37, 0x9A6700, 0xD1242F,
-      { 0x1B7C83, 0x8250DF, 0x9A6700, 0xCF222E, 0xBF3989, 0x0969DA, 0x1A7F37, 0xBC4C00, 0x6E7781 } },
+    { "Light", "light", false,
+      0xF3F3F3, 0xFFFFFF, 0xF7F7F7, 0xE0E0E0, 0x8A8A8A, 0x1F1F1F, 0x5E5E5E, 0x1F1F1F, 0x005FB8, 0x005FB8, 0x0F7B0F, 0x9D5D00, 0xC42B1C,
+      { 0x0E7490, 0x7C3AED, 0xA16207, 0xE11D48, 0xC026D3, 0x2563EB, 0x15803D, 0xEA580C, 0x64748B } },
 };
-static_assert(ARRAY_COUNT(THEMES) < 255, "ThemeMode is a u8");
+static_assert(ARRAY_COUNT(THEMES) + 1 == THEME_COUNT, "one row per ThemeMode after THEME_SYSTEM");
 
 static f32 luminance(ImVec4 c) {     // WCAG relative luminance
     auto lin = [](f32 v) { return v <= 0.04045f ? v / 12.92f : powf((v + 0.055f) / 1.055f, 2.4f); };
@@ -176,7 +149,7 @@ static BadgeColors make_badge_colors(const Palette& p, bool dark) {
 // ---- theme choice --------------------------------------------------------------------------------------
 
 static ThemeMode s_mode = THEME_SYSTEM;
-static u32 s_cur = 1;                   // effective theme: row in THEMES (Dark until set)
+static u32 s_cur = 0;                   // effective theme: row in THEMES (Dark until set)
 static bool s_changed = false;
 
 // Windows "Choose your app mode" (Settings > Personalization > Colors). Missing value = light.
@@ -187,30 +160,29 @@ static bool system_prefers_dark() {
     return light == 0;
 }
 
-static u32 row_of(ThemeMode t) {        // THEMES row; System resolves to Light or Dark
-    if (t == THEME_SYSTEM) t = system_prefers_dark() ? THEME_DARK : THEME_LIGHT;
-    return (u32)t - 1 < ARRAY_COUNT(THEMES) ? (u32)t - 1 : 0;
+static u32 row_of(ThemeMode t) {        // THEMES row; System resolves to Dark or Light
+    if (t == THEME_SYSTEM || t >= THEME_COUNT) t = system_prefers_dark() ? THEME_DARK : THEME_LIGHT;
+    return (u32)t - 1;
 }
 
 static void set_current(u32 row) {
     if (row != s_cur) { s_cur = row; s_changed = true; }
 }
 
-u32 theme_count() { return 1 + ARRAY_COUNT(THEMES); }
-const char* theme_name(ThemeMode t) { return t == THEME_SYSTEM ? "Follow Windows" : t < theme_count() ? THEMES[t - 1].name : "?"; }
-const char* theme_id(ThemeMode t) { return t == THEME_SYSTEM ? "system" : t < theme_count() ? THEMES[t - 1].id : "system"; }
+const char* theme_name(ThemeMode t) { return t > THEME_SYSTEM && t < THEME_COUNT ? THEMES[t - 1].name : "Follow system"; }
+const char* theme_id(ThemeMode t) { return t > THEME_SYSTEM && t < THEME_COUNT ? THEMES[t - 1].id : "system"; }
 
-bool theme_find(const char* id, ThemeMode* out) {
-    for (u32 i = 0; i < theme_count(); ++i)
-        if (!_stricmp(id, theme_id((ThemeMode)i))) { *out = (ThemeMode)i; return true; }
-    return false;
+ThemeMode theme_find(const char* id) {
+    for (u32 i = 0; i < THEME_COUNT; ++i)
+        if (!_stricmp(id, theme_id((ThemeMode)i))) return (ThemeMode)i;
+    return THEME_SYSTEM;
 }
 
 bool theme_is_dark() { return THEMES[s_cur].dark; }
 ThemeMode theme_mode() { return s_mode; }
 
 void theme_set_mode(ThemeMode mode) {
-    s_mode = mode < theme_count() ? mode : THEME_SYSTEM;
+    s_mode = mode < THEME_COUNT ? mode : THEME_SYSTEM;
     set_current(row_of(s_mode));
 }
 
@@ -230,35 +202,6 @@ static void to_rgb(u32 hex, f32 out[3]) {
 }
 void theme_bg_rgb(f32 out[3]) { to_rgb(THEMES[s_cur].page, out); }
 void theme_text_rgb(f32 out[3]) { to_rgb(THEMES[s_cur].text, out); }
-
-static void draw_swatch(ImDrawList* dl, ImVec2 a, ImVec2 b, const ThemeDef* d) {
-    const f32 r = 2.0f * s_scale, h = b.y - a.y;
-    dl->AddRectFilled(a, b, ImGui::GetColorU32(rgb(d->card)), r);
-    const f32 pad = h * 0.22f, dot = h * 0.16f;
-    dl->AddRectFilled(ImVec2(a.x + pad, a.y + pad), ImVec2(b.x - pad, a.y + pad + h * 0.14f), ImGui::GetColorU32(rgb(d->text)), h * 0.07f);
-    const f32 cy = b.y - pad - dot;
-    dl->AddCircleFilled(ImVec2(a.x + pad + dot, cy), dot, ImGui::GetColorU32(rgb(d->primary)), 12);
-    dl->AddCircleFilled(ImVec2(a.x + pad + dot * 3.6f, cy), dot, ImGui::GetColorU32(rgb(d->series[2])), 12);
-    dl->AddCircleFilled(ImVec2(a.x + pad + dot * 6.2f, cy), dot, ImGui::GetColorU32(rgb(d->series[4])), 12);
-}
-
-f32 theme_swatch(ImDrawList* dl, ImVec2 pos, f32 h, ThemeMode t) {
-    const f32 w = floorf(h * 1.9f);
-    const ImVec2 a(floorf(pos.x), floorf(pos.y)), b(a.x + w, floorf(pos.y + h));
-    if (t == THEME_SYSTEM) {    // Light | Dark
-        const f32 mid = floorf(a.x + w * 0.5f);
-        dl->PushClipRect(a, ImVec2(mid, b.y), true);
-        draw_swatch(dl, a, b, &THEMES[0]);
-        dl->PopClipRect();
-        dl->PushClipRect(ImVec2(mid, a.y), b, true);
-        draw_swatch(dl, a, b, &THEMES[1]);
-        dl->PopClipRect();
-    } else {
-        draw_swatch(dl, a, b, &THEMES[row_of(t)]);
-    }
-    dl->AddRect(a, b, ImGui::GetColorU32(ImGuiCol_Border), 2.0f * s_scale);
-    return w;
-}
 
 // ---- fonts -----------------------------------------------------------------------------
 
@@ -325,15 +268,15 @@ f32 theme_text_height() {
     return roundf(st.FontSizeBase * st.FontScaleMain * st.FontScaleDpi);
 }
 f32 theme_frame_height() { return theme_text_height() + floorf(ImGui::GetStyle().FramePadding.y) * 2.0f; }
-f32 theme_row_height() { return theme_text_height() + theme_px(7); }
+f32 theme_row_height() { return theme_text_height() + theme_px(9); }
 f32 theme_header_height() { return theme_frame_height() + theme_px(6); }
-f32 theme_toolbar_height() { return theme_frame_height() + theme_px(10); }
-f32 theme_tab_height() { return theme_text_height() + theme_px(11); }
+f32 theme_toolbar_height() { return theme_frame_height() + theme_px(11); }
+f32 theme_tab_height() { return theme_text_height() + theme_px(13); }
 f32 theme_banner_height() { return theme_frame_height() + theme_px(4); }
-f32 theme_statusbar_height() { return theme_text_height() + theme_px(8); }
-f32 theme_section_pad() { return theme_px(8); }
-f32 theme_gap() { return theme_px(6); }
-f32 theme_icon_size() { return theme_px(13); }
+f32 theme_statusbar_height() { return theme_text_height() + theme_px(10); }
+f32 theme_section_pad() { return theme_px(9); }
+f32 theme_gap() { return theme_px(7); }
+f32 theme_icon_size() { return theme_px(14); }
 
 f32 theme_int_input_width(u32 digits) {
     const ImGuiStyle& st = ImGui::GetStyle();
@@ -352,16 +295,16 @@ void theme_apply_style(f32 scale) {
     ImGuiStyle& s = ImGui::GetStyle();
     const f32 font_scale_main = s.FontScaleMain;    // the user's zoom survives a theme / DPI change
     s = ImGuiStyle();
-    // Dense power-user metrics (IDE panel feel): 13 px body text, 19 px frames, 3 px item rows (DESIGN.md §10).
-    s.WindowPadding = ImVec2(6, 4);
-    s.FramePadding = ImVec2(6, 3);
-    s.ItemSpacing = ImVec2(6, 3);
-    s.ItemInnerSpacing = ImVec2(4, 3);
-    s.CellPadding = ImVec2(4, 1);
-    s.IndentSpacing = 12;
-    s.ScrollbarSize = 10;
+    // Dense power-user metrics (IDE panel feel): 14 px body text, 22 px frames, 4 px item rows (DESIGN.md §10).
+    s.WindowPadding = ImVec2(7, 5);
+    s.FramePadding = ImVec2(7, 4);
+    s.ItemSpacing = ImVec2(7, 4);
+    s.ItemInnerSpacing = ImVec2(5, 4);
+    s.CellPadding = ImVec2(5, 1);
+    s.IndentSpacing = 14;
+    s.ScrollbarSize = 11;
     s.ScrollbarPadding = 1;
-    s.GrabMinSize = 10;
+    s.GrabMinSize = 11;
     s.TabBarOverlineSize = 2;
     s.TabBarBorderSize = 1;
     s.TabMinWidthShrink = 48;                       // crowded tab bars shrink tabs this far before scrolling
@@ -387,7 +330,7 @@ void theme_apply_style(f32 scale) {
     s.ScaleAllSizes(scale);
     s.FontScaleDpi = scale;
     s.FontScaleMain = font_scale_main;
-    s.FontSizeBase = roundf(THEME_BODY_PX * scale) / scale;    // whole-pixel body text (13 px at 100 %)
+    s.FontSizeBase = roundf(THEME_BODY_PX * scale) / scale;    // whole-pixel body text (14 px at 100 %)
 
     ImVec4* c = s.Colors;
     const ImVec4 none = { 0, 0, 0, 0 };
@@ -560,13 +503,42 @@ void theme_warnings(const char* const* lines, u32 count) {
 
 ImU32 theme_heat(f32 t) { return ImGui::GetColorU32(mix(g_pal.heat_lo, g_pal.heat_hi, t)); }
 
-void theme_help(const char* text) {
-    if (!ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort | ImGuiHoveredFlags_AllowWhenDisabled)) return;
-    ImGui::BeginTooltip();
-    ImGui::PushTextWrapPos(ImGui::GetFontSize() * 26.0f);
-    ImGui::TextUnformatted(text);
+// ImGui has no tooltip padding of its own (tooltips take WindowPadding at Begin), so the helpers push a roomier one
+// around the tooltip window, plus a little spacing between lines.
+static void tooltip_open(bool replace) {
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(theme_px(10), theme_px(7)));
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(theme_px(7), theme_px(3)));
+    ImGui::BeginTooltipEx(replace ? ImGuiTooltipFlags_OverridePrevious : ImGuiTooltipFlags_None, ImGuiWindowFlags_None);
+    ImGui::PushTextWrapPos(ImGui::GetFontSize() * 34.0f);
+}
+
+void theme_tooltip_begin() { tooltip_open(false); }
+
+void theme_tooltip_end() {
     ImGui::PopTextWrapPos();
     ImGui::EndTooltip();
+    ImGui::PopStyleVar(2);
+}
+
+void theme_tooltip(const char* fmt, ...) {
+    char text[2048];
+    va_list args;
+    va_start(args, fmt);
+    vsnprintf(text, sizeof(text), fmt, args);
+    va_end(args);
+    tooltip_open(true);
+    for (const char* p = text;;) {      // one item per line, so ItemSpacing.y separates them
+        const char* nl = strchr(p, '\n');
+        ImGui::TextUnformatted(p, nl ? nl : p + strlen(p));
+        if (!nl) break;
+        p = nl + 1;
+    }
+    theme_tooltip_end();
+}
+
+void theme_help(const char* text) {
+    if (!ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort | ImGuiHoveredFlags_AllowWhenDisabled)) return;
+    theme_tooltip("%s", text);
 }
 
 // ImGui::TableHeadersRow with a taller, vertically centered row (TableHeaderBg strip, dim labels). Headers of

@@ -201,7 +201,7 @@ CommitListResult commit_list_draw(const char* id, const CommitListDesc* d, Commi
                 const f32 is = ui_px(11);
                 ui_icon(dl, ICON_PUSH, ImVec2(floorf(right - is * 0.5f), cy), is, accent ? fg : ui_col(g_pal.primary));
                 over_arrow = hov && ImGui::GetIO().MousePos.x >= right - arrow_w;
-                if (over_arrow) ImGui::SetTooltip("Not pushed yet");
+                if (over_arrow) theme_tooltip("Not pushed yet");
             }
             right -= arrow_w;
             ui_time_short(c->author_time, ago, sizeof(ago));
@@ -227,14 +227,14 @@ CommitListResult commit_list_draw(const char* id, const CommitListDesc* d, Commi
             if (bw > 0.0f) commit_list_badges(dl, it.log, c, x0 + drawn + ui_px(6) + bw, cy, avail * 0.45f);
             if (hov && !over_arrow && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
                 char date[32];
-                ImGui::SetNextWindowSize(ImVec2(fminf(ui_px(520), ImGui::CalcTextSize(subject).x + ui_px(24)), 0.0f));
-                ImGui::BeginTooltip();
+                ImGui::SetNextWindowSize(ImVec2(fminf(ui_px(540), ImGui::CalcTextSize(subject).x + ui_px(28)), 0.0f));
+                theme_tooltip_begin();
                 ImGui::PushTextWrapPos(0.0f);
                 ImGui::TextUnformatted(subject);
                 ImGui::TextColored(g_pal.on_surface_variant, "%s <%s>, %s", git_log_str(it.log, c->author_name),
                                    git_log_str(it.log, c->author_email), commit_list_date(c->author_time, date, sizeof(date)));
                 ImGui::PopTextWrapPos();
-                ImGui::EndTooltip();
+                theme_tooltip_end();
             }
         }
     }

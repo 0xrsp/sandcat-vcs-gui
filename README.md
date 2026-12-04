@@ -37,7 +37,7 @@ Status: in development, see [docs/PLAN.md](docs/PLAN.md). Design: [docs/DESIGN.m
   either version, open in your editor, continue / skip / abort.
 - **GitHub**: publish to your account or an organization (github.com or Enterprise), forks with an `upstream`
   remote, CI check status of the pushed commit, create / open pull requests in the browser.
-- **App**: light / dark / follow Windows plus named themes (Solarized, Dracula, Nord, ...), zoom, keyboard shortcuts
+- **App**: follow system / dark / light theme, zoom, keyboard shortcuts
   for everything (F1 lists them).
 
 <p>

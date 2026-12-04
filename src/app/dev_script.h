@@ -9,6 +9,7 @@
 //   click:<label>                           activate the item with that label (button, menu item, radio, tab, list
 //                                           row, text field ...); "<prefix>*" matches a prefix, "##id" a bare id.
 //                                           Waits until it is drawn (and enabled); inside a modal only its items.
+//   hover:<label>                           move the mouse onto that item (tooltips: then wait:<ms>)
 //   act:<name>[:<arg>]                      a named dev action registered by a view (dev_script_actions.cpp)
 //   open:<name>                             views_dev_open (views.h names) once the repository is ready
 //   view:<steps>                            History tab --view steps ("history,row:0,menu")

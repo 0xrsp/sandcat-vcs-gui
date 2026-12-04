@@ -404,7 +404,7 @@ static void overlay(ImDrawList* dl, bool swipe, ImVec2 a, ImVec2 size) {
         ImGui::SetCursorScreenPos(ImVec2(floorf(cx - sw * 0.5f), cy + lh + gap));
         ImGui::SetNextItemWidth(sw);
         ImGui::SliderFloat("##onion", &s_onion, 0.0f, 1.0f, "");
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip("Fade from the old version (left) to the new one (right)");
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) theme_tooltip("Fade from the old version (left) to the new one (right)");
     }
 }
 

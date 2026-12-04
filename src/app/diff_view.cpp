@@ -389,7 +389,7 @@ static void draw_row_text(ImDrawList* dl, const DiffViewOpts* o, const DiffViewS
         dl->AddLine(ImVec2(c.x - r * 0.7f, c.y + r * 0.7f), ImVec2(c.x + r * 0.7f, c.y - r * 0.7f), mc, 1.4f);
         const ImVec2 mp = ImGui::GetIO().MousePos;
         if (ImGui::IsWindowHovered() && fabsf(mp.x - c.x) <= r + 2.0f && fabsf(mp.y - c.y) <= r + 2.0f)
-            ImGui::SetTooltip("No newline at end of file");
+            theme_tooltip("No newline at end of file");
     }
 }
 

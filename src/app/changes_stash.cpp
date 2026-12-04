@@ -248,7 +248,7 @@ void stash_entry(f32 width) {
     ui_icon(dl, ICON_CHEVRON_RIGHT, ImVec2(floorf(r1.x - pad - ui_px(5)), floorf(r0.y + h * 0.5f)), ui_px(10), ui_col(g_pal.on_surface_variant));
     if (hov && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
         char ago[64];
-        ImGui::SetTooltip("Stashed %s (Ctrl+H)", ui_time_ago(e->time, ago, sizeof(ago)));
+        theme_tooltip("Stashed %s (Ctrl+H)", ui_time_ago(e->time, ago, sizeof(ago)));
     }
 }
 
@@ -300,10 +300,10 @@ void stash_content() {
     if (busy) ImGui::BeginDisabled();
     ImGui::SetCursorScreenPos(ImVec2(a.x + w - pad - rw - ui_px(6) - dw, by));
     if (theme_button("Discard")) stash_discard_ask();
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip("Delete the stashed changes (git stash drop)");
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) theme_tooltip("Delete the stashed changes (git stash drop)");
     ImGui::SetCursorScreenPos(ImVec2(a.x + w - pad - rw, by));
     if (theme_button_primary("Restore")) stash_restore();
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip("Move the changes back into the working directory (git stash pop)");
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) theme_tooltip("Move the changes back into the working directory (git stash pop)");
     if (busy) ImGui::EndDisabled();
     ImGui::SetCursorScreenPos(ImVec2(a.x, a.y + h));
 

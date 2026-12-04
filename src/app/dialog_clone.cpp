@@ -318,7 +318,7 @@ static void github_tab(f32 list_h) {
     ImGui::SetCursorScreenPos(ImVec2(a.x + w - rw, a.y));
     if (ImGui::InvisibleButton("##reload", ImVec2(rw, rw)) && !s_list_loading) list_load();
     const bool hov = ImGui::IsItemHovered();
-    if (hov) ImGui::SetTooltip("Reload the list");
+    if (hov) theme_tooltip("Reload the list");
     ImDrawList* dl = ImGui::GetWindowDrawList();
     dl->AddRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), ui_col(hov ? g_pal.on_surface_variant : g_pal.outline), ImGui::GetStyle().FrameRounding);
     ui_icon(dl, ICON_SYNC, ImVec2(floorf(a.x + w - rw * 0.5f), floorf(a.y + rw * 0.5f)), ui_px(12), ui_col(g_pal.on_surface_variant));

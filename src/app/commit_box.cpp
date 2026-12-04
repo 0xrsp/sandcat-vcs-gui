@@ -299,7 +299,7 @@ void commit_box() {
     ImGui::SetCursorScreenPos(ImVec2(x, y));
     bool co = s_show_coauthors;
     if (theme_tool_toggle("Co-authors", &co)) s_show_coauthors = co;
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip("Add Co-authored-by trailers to the commit message");
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) theme_tooltip("Add Co-authored-by trailers to the commit message");
     ImGui::SameLine();
     const bool can_amend = s && !s->status.initial && s->state.op == GIT_OP_NONE && !s_task;
     bool am = s_amend;
@@ -307,7 +307,7 @@ void commit_box() {
     if (theme_tool_toggle("Amend last commit", &am)) set_amend(am);
     if (!can_amend) ImGui::EndDisabled();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal | ImGuiHoveredFlags_AllowWhenDisabled))
-        ImGui::SetTooltip(can_amend ? "Replace the last commit with this message and the selected changes" : "There is no commit to amend here");
+        theme_tooltip(can_amend ? "Replace the last commit with this message and the selected changes" : "There is no commit to amend here");
     y = ImGui::GetItemRectMax().y;
     if (s_amend && s && amend_pushed(s)) {
         ui_text_ellipsis(dl, ImVec2(x, y + gap()), iw, "Already pushed: amending needs a force push.", ui_col(g_pal.warn));
@@ -333,9 +333,9 @@ void commit_box() {
     ImGui::PopFont();
     if (!enabled) {
         ImGui::EndDisabled();
-        if (!s_task && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", why);
+        if (!s_task && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) theme_tooltip("%s", why);
     } else if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
-        ImGui::SetTooltip("Ctrl+Enter");
+        theme_tooltip("Ctrl+Enter");
     }
     ImGui::PopStyleVar();
     ImGui::PopID();

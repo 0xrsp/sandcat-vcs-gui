@@ -56,7 +56,7 @@ static bool segment(SbCursor* c, const char* id, u8 icon, const char* text, ImU3
         hov = ImGui::IsItemHovered();
         if (hov) {
             c->dl->AddRectFilled(ImVec2(c->x, c->y), ImVec2(c->x + w, c->y + c->h), ui_col(theme_mix(g_pal.page, g_pal.on_surface, 0.08f)));
-            if (tip) ImGui::SetTooltip("%s", tip);
+            if (tip) theme_tooltip("%s", tip);
         }
     }
     f32 x = c->x + pad;

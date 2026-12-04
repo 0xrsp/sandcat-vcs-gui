@@ -200,38 +200,44 @@ static bool check_url_host(const char* url, char* host, u32 cap) {
     return true;
 }
 
-static void checks_popover(ImVec2 pos) {
+bool github_checks_popover(ImVec2 pos, const GhChecks* cs, const char* error, bool loading) {
+    // One scrolling region: the summary + Refresh stay on top, only the list below scrolls; the popup itself never
+    // does (its height is capped to a part of the window and the list gets what is left).
+    const f32 max_h = floorf(ImGui::GetMainViewport()->WorkSize.y * 0.6f);
     ImGui::SetNextWindowPos(pos, ImGuiCond_Always, ImVec2(1.0f, 0.0f));
-    ImGui::SetNextWindowSizeConstraints(ImVec2(ui_px(440), 0.0f), ImVec2(ui_px(440), ui_px(400)));
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(ui_px(12), ui_px(12)));
+    ImGui::SetNextWindowSizeConstraints(ImVec2(ui_px(460), 0.0f), ImVec2(ui_px(460), max_h));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(ui_px(12), ui_px(10)));
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ui_px(8), ui_px(6)));
     ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, ui_px(6));
     ImGui::PushStyleColor(ImGuiCol_Border, theme_is_dark() ? g_pal.outline : g_pal.outline_variant);
-    const bool open = ImGui::BeginPopup("##checks_pop");
+    const bool open = ImGui::BeginPopup("##checks_pop", ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     ImGui::PopStyleColor();
     ImGui::PopStyleVar(3);
-    if (!open) return;
+    if (!open) return false;
     char sum[128];
     const f32 avail = ImGui::GetContentRegionAvail().x;
     ImGui::PushFont(g_fonts.medium, 0.0f);
-    ImGui::TextUnformatted(ghl_checks_summary(&s_checks, sum, sizeof(sum)));
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted(ghl_checks_summary(cs, sum, sizeof(sum)));
     ImGui::PopFont();
-    ImGui::SameLine(avail - ImGui::CalcTextSize("Refresh").x - ImGui::GetStyle().FramePadding.x * 2.0f + ImGui::GetStyle().WindowPadding.x);
-    if (ImGui::SmallButton("Refresh") && !s_checks_loading) s_checks_key[0] = 0;
-    if (s_checks_error[0]) ui_form_note(BANNER_ERROR, s_checks_error);
+    ImGui::SameLine(avail - theme_tool_button_width("Refresh") + ImGui::GetStyle().WindowPadding.x);
+    const bool refresh = theme_tool_button("Refresh") && !loading;
+    if (error && error[0]) ui_form_note(BANNER_ERROR, error);
     ImGui::Separator();
-    ImDrawList* dl = ImGui::GetWindowDrawList();
-    const f32 rh = floorf(ImGui::GetTextLineHeight() * 2.0f + ui_px(10)), w = ImGui::GetContentRegionAvail().x;
+    const f32 rh = floorf(ImGui::GetTextLineHeight() * 2.0f + ui_px(10));
     const i64 now = (i64)_time64(nullptr);
-    const f32 list_h = fminf(rh * (f32)(s_checks.checks.count ? s_checks.checks.count : 1), ui_px(360));
+    const f32 used = ImGui::GetCursorPosY() + ImGui::GetStyle().WindowPadding.y;
+    const f32 list_h = fmaxf(rh, fminf(rh * (f32)(cs->checks.count ? cs->checks.count : 1), max_h - used));
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0.0f, 0.0f));
-    ImGui::BeginChild("##checks_list", ImVec2(w, list_h));
-    for (u32 i = 0; i < s_checks.checks.count; ++i) {
-        const GhCheck& c = s_checks.checks.data[i];
+    ImGui::BeginChild("##checks_list", ImVec2(ImGui::GetContentRegionAvail().x, list_h));
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const f32 w = ImGui::GetContentRegionAvail().x;     // less the list's scrollbar when it has one
+    for (u32 i = 0; i < cs->checks.count; ++i) {
+        const GhCheck& c = cs->checks.data[i];
         const ImVec2 a = ImGui::GetCursorScreenPos();
         ImGui::PushID((int)i);
         // Details URLs come from the check's app (third-party sites): only http(s), and the tooltip names the host.
-        const char* raw_url = gh_checks_str(&s_checks, c.url);
+        const char* raw_url = gh_checks_str(cs, c.url);
         char host[256];
         const char* url = check_url_host(raw_url, host, sizeof(host)) ? raw_url : "";
         if (ImGui::InvisibleButton("##row", ImVec2(w, rh)) && url[0]) app_open_url(url);
@@ -242,20 +248,21 @@ static void checks_popover(ImVec2 pos) {
         ui_icon(dl, outcome_icon(c.outcome), ImVec2(floorf(a.x + ui_px(8) + is * 0.5f), floorf(a.y + rh * 0.5f)), is, ui_col(outcome_color(c.outcome)));
         const f32 tx = a.x + ui_px(8) + is + ui_px(10);
         char dur[32], detail[300];
-        ghl_check_duration(gh_checks_str(&s_checks, c.started_at), gh_checks_str(&s_checks, c.completed_at), now, dur, sizeof(dur));
-        const char* desc = gh_checks_str(&s_checks, c.description);
+        ghl_check_duration(gh_checks_str(cs, c.started_at), gh_checks_str(cs, c.completed_at), now, dur, sizeof(dur));
+        const char* desc = gh_checks_str(cs, c.description);
         snprintf(detail, sizeof(detail), "%s%s%s%s%s", ghl_check_state_text(&c), dur[0] ? " in " : "", dur, desc[0] ? "  \xC2\xB7  " : "", desc);
         const f32 y0 = floorf(a.y + (rh - lh * 2.0f) * 0.5f);
         ImGui::PushFont(g_fonts.medium, 0.0f);
-        ui_text_ellipsis(dl, ImVec2(tx, y0), a.x + w - tx - ui_px(8), gh_checks_str(&s_checks, c.name), ui_col(g_pal.on_surface));
+        ui_text_ellipsis(dl, ImVec2(tx, y0), a.x + w - tx - ui_px(8), gh_checks_str(cs, c.name), ui_col(g_pal.on_surface));
         ImGui::PopFont();
         ui_text_ellipsis(dl, ImVec2(tx, y0 + lh), a.x + w - tx - ui_px(8), detail, ui_col(g_pal.on_surface_variant));
-        if (hov && url[0]) ImGui::SetTooltip("Open the details on %s", host);
+        if (hov && url[0]) theme_tooltip("Open the details on %s", host);
     }
-    if (!s_checks.checks.count) ImGui::TextColored(g_pal.on_surface_variant, "%s", s_checks_loading ? "Loading..." : "No checks ran on this commit.");
+    if (!cs->checks.count) ImGui::TextColored(g_pal.on_surface_variant, "%s", loading ? "Loading..." : "No checks ran on this commit.");
     ImGui::EndChild();
     ImGui::PopStyleVar();
     ImGui::EndPopup();
+    return refresh;
 }
 
 static bool s_pushed;                   // HEAD is on GitHub (checks apply), from the last github_poll_frame
@@ -286,7 +293,7 @@ f32 github_checks_chip(f32 h, bool measure) {
         ImGui::OpenPopup("##checks_pop");
     }
     const f32 w = chip_width(text);
-    checks_popover(ImVec2(a.x + w, a.y + h + ui_px(4)));
+    if (github_checks_popover(ImVec2(a.x + w, a.y + h + ui_px(4)), &s_checks, s_checks_error, s_checks_loading)) s_checks_key[0] = 0;
     return w;
 }
 
@@ -319,9 +326,9 @@ f32 github_account_chip(f32 h, bool measure) {
         else if (auth && !acc) github_sign_in_open(host);
     }
     if (ImGui::IsItemHovered()) {
-        if (!g_gh.ok) ImGui::SetTooltip("GitHub CLI (gh) was not found: GitHub features are off. Click to download it.");
-        else if (acc) ImGui::SetTooltip("Signed in to %s as %s (GitHub CLI)", host, gh_auth_str(auth, acc->login));
-        else if (auth) ImGui::SetTooltip("Not signed in to %s: click to sign in with the GitHub CLI", host);
+        if (!g_gh.ok) theme_tooltip("GitHub CLI (gh) was not found: GitHub features are off. Click to download it.");
+        else if (acc) theme_tooltip("Signed in to %s as %s (GitHub CLI)", host, gh_auth_str(auth, acc->login));
+        else if (auth) theme_tooltip("Not signed in to %s: click to sign in with the GitHub CLI", host);
     }
     return chip_width(text);
 }

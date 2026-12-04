@@ -429,7 +429,7 @@ void history_commit_menu(const HistMenuCtx* m) {
         const bool pushed = snap->has_upstream && !git_str_list_contains(&snap->unpushed, sha);     // as the commit box
         if (ImGui::MenuItem("Amend commit\xE2\x80\xA6", nullptr, false, !pushed && !blocked)) commit_box_amend();
         if (pushed && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-            ImGui::SetTooltip("This commit is already pushed: amend it from the Changes tab (it then needs a force push).");
+            theme_tooltip("This commit is already pushed: amend it from the Changes tab (it then needs a force push).");
         ImGui::Separator();
     }
     if (ImGui::MenuItem("Revert changes in commit", nullptr, false, m->on_head && !blocked)) {
@@ -489,7 +489,7 @@ void history_commit_menu(const HistMenuCtx* m) {
     if (gh || repo_github()->parsed) {
         ImGui::Separator();
         if (ImGui::MenuItem("View on GitHub", nullptr, false, gh && !m->unpushed)) app_open_url(url);
-        if (gh && m->unpushed && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("This commit isn't pushed yet.");
+        if (gh && m->unpushed && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) theme_tooltip("This commit isn't pushed yet.");
     }
 }
 

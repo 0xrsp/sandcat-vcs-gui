@@ -29,6 +29,10 @@ struct AbState {
 // A rounded chip at the cursor (CI checks, account): icon + text, `h` tall; true when clicked. dev label = text.
 f32 chrome_chip_width(const char* text);
 bool chrome_chip(const char* id, u8 icon, ImU32 icon_col, const char* text, ImU32 text_col, f32 h, bool open);
+// The CI checks popover (popup "##checks_pop", opened by the chip), top-right corner at `pos` (github_ui.cpp). True
+// when Refresh was clicked.
+struct GhChecks;
+bool github_checks_popover(ImVec2 pos, const GhChecks* checks, const char* error, bool loading);
 
 f32 actionbar_height();
 // The row at the cursor, `size` wide (its height = actionbar_height). Returns the action clicked this frame.
