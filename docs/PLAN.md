@@ -159,25 +159,54 @@ behaviour, repository settings (DESIGN.md §6.7). Open:
 - Status-only refresh for watcher events (today every file change rebuilds the whole snapshot).
 - F5 doesn't re-poll CI checks of a finished commit (the popover's Refresh does).
 
-## Phase 3 - hardening and polish (parallel, after Phase 2)
+## Phase 3 - hardening and polish (4 workstreams in parallel)
 
-- Big-repo performance pass (status / log / diff on a large clone; virtual lists; no work per frame beyond drawing).
-- Scripted GUI checks (`--keys`-style dev input like peregrine-decomp) for the main flows.
-- Security review: argument handling, paths from git output, untrusted repository content (hooks run as git
-  runs them - by design), gh output.
-- Image diffs (WIC: PNG / JPG / GIF / BMP side by side), word-level diff emphasis if not done.
-- UI polish seen in Phase 2 screenshots: hide the commit box (and the include checkboxes) while conflicts are being
-  resolved - the conflicts view has its own Continue; disabled primary buttons have too little text contrast
-  (theme); replace the `LWGH_DEV_CHANGES` env var with the scripted-input harness once it exists.
-- SSH askpass dialog (DESIGN.md §11), app icon, README with screenshots, debug preset warning-free.
-- `git_branches` asks `%(upstream:track)` for every branch: measure on repos with hundreds of branches.
-- `git_diff_revs_all` (a whole commit / stash as a DiffSet) still buffers all of git's output; per-file `max_bytes`
-  applies after parsing (the one-file runners stop git early via `ProcOpts.max_stdout`). Needs a total cap or a
-  streaming parser.
-- One serial test run hung ~6 min in "remote clone cancel removes partial dir" (test process idle in a kernel wait,
-  no git child left). Likely cause fixed 2026-12-04 in `proc_run` (pending pipe reads are now cancelled with
-  CancelSynchronousIo and the helper threads always joined before handles / buffers go away); 30 reruns passed.
-  If it recurs, the parallel runner fails such a test after 300 s - capture a dump then.
-- History: deep pages cost a walk of the skipped commits (`--skip`: ~0.5 s at 120k without a commit-graph); a
-  boundary-based continuation or `git commit-graph write` advice for huge repos. No graph lane drawing.
-- History: "View on GitHub" for a commit is untested against a live GitHub remote (URL from `gh_url_html`).
+Ownership: P1 owns `app/dev_script.*` (new) and `main_gui.cpp` flags, and may add one-line hooks in views; P2 owns
+`repo.*`, `repo_logic.*`, `history_logic.*` paging and git-layer performance internals; P3 owns fixes in `src/core`,
+`src/git`, `src/gh` and security-relevant app code it finds (small, listed); P4 owns `theme.*`, the view files and
+dialogs for UI fixes, `diff_view.*` (image diffs), assets / README. Overlaps are merged by the orchestrator.
+
+### P1 `dev-script` - scripted GUI input + end-to-end tests
+
+- One `--script "<steps>"` dev harness (replaces `LWGH_DEV_CHANGES`, and subsumes `--view` / `--open` /
+  `--demo-dialog` as step kinds): key chords, typing, named dev actions registered by views (select file / line,
+  open dialog, press a dialog button, switch tab, pick a branch ...), `wait:idle` (tasks + refresh done), `shot:<png>`,
+  `state:<file>` (JSON dump of UI + snapshot state), `exit`. Real input ignored while scripting.
+- End-to-end tests driven from `lw-gh-tests` (spawn the GUI on a temp repo + local bare origin, run a script, check
+  the repo with git): partial commit, amend + undo, discard lines, stash + restore, new branch leave / bring, merge
+  conflict resolve + continue, revert from History, fetch / pull / push / publish branch, clone from a local URL.
+
+### P2 `perf` - big repositories
+
+- Measure and fix on a large clone (e.g. git/git, plus a synthetic 100k-file tree and a repo with ~1000 branches):
+  snapshot refresh cost (7 git calls), status-only refresh for watcher events, `%(upstream:track)` on many branches,
+  watcher churn from build folders (ignored paths), history deep paging (`--skip` walk: boundary continuation),
+  `git_diff_revs_all` total cap / streaming, startup time, idle CPU 0 %, memory. Record numbers in DESIGN.md.
+
+### P3 `security` - review + fixes
+
+- Untrusted inputs end to end: repository content (paths with control characters / `..` / ADS / reserved names /
+  long paths in status / diff / commit lists; `.gitattributes` / config side effects; hooks run as git runs them - by
+  design), git and gh output parsing, URLs from the user and from gh (`ext_open_url` allow-list), editor / shell
+  command templates (no injection), Recycle Bin / delete paths staying inside the repo, settings ini parsing, clone
+  destination handling, credential helper string, environment passed to children. Fix what is found; tests.
+- SSH askpass (DESIGN.md §11): decide + implement a minimal `--askpass` mode or document the limitation.
+
+### P4 `polish` - UI and features
+
+- Hide the commit box and include checkboxes while resolving conflicts; disabled primary button contrast; empty
+  picker sections leave a blank row; conflicted rows without inert checkboxes; `git am` continue / abort.
+- `git_recycle_paths` with an owner window (IFileOperation + sink, ask in-app for non-recyclable items).
+- `commit_box_amend()` for History's "Amend commit"; squash merge prefill from SQUASH_MSG if still needed.
+- F5 re-polls CI checks; sync of one repository doesn't block another repository's sync button.
+- Image diffs (WIC: PNG / JPG / GIF / BMP side by side / swipe), word-level emphasis review.
+- App icon (assets/icon.svg -> .ico via a tools script like ez-pc-bench's make_icon.ps1), README with screenshots
+  (docs/img), Help > About with versions of git / gh.
+- Clone / publish host choice for Enterprise accounts (gh hosts from auth status).
+
+### Not planned yet / notes
+
+- History "View on GitHub" for a commit is untested against a live GitHub remote (URL from `gh_url_html`).
+- Co-authors without GitHub user lookup; one commit draft shared by all repositories; no graph lanes in History.
+- One serial test run hung ~6 min in "remote clone cancel removes partial dir" before the `proc_run` fix
+  (2026-12-04: pending pipe reads cancelled, helper threads always joined); if it recurs, capture a dump.
