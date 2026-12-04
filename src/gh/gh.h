@@ -34,9 +34,11 @@ struct GhRun {
 // CLICOLOR=0.
 bool gh_run(const GhRun* g, ProcResult* r);
 
-// The git credential helper string that makes git ask gh for `host`'s token: `!"C:/.../gh.exe" auth git-credential`.
+// The git credential helper string that makes git ask gh for `host`'s token: `!'C:/.../gh.exe' auth git-credential`.
 // False when gh isn't available.
 bool gh_git_credential(char* out, u32 cap);
+// The same for a given gh.exe path (single-quoted for git's sh, `'` -> `'\''`); false when it doesn't fit.
+bool gh_credential_helper_for(const char* exe, char* out, u32 cap);
 
 // The message of a failed gh run (stderr trimmed, or r->error).
 void gh_error_text(const ProcResult* r, char* out, u32 cap);

@@ -3,6 +3,7 @@
 // the signed-in GitHub user), "open with default program".
 #include "app/app.h"
 #include "app/changes_ui.h"
+#include "app/external.h"
 #include "app/modal.h"
 #include "app/settings.h"
 #include "app/widgets.h"
@@ -283,20 +284,8 @@ void ignore_files(const char* const* paths, u32 count, bool by_extension) {
 // The shell's default program for a working file. Programs and scripts from the repository (AssocIsDangerous: .exe,
 // .bat, .js, .lnk, ...) are refused: opening them would run them.
 void open_default_program(const char* path) {
-    wchar_t w[2048];
-    if (!wide_from_utf8(w, ARRAY_COUNT(w), path)) return;
-    const wchar_t* ext = PathFindExtensionW(w);
-    if (!ext || !ext[0] || AssocIsDangerous(ext)) {
-        ui_error_show("Not opened", "This file type runs as a program or script, so it is not opened with its default program. "
-                                    "Use \"Show in Explorer\" or your editor instead.", nullptr);
-        return;
-    }
-    const HINSTANCE h = ShellExecuteW(nullptr, L"open", w, nullptr, nullptr, SW_SHOWNORMAL);
-    if ((INT_PTR)h <= 32) {
-        char msg[1200];
-        snprintf(msg, sizeof(msg), "Windows has no default program for \"%s\" (error %d).", path, (int)(INT_PTR)h);
-        ui_error_show("Could not open the file", msg, nullptr);
-    }
+    Err e = {};
+    if (!ext_open_default(path, &e)) ui_error_show("Not opened", e.msg, nullptr);
 }
 
 // ---- undo last commit ---------------------------------------------------------------------------------------

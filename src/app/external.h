@@ -11,8 +11,12 @@ bool ext_open_in_editor(const char* path, Err* err);
 bool ext_open_shell(const char* dir, Err* err);
 // Explorer with the file selected (a folder: opened).
 bool ext_show_in_explorer(const char* path, Err* err);
-// http(s) URLs only.
+// The shell's default program for a file (a folder: Explorer). Refuses types that would run (programs, scripts,
+// shortcuts: core/pathsafe.h path_opens_as_program).
+bool ext_open_default(const char* path, Err* err);
+// http(s) URLs only (core/pathsafe.h url_web_safe).
 bool ext_open_url(const char* url, Err* err);
+// Every path above must be absolute and plain (core/pathsafe.h path_abs_safe: no "..", streams, device names).
 // Splits `cmdline` into arguments and substitutes {path}; out[0] = the program. `append_path`: add `path` as the last
 // argument when no argument mentions {path}. Returns the count (0 = empty / too long). The strings live in `buf`.
 u32 ext_split_command(const char* cmdline, const char* path, bool append_path, char* buf, u32 buf_cap, const char** out,

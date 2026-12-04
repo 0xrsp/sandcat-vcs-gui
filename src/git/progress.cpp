@@ -365,3 +365,11 @@ bool git_arg_ok(const char* s) {
         if ((u8)*s < 0x20 || *s == 0x7F) return false;
     return true;
 }
+
+bool git_url_ok(const char* url) {
+    if (!git_arg_ok(url)) return false;
+    while (*url == ' ' || *url == '\t') ++url;
+    // "<transport>::<address>" selects git-remote-<transport>: ext runs the address as a command, fd talks to file
+    // descriptors. Other helpers (https::, persistent-https::, ...) are what their names say.
+    return _strnicmp(url, "ext::", 5) != 0 && _strnicmp(url, "fd::", 4) != 0;
+}

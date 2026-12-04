@@ -34,6 +34,17 @@ bool git_env_init(const char* exe_override) {
     return true;
 }
 
+bool git_cred_host_ok(const char* host) {
+    if (!host || !host[0] || host[0] == '-' || host[0] == '.') return false;
+    u32 n = 0;
+    for (const char* p = host; *p; ++p, ++n) {
+        const char c = *p;
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '.' || c == ':'))
+            return false;
+    }
+    return n <= 253;
+}
+
 bool git_run(const GitRun* g, ProcResult* r) {
     static const char* fixed_args[] = {
         "-c", "core.quotepath=false",
@@ -41,13 +52,33 @@ bool git_run(const GitRun* g, ProcResult* r) {
         "-c", "core.editor=:",
         "-c", "advice.detachedHead=false",
     };
+    // The second group is cleared: inherited from the environment we were started in (a git hook, an alias, a shell
+    // inside another repository) they would point every call at another repository / index / object store or change
+    // how paths and diffs are read. Callers' env entries come later and win (GIT_LITERAL_PATHSPECS=1).
     static const char* fixed_env[] = {
         "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "GIT_PAGER=cat", "PAGER=cat", "GIT_EDITOR=:",
         "GIT_SEQUENCE_EDITOR=:", "LC_ALL=C", "LANGUAGE=C", "GIT_ASKPASS=", "SSH_ASKPASS=",
+        "GIT_DIR=", "GIT_WORK_TREE=", "GIT_INDEX_FILE=", "GIT_OBJECT_DIRECTORY=", "GIT_ALTERNATE_OBJECT_DIRECTORIES=",
+        "GIT_COMMON_DIR=", "GIT_NAMESPACE=", "GIT_PREFIX=", "GIT_SHALLOW_FILE=", "GIT_GRAFT_FILE=",
+        "GIT_REPLACE_REF_BASE=", "GIT_QUARANTINE_PATH=", "GIT_CONFIG=", "GIT_EXTERNAL_DIFF=", "GIT_DIFF_OPTS=",
+        "GIT_LITERAL_PATHSPECS=", "GIT_GLOB_PATHSPECS=", "GIT_NOGLOB_PATHSPECS=", "GIT_ICASE_PATHSPECS=",
+        "GIT_REFLOG_ACTION=",
     };
     char cred_reset[300] = {}, cred_set[1400] = {};
     const u32 n_fixed = ARRAY_COUNT(fixed_args);
     const u32 n_cred = g->cred_host && g->cred_helper ? 4 : 0;
+    if (n_cred) {
+        // The host lands inside a config key and the helper is run by git's shell: refuse anything unexpected, and
+        // never a cut key (it would configure some other key).
+        bool ok = git_cred_host_ok(g->cred_host) && !strpbrk(g->cred_helper, "\r\n");
+        ok = ok && (u32)snprintf(cred_reset, sizeof(cred_reset), "credential.https://%s.helper=", g->cred_host) < sizeof(cred_reset);
+        ok = ok && (u32)snprintf(cred_set, sizeof(cred_set), "credential.https://%s.helper=%s", g->cred_host, g->cred_helper) < sizeof(cred_set);
+        if (!ok) {
+            *r = {};
+            snprintf(r->error, sizeof(r->error), "invalid credential host or helper");
+            return false;
+        }
+    }
     const u32 argc = n_fixed + n_cred + g->arg_count;
     const char** args = (const char**)malloc(sizeof(char*) * (argc ? argc : 1));
     const u32 envc = ARRAY_COUNT(fixed_env) + g->env_count;
@@ -62,8 +93,6 @@ bool git_run(const GitRun* g, ProcResult* r) {
     u32 n = 0;
     for (u32 i = 0; i < n_fixed; ++i) args[n++] = fixed_args[i];
     if (n_cred) {
-        snprintf(cred_reset, sizeof(cred_reset), "credential.https://%s.helper=", g->cred_host);
-        snprintf(cred_set, sizeof(cred_set), "credential.https://%s.helper=%s", g->cred_host, g->cred_helper);
         args[n++] = "-c";
         args[n++] = cred_reset;
         args[n++] = "-c";

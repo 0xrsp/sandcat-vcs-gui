@@ -183,14 +183,16 @@ dialogs for UI fixes, `diff_view.*` (image diffs), assets / README. Overlaps are
   watcher churn from build folders (ignored paths), history deep paging (`--skip` walk: boundary continuation),
   `git_diff_revs_all` total cap / streaming, startup time, idle CPU 0 %, memory. Record numbers in DESIGN.md.
 
-### P3 `security` - review + fixes
+### P3 `security` - review + fixes (done, branch `security`)
 
-- Untrusted inputs end to end: repository content (paths with control characters / `..` / ADS / reserved names /
-  long paths in status / diff / commit lists; `.gitattributes` / config side effects; hooks run as git runs them - by
-  design), git and gh output parsing, URLs from the user and from gh (`ext_open_url` allow-list), editor / shell
-  command templates (no injection), Recycle Bin / delete paths staying inside the repo, settings ini parsing, clone
-  destination handling, credential helper string, environment passed to children. Fix what is found; tests.
-- SSH askpass (DESIGN.md §11): decide + implement a minimal `--askpass` mode or document the limitation.
+Landed: [SECURITY.md](SECURITY.md) (threat model, defences, limitations), `core/pathsafe.*`, hardened launches /
+deletes / `.gitignore` / clone / `git_run` env / credential helper / `gh api`, `tests/test_security.cpp`; askpass
+decided against (DESIGN.md §10). Follow-ups for other owners:
+
+- P2: output caps (or streaming) for `git log` pages, `git_diff_revs_all`, `cat-file blob` and `--paginate` calls
+  (today only the 4 GiB table limit bounds a hostile commit message / blob).
+- P4: show the target host in the CI check row tooltip (details URLs come from third-party CI apps); escape `##`
+  in ImGui labels built from file / branch names (`Ignore all *.x##y files`), or use `###` IDs.
 
 ### P4 `polish` - UI and features
 

@@ -67,15 +67,14 @@ struct RecycleSink final : IFileOperationProgressSink {
 
 bool rc_exists(const wchar_t* w) { return GetFileAttributesW(w) != INVALID_FILE_ATTRIBUTES; }
 
-// repo\path as UTF-16 with backslashes (heap: count paths of up to 4096 characters).
-bool rc_full_path(const char* repo, const char* path, Vec<wchar_t>* out) {
-    char full[4096];
-    if ((u32)snprintf(full, sizeof(full), "%s\\%s", repo, path) >= sizeof(full)) return false;
-    if (!vec_reserve(out, 4096)) return false;
-    if (!wide_from_utf8(out->data, 4096, full)) return false;
+// repo\path as UTF-16 (heap: count paths of up to 4096 characters), checked by git_worktree_path_w.
+bool rc_full_path(const char* repo, const char* path, Vec<wchar_t>* out, Err* err) {
+    if (!vec_reserve(out, 4096)) {
+        err_set(err, "out of memory");
+        return false;
+    }
+    if (!git_worktree_path_w(repo, path, out->data, 4096, err)) return false;
     out->count = (u32)wcslen(out->data);
-    for (u32 i = 0; i < out->count; ++i)
-        if (out->data[i] == L'/') out->data[i] = L'\\';
     return true;
 }
 
@@ -138,8 +137,7 @@ bool git_recycle_paths_ex(const char* repo, const char* const* paths, u32 count,
     }
     u32 left = 0;
     for (u32 i = 0; ok && i < count; ++i) {
-        if (!rc_full_path(repo, paths[i], &full.data[i])) {
-            err_set(err, "path too long: %s", paths[i]);
+        if (!rc_full_path(repo, paths[i], &full.data[i], err)) {
             ok = false;
             break;
         }

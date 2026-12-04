@@ -61,14 +61,25 @@ static bool is_absolute_w(const wchar_t* p) {
     return (p[0] && p[1] == L':' && (p[2] == L'\\' || p[2] == L'/')) || (p[0] == L'\\' && p[1] == L'\\');
 }
 
+// Only real programs run: CreateProcess starts a .bat / .cmd through cmd.exe, which re-parses the whole command line
+// (`&`, `|`, `%` in a file name argument would run commands), so those are never started, not even by full path.
+static bool runnable_ext_w(const wchar_t* name) {
+    const wchar_t* base = name;
+    for (const wchar_t* p = name; *p; ++p)
+        if (*p == L'\\' || *p == L'/') base = p + 1;
+    const wchar_t* dot = wcsrchr(base, L'.');
+    return dot && (!_wcsicmp(dot, L".exe") || !_wcsicmp(dot, L".com"));
+}
+
 // PATH search that never looks in the current directory or the exe's directory (a repository could plant a git.exe).
 static bool find_exe_w(const wchar_t* name, wchar_t* out, u32 cap) {
     if (wcschr(name, L'\\') || wcschr(name, L'/')) {
-        if (!is_absolute_w(name) || !file_exists_w(name)) return false;
+        if (!is_absolute_w(name) || !runnable_ext_w(name) || !file_exists_w(name)) return false;
         return wcsncpy_s(out, cap, name, _TRUNCATE) == 0;
     }
     const bool has_ext = wcschr(name, L'.') != nullptr;
-    static const wchar_t* exts[] = { L".exe", L".com" };    // .bat / .cmd would need cmd.exe quoting rules: not run
+    if (has_ext && !runnable_ext_w(name)) return false;
+    static const wchar_t* exts[] = { L".exe", L".com" };
     wchar_t path[32768];
     if (!GetEnvironmentVariableW(L"PATH", path, ARRAY_COUNT(path))) return false;
     for (wchar_t* ctx = nullptr, *dir = wcstok_s(path, L";", &ctx); dir; dir = wcstok_s(nullptr, L";", &ctx)) {
@@ -87,6 +98,14 @@ static bool find_exe_w(const wchar_t* name, wchar_t* out, u32 cap) {
         }
     }
     return false;
+}
+
+static void not_found(const char* exe, char* out, u32 cap) {
+    const char* dot = exe ? strrchr(exe, '.') : nullptr;
+    if (dot && (!_stricmp(dot, ".bat") || !_stricmp(dot, ".cmd")))
+        snprintf(out, cap, "%s: batch files are not started (only .exe / .com programs)", exe);
+    else
+        snprintf(out, cap, "%s not found", exe ? exe : "(null)");
 }
 
 bool proc_find_exe(const char* name, char* out, u32 cap) {
@@ -119,12 +138,16 @@ static wchar_t* build_env(const char* const* env, u32 count) {
         wvec_append(&blk, e, (u32)wcslen(e) + 1);
     }
     if (cur) FreeEnvironmentStringsW(cur);
+    // The last entry for a name wins ("GIT_X=" from a fixed list, then "GIT_X=1" from the caller): one entry each.
     for (u32 i = 0; i < count; ++i) {
         if (!over[i]) continue;
         const u32 nl = name_len(over[i]);
-        if (over[i][nl] == L'=' && over[i][nl + 1]) wvec_append(&blk, over[i], (u32)wcslen(over[i]) + 1);
-        free(over[i]);
+        bool later = false;
+        for (u32 j = i + 1; j < count && !later; ++j)
+            later = over[j] && name_len(over[j]) == nl && _wcsnicmp(over[j], over[i], nl) == 0;
+        if (!later && over[i][nl] == L'=' && over[i][nl + 1]) wvec_append(&blk, over[i], (u32)wcslen(over[i]) + 1);
     }
+    for (u32 i = 0; i < count; ++i) free(over[i]);
     free(over);
     wvec_push(&blk, 0);
     wvec_push(&blk, 0);
@@ -139,8 +162,10 @@ struct PipeReader {
     Vec<char>* buf;
     void (*cb)(void* user, const char* data, u32 len);
     void* user;
-    u64 max;                    // 0 = no limit; over it: *over = true, reading stops
+    u64 max;                    // 0 = no limit; over it (or out of memory): *over = true, reading stops
     std::atomic<bool>* over;
+    u32 keep;                   // != 0: keep at most this many bytes (head + "[...]" + latest tail), read on
+    bool cut;
 };
 struct PipeWriter {
     HANDLE pipe;
@@ -149,12 +174,55 @@ struct PipeWriter {
 };
 }  // namespace
 
+void proc_append_capped(Vec<char>* b, bool* cut, const char* s, u32 n, u32 cap) {
+    static const char mark[] = "\n[...]\n";
+    const u32 ml = (u32)sizeof(mark) - 1;
+    if (cap < 64) cap = 64;
+    if (!*cut && b->count + n <= cap) {
+        text_append(b, s, n);
+        return;
+    }
+    const u32 head = cap / 2, tail_cap = cap - head - ml;
+    if (!vec_reserve(b, cap + ml + 1)) return;
+    if (!*cut) {
+        // [head bytes][mark][what came after the head so far]
+        if (b->count < head) {
+            const u32 k = head - b->count < n ? head - b->count : n;
+            memcpy(b->data + b->count, s, k);
+            b->count += k;
+            s += k;
+            n -= k;
+        }
+        memmove(b->data + head + ml, b->data + head, b->count - head);
+        memcpy(b->data + head, mark, ml);
+        b->count += ml;
+        *cut = true;
+    }
+    char* tail = b->data + head + ml;
+    const u32 have = b->count - head - ml;
+    if (n >= tail_cap) {
+        memcpy(tail, s + (n - tail_cap), tail_cap);
+        b->count = cap;
+    } else {
+        const u32 keep = have < tail_cap - n ? have : tail_cap - n;
+        memmove(tail, tail + (have - keep), keep);
+        memcpy(tail + keep, s, n);
+        b->count = head + ml + keep + n;
+    }
+    b->data[b->count] = 0;
+}
+
 static DWORD WINAPI reader_thread(void* p) {
     PipeReader* r = (PipeReader*)p;
     char chunk[16384];
     DWORD got = 0;
     while (ReadFile(r->pipe, chunk, sizeof(chunk), &got, nullptr) && got) {
-        text_append(r->buf, chunk, got);
+        if (r->keep) {
+            proc_append_capped(r->buf, &r->cut, chunk, got, r->keep);
+        } else if (!text_append(r->buf, chunk, got) && r->over) {
+            r->over->store(true);       // out of memory / 4 GiB: missing output must not look complete
+            break;
+        }
         if (r->cb) r->cb(r->user, chunk, got);
         if (r->max && r->buf->count > r->max) {
             r->over->store(true);
@@ -193,7 +261,7 @@ bool proc_run(const ProcOpts* o, ProcResult* r) {
     const bool found = wexe && find_exe_w(wexe, exe, ARRAY_COUNT(exe));
     free(wexe);
     if (!found) {
-        snprintf(r->error, sizeof(r->error), "%s not found", o->exe ? o->exe : "(null)");
+        not_found(o->exe, r->error, sizeof(r->error));
         return false;
     }
 
@@ -280,8 +348,9 @@ bool proc_run(const ProcOpts* o, ProcResult* r) {
     CloseHandle(pi.hThread);
 
     std::atomic<bool> over{ false };
-    PipeReader ro = { out_r, &r->out, nullptr, nullptr, o->max_stdout, &over };
-    PipeReader re = { err_r, &r->err, o->on_stderr, o->user, 0, nullptr };
+    PipeReader ro = { out_r, &r->out, nullptr, nullptr, o->max_stdout, &over, 0, false };
+    // stderr is messages and progress: a server streaming "remote:" lines forever must not grow it without bound.
+    PipeReader re = { err_r, &r->err, o->on_stderr, o->user, 0, nullptr, PROC_STDERR_KEEP, false };
     PipeWriter wi = { in_w, o->stdin_data, o->stdin_data ? o->stdin_size : 0 };
     HANDLE threads[3] = {};
     u32 nthreads = 0;
@@ -307,10 +376,12 @@ bool proc_run(const ProcOpts* o, ProcResult* r) {
         }
         if (over.load()) break;
     }
-    if (over.load()) {      // also when the child exited on its own after the reader stopped: output is missing
+    auto set_limited = [&]() {
         r->out_limited = true;
-        snprintf(r->error, sizeof(r->error), "output larger than %llu bytes", (unsigned long long)o->max_stdout);
-    }
+        if (o->max_stdout) snprintf(r->error, sizeof(r->error), "output larger than %llu bytes", (unsigned long long)o->max_stdout);
+        else snprintf(r->error, sizeof(r->error), "output too large (out of memory)");
+    };
+    if (over.load()) set_limited();     // also when the child exited on its own after the reader stopped: output is missing
     if (r->cancelled || r->timed_out || r->out_limited) {
         if (job) TerminateJobObject(job, 1);
         else TerminateProcess(pi.hProcess, 1);
@@ -347,10 +418,7 @@ bool proc_run(const ProcOpts* o, ProcResult* r) {
     if (job) CloseHandle(job);
     text_terminate(&r->out);
     text_terminate(&r->err);
-    if (!r->out_limited && over.load()) {   // the reader stopped after the poll loop ended
-        r->out_limited = true;
-        snprintf(r->error, sizeof(r->error), "output larger than %llu bytes", (unsigned long long)o->max_stdout);
-    }
+    if (!r->out_limited && over.load()) set_limited();      // the reader stopped after the poll loop ended
     return !r->cancelled && !r->timed_out && !r->out_limited && code == 0;
 }
 
@@ -367,7 +435,7 @@ bool proc_spawn(const ProcOpts* o, char* error, u32 cap) {
     const bool found = wexe && find_exe_w(wexe, exe, ARRAY_COUNT(exe));
     free(wexe);
     if (!found) {
-        snprintf(error, cap, "%s not found", o->exe ? o->exe : "(null)");
+        not_found(o->exe, error, cap);
         return false;
     }
     Vec<wchar_t> cmd = {};

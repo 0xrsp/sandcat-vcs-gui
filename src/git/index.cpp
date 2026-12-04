@@ -1,5 +1,6 @@
 #include "git/index.h"
 #include "core/file.h"
+#include "core/pathsafe.h"
 #include "git/git.h"
 #include <windows.h>
 #include <shellapi.h>
@@ -83,17 +84,44 @@ bool apply_patch(const char* repo, const char* const* args, u32 argc, const char
     return true;
 }
 
-// repo\path as UTF-16 with backslashes.
-bool full_path_w(const char* repo, const char* path, wchar_t* out, u32 cap) {
+}  // namespace
+
+bool git_worktree_path_w(const char* repo, const char* rel, wchar_t* out, u32 cap, Err* err) {
+    if (cap) out[0] = 0;
+    if (!repo || !repo[0] || !path_rel_safe(rel)) {
+        err_set(err, "refusing the path \"%s\": it does not name a file inside the working tree", rel ? rel : "");
+        return false;
+    }
     char full[4096];
-    if ((u32)snprintf(full, sizeof(full), "%s\\%s", repo, path) >= sizeof(full)) return false;
-    if (!wide_from_utf8(out, cap, full)) return false;
+    const int n = snprintf(full, sizeof(full), "%s\\%s", repo, rel);
+    if (n <= 0 || (u32)n >= sizeof(full) || !wide_from_utf8(out, cap, full)) {
+        if (cap) out[0] = 0;
+        err_set(err, "path too long: %s", rel);
+        return false;
+    }
     for (wchar_t* c = out; *c; ++c)
         if (*c == L'/') *c = L'\\';
+    u32 len = (u32)wcslen(out);
+    while (len && out[len - 1] == L'\\') out[--len] = 0;       // "dir/" entries
+    // Every folder between the repository and the entry must be a real folder: through a junction / symlink inside
+    // the tree, "a/b.txt" would name a file somewhere else. The entry itself may be a link (it is removed, not
+    // followed).
+    const int wrepo = MultiByteToWideChar(CP_UTF8, 0, repo, -1, nullptr, 0);     // UTF-16 length + 1
+    const u32 repo_len = wrepo > 0 ? (u32)wrepo - 1 : len;
+    for (u32 i = repo_len + 1; i < len; ++i) {
+        if (out[i] != L'\\') continue;
+        out[i] = 0;
+        const DWORD a = GetFileAttributesW(out);
+        out[i] = L'\\';
+        if (a == INVALID_FILE_ATTRIBUTES) break;        // nothing deeper exists
+        if ((a & FILE_ATTRIBUTE_REPARSE_POINT) || !(a & FILE_ATTRIBUTE_DIRECTORY)) {
+            err_set(err, "refusing the path \"%s\": a folder on the way is a link", rel);
+            out[0] = 0;
+            return false;
+        }
+    }
     return true;
 }
-
-}  // namespace
 
 bool git_stage_paths(const char* repo, const char* const* paths, u32 count, Err* err) {
     if (!count) return true;        // never `git add -A` without pathspecs (= everything)
@@ -175,8 +203,7 @@ bool git_recycle_paths(const char* repo, const char* const* paths, u32 count, Er
     Vec<wchar_t> list = {};     // double-NUL-terminated list of full paths
     wchar_t w[4096];
     for (u32 i = 0; i < count; ++i) {
-        if (!full_path_w(repo, paths[i], w, ARRAY_COUNT(w))) {
-            err_set(err, "path too long: %s", paths[i]);
+        if (!git_worktree_path_w(repo, paths[i], w, ARRAY_COUNT(w), err)) {
             vec_free(&list);
             return false;
         }
@@ -275,14 +302,20 @@ bool git_ignore_pattern_for_path(const char* path, char* out, u32 cap) {
 
 bool git_ignore_append(const char* repo, const char* const* patterns, u32 count, Err* err) {
     wchar_t w[4096];
-    if (!full_path_w(repo, ".gitignore", w, ARRAY_COUNT(w))) {
-        err_set(err, "path too long");
-        return false;
-    }
+    if (!git_worktree_path_w(repo, ".gitignore", w, ARRAY_COUNT(w), err)) return false;
+    // A .gitignore checked out as a symlink (core.symlinks) could point anywhere: open the link itself and refuse it,
+    // so appending never writes to a file outside the repository.
     HANDLE h = CreateFileW(w, GENERIC_READ | FILE_APPEND_DATA, FILE_SHARE_READ, nullptr, OPEN_ALWAYS,
-                           FILE_ATTRIBUTE_NORMAL, nullptr);
+                           FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
     if (h == INVALID_HANDLE_VALUE) {
         err_set(err, "cannot open .gitignore (error %lu)", GetLastError());
+        return false;
+    }
+    FILE_ATTRIBUTE_TAG_INFO tag = {};
+    if (!GetFileInformationByHandleEx(h, FileAttributeTagInfo, &tag, sizeof(tag)) ||
+        (tag.FileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY))) {
+        CloseHandle(h);
+        err_set(err, ".gitignore is a link or a folder: not changed");
         return false;
     }
     // Existing content: line style, final newline, patterns already there.
