@@ -152,8 +152,8 @@ FileListResult file_list_draw(const char* id, const FileListDesc* d, FileListSta
                          it.path ? it.path : "", dir_col, name_col);
             ui_status_badge(dl, ImVec2(bx, floorf(a.y + (rh - bs) * 0.5f)), bs, it.badge);
             if (hov && !on_box && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
-                if (it.old_path) ImGui::SetTooltip("%s\n%s from %s", it.path, ui_badge_name(it.badge), it.old_path);
-                else ImGui::SetTooltip("%s\n%s", it.path, ui_badge_name(it.badge));
+                if (it.old_path) theme_tooltip("%s\n%s from %s", it.path, ui_badge_name(it.badge), it.old_path);
+                else theme_tooltip("%s\n%s", it.path, ui_badge_name(it.badge));
             }
         }
     }

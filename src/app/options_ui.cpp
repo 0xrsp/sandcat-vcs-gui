@@ -1,6 +1,7 @@
 // Options dialog (File > Options, Ctrl+,): integrations, git / gh, appearance, diffs, prompts, advanced. Edits
 // g_settings live (saved with the ini).
 #include "app/app.h"
+#include "app/dev_script.h"
 #include "app/external.h"
 #include "app/modal.h"
 #include "app/settings.h"
@@ -127,29 +128,15 @@ static void page_git() {
 
 static void page_appearance() {
     label("Theme");
-    const f32 avail = ImGui::GetContentRegionAvail().x, gap = ui_px(4);
-    const f32 tile_w = floorf((avail - gap) * 0.5f), tile_h = floorf(ImGui::GetTextLineHeight() + ui_px(10));
-    ImDrawList* dl = ImGui::GetWindowDrawList();
-    for (u32 i = 0; i < theme_count(); ++i) {
-        if (i & 1) ImGui::SameLine(0.0f, gap);
-        const ImVec2 a = ImGui::GetCursorScreenPos();
-        ImGui::PushID((int)i);
-        const bool clicked = ImGui::InvisibleButton("##theme", ImVec2(tile_w, tile_h));
-        const bool hov = ImGui::IsItemHovered();
-        ImGui::PopID();
-        const bool on = theme_mode() == (ThemeMode)i;
-        const ImVec2 b(a.x + tile_w, a.y + tile_h);
-        if (on || hov) dl->AddRectFilled(a, b, ui_col(on ? g_pal.secondary_container : theme_mix(g_pal.card, g_pal.on_surface, 0.05f)), ui_px(3));
-        dl->AddRect(a, b, ui_col(on ? g_pal.secondary : g_pal.outline_variant), ui_px(3), 1.0f);
-        const f32 sh = tile_h - ui_px(10);
-        const f32 sw = theme_swatch(dl, ImVec2(a.x + ui_px(5), a.y + ui_px(5)), sh, (ThemeMode)i);
-        dl->AddText(ImVec2(a.x + ui_px(5) + sw + ui_px(8), floorf(a.y + (tile_h - ImGui::GetTextLineHeight()) * 0.5f)),
-                    ui_col(g_pal.on_surface), theme_name((ThemeMode)i));
-        if (clicked) {
-            theme_set_mode((ThemeMode)i);
-            strncpy_s(g_settings.theme, theme_id((ThemeMode)i), _TRUNCATE);
-            settings_dirty();
+    ImGui::SetNextItemWidth(ui_px(180));
+    dev_item_label("Theme");
+    if (ImGui::BeginCombo("##theme", theme_name(theme_mode()))) {
+        for (u32 i = 0; i < THEME_COUNT; ++i) {
+            const bool on = theme_mode() == (ThemeMode)i;
+            if (ImGui::Selectable(theme_name((ThemeMode)i), on)) ui_set_theme((ThemeMode)i);
+            if (on) ImGui::SetItemDefaultFocus();
         }
+        ImGui::EndCombo();
     }
     section_gap();
     label("Zoom");
@@ -214,6 +201,7 @@ void options_draw() {
     for (u32 i = 0; i < ARRAY_COUNT(pages); ++i) {
         const ImVec2 a = ImGui::GetCursorScreenPos();
         ImGui::PushID((int)i);
+        dev_item_label(pages[i]);
         if (ImGui::InvisibleButton("##page", ImVec2(nav_w - ui_px(6), rh))) s_page = i;
         const bool hov = ImGui::IsItemHovered();
         ImGui::PopID();

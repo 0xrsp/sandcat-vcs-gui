@@ -29,6 +29,7 @@ struct DevItem {
     u16 depth;                  // popups being drawn around it (0 = main window)
     bool disabled;
     bool aliased;               // the label came from dev_item_label (kept over ImGui's own)
+    ImVec2 center;              // of its rectangle (hover:)
 };
 // What one frame drew: clickable items, banners, dialog titles (strings in `text`).
 struct DevFrame {
@@ -150,13 +151,13 @@ void dev_note_error_set(const char* title, const char* message) {
 
 // Called by ImGui for every item with an id (IMGUI_ENABLE_TEST_ENGINE, only while g.TestEngineHookItems is set).
 void ImGuiTestEngineHook_ItemAdd(ImGuiContext* ctx, ImGuiID id, const ImRect& bb, const ImGuiLastItemData* item_data) {
-    (void)bb;
     if (!g_dev_script_on || !item_data) {   // null item data: a window registering itself
         return;
     }
     DevFrame* f = cur_frame();
     if (f->items.count >= 100000) return;
-    DevItem it = { id, ~0u, (u16)ctx->BeginPopupStack.Size, (item_data->ItemFlags & ImGuiItemFlags_Disabled) != 0, false };
+    DevItem it = { id, ~0u, (u16)ctx->BeginPopupStack.Size, (item_data->ItemFlags & ImGuiItemFlags_Disabled) != 0, false,
+                   bb.GetCenter() };
     if (s_alias[0]) {
         it.label = add_str(&f->text, s_alias);
         it.aliased = true;
@@ -291,7 +292,7 @@ bool dev_script_load(const char* text, u32 timeout_ms, char* err, u32 cap) {
     for (u32 i = 0; i < s_s.steps.count; ++i) {
         const char* st = s_s.text.data + s_s.steps.data[i];
         const char* colon = strchr(st, ':');
-        static const char* const kinds[] = { "key", "type", "click", "act", "open", "view", "wait", "until", "expect", "state", "shot", "echo" };
+        static const char* const kinds[] = { "key", "type", "click", "hover", "act", "open", "view", "wait", "until", "expect", "state", "shot", "echo" };
         bool known = !strcmp(st, "exit");
         for (u32 k = 0; k < ARRAY_COUNT(kinds) && !known; ++k)
             known = colon && (u32)(colon - st) == strlen(kinds[k]) && !strncmp(st, kinds[k], colon - st);
@@ -369,6 +370,23 @@ static u8 step_click(const char* want) {
     return DEV_DONE;
 }
 
+static u8 step_hover(const char* want) {
+    bool only_disabled = false;
+    i32 i = find_item(want, &only_disabled);
+    if (i < 0 && only_disabled) {           // disabled items have tooltips too
+        const DevFrame* f = last_frame();
+        for (u32 k = 0; k < f->items.count && i < 0; ++k)
+            if (f->items.data[k].label != ~0u && label_matches(f->text.data + f->items.data[k].label, want)) i = (i32)k;
+    }
+    if (i < 0) {
+        snprintf(s_fail, sizeof(s_fail), "no item \"%s\" on screen", want);
+        return DEV_PENDING;
+    }
+    ImGui::GetIO().AddMousePosEvent(last_frame()->items.data[i].center.x, last_frame()->items.data[i].center.y);
+    s_s.settle = 2;
+    return DEV_DONE;
+}
+
 static u8 step_act(const char* spec) {
     char name[128];
     const char* colon = strchr(spec, ':');
@@ -422,6 +440,7 @@ static u8 run_step(const char* st) {
     }
     if (is("wait")) return step_wait(arg);
     if (is("click")) return step_click(arg);
+    if (is("hover")) return step_hover(arg);
     if (is("act")) return step_act(arg);
     if (is("open")) return step_open(arg);
     if (is("view")) return step_view(arg);

@@ -3,6 +3,7 @@
 #include "app/chrome.h"
 #include "app/diff_view.h"
 #include "app/file_list.h"
+#include "app/github_logic.h"
 #include "app/hotkeys.h"
 #include "app/icons.h"
 #include "app/modal.h"
@@ -254,14 +255,50 @@ static void sel_all(const DiffFile* f, Vec<u8>* v, bool on) {
 
 // ---- toolbar row, status bar, navigation ---------------------------------------------------------------------------
 
+// Sample CI checks through the real parser (a check-runs page as GitHub sends it).
+static GhChecks s_checks;
+static bool s_checks_open;          // --demo-dialog checks
+static const GhChecks* demo_checks() {
+    if (s_checks.checks.count) return &s_checks;
+    static const char json[] =
+        R"J({"total_count":16,"check_runs":[)J"
+        R"J({"name":"lint","status":"completed","conclusion":"failure","details_url":"https://ci.example.com/run/1",)J"
+        R"J("started_at":"2026-12-04T09:00:00Z","completed_at":"2026-12-04T09:00:41Z","output":{"title":"3 warnings treated as errors"}},)J"
+        R"J({"name":"tests (windows-latest)","status":"in_progress","details_url":"https://ci.example.com/run/2"},)J"
+        R"J({"name":"tests (windows-2022)","status":"queued","details_url":"https://ci.example.com/run/3"},)J"
+        R"J({"name":"build (release)","status":"completed","conclusion":"success","started_at":"2026-12-04T09:00:00Z","completed_at":"2026-12-04T09:03:12Z","details_url":"https://ci.example.com/run/4"},)J"
+        R"J({"name":"build (debug)","status":"completed","conclusion":"success","started_at":"2026-12-04T09:00:00Z","completed_at":"2026-12-04T09:04:05Z","details_url":"https://ci.example.com/run/5"},)J"
+        R"J({"name":"build (arm64)","status":"completed","conclusion":"success","started_at":"2026-12-04T09:00:00Z","completed_at":"2026-12-04T09:05:30Z","details_url":"https://ci.example.com/run/6"},)J"
+        R"J({"name":"clang-tidy","status":"completed","conclusion":"success","started_at":"2026-12-04T09:00:00Z","completed_at":"2026-12-04T09:01:50Z","output":{"title":"No findings"}},)J"
+        R"J({"name":"format","status":"completed","conclusion":"success","started_at":"2026-12-04T09:00:00Z","completed_at":"2026-12-04T09:00:09Z"},)J"
+        R"J({"name":"docs","status":"completed","conclusion":"success","started_at":"2026-12-04T09:00:00Z","completed_at":"2026-12-04T09:00:35Z"},)J"
+        R"J({"name":"package","status":"completed","conclusion":"success","started_at":"2026-12-04T09:00:00Z","completed_at":"2026-12-04T09:02:14Z"},)J"
+        R"J({"name":"security scan","status":"completed","conclusion":"success","started_at":"2026-12-04T09:00:00Z","completed_at":"2026-12-04T09:06:02Z","output":{"title":"0 alerts"}},)J"
+        R"J({"name":"license check","status":"completed","conclusion":"success","started_at":"2026-12-04T09:00:00Z","completed_at":"2026-12-04T09:00:12Z"},)J"
+        R"J({"name":"perf (bigtree)","status":"completed","conclusion":"success","started_at":"2026-12-04T09:00:00Z","completed_at":"2026-12-04T09:09:44Z"},)J"
+        R"J({"name":"e2e (scripted GUI)","status":"completed","conclusion":"success","started_at":"2026-12-04T09:00:00Z","completed_at":"2026-12-04T09:07:20Z"},)J"
+        R"J({"name":"spell check","status":"completed","conclusion":"skipped"},)J"
+        R"J({"name":"deploy preview","status":"completed","conclusion":"neutral","output":{"title":"Only on main"}})J"
+        R"J(]})J";
+    Err err = {};
+    gh_checks_parse_runs(json, (u32)strlen(json), &s_checks, &err);
+    gh_checks_finish(&s_checks);
+    return &s_checks;
+}
+
 static f32 demo_chips(f32 h, bool measure) {
-    const char* checks = "2 of 3 checks passed";
+    char checks[128];
+    ghl_checks_summary(demo_checks(), checks, sizeof(checks));
     const char* account = "octocat";
     const f32 gap = ui_px(6), total = chrome_chip_width(checks) + gap + chrome_chip_width(account);
     if (measure || s_no_repo) return s_no_repo ? chrome_chip_width(account) : total;
     const ImVec2 p = ImGui::GetCursorScreenPos();
-    if (chrome_chip("##checks", ICON_CI, ui_col(g_pal.warn), checks, ui_col(g_pal.on_surface_variant), h, false)) app_todo("CI checks in the demo");
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("build (windows-latest): passed\ntests: passed\nlint: running");
+    const bool open = ImGui::IsPopupOpen("##checks_pop");
+    if (chrome_chip("##checks", ICON_CI, ui_col(g_pal.error), checks, ui_col(g_pal.on_surface_variant), h, open) || s_checks_open) {
+        s_checks_open = false;
+        ImGui::OpenPopup("##checks_pop");
+    }
+    github_checks_popover(ImVec2(p.x + chrome_chip_width(checks), p.y + h + ui_px(4)), demo_checks(), "", false);
     ImGui::SetCursorScreenPos(ImVec2(p.x + chrome_chip_width(checks) + gap, p.y));
     chrome_chip("##account", ICONX_USER, ui_col(g_pal.on_surface_variant), account, ui_col(g_pal.on_surface), h, false);
     return total;
@@ -561,6 +598,7 @@ void demo_init(const char* dialog) {
     else if (!strcmp(dialog, "branch-list")) nav_focus(NAV_BRANCHES);
     else if (!strcmp(dialog, "history")) g_app.tab = TAB_HISTORY;
     else if (!strcmp(dialog, "welcome")) s_no_repo = true;
+    else if (!strcmp(dialog, "checks")) s_checks_open = true;
     else if (!strcmp(dialog, "huge")) { s_list.selected = 19; s_list.scroll_to_selected = true; }
     else if (!strcmp(dialog, "binary")) { s_list.selected = 17; s_list.scroll_to_selected = true; }
     else if (!strcmp(dialog, "large")) { s_list.selected = 18; s_list.scroll_to_selected = true; }
@@ -573,6 +611,7 @@ void demo_free() {
     vec_free(&s_large.text);
     vec_free(&s_sel_sample);
     vec_free(&s_sel_huge);
+    gh_checks_free(&s_checks);
     diff_view_free(&s_dv);
 }
 

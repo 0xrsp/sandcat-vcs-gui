@@ -255,7 +255,7 @@ static bool link(ImDrawList* dl, ImVec2 pos, const char* text, const char* toolt
     if (hov) {
         ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
         dl->AddRectFilled(ImVec2(pos.x, floorf(pos.y + ts.y)), ImVec2(pos.x + ts.x, floorf(pos.y + ts.y) + 1.0f), col);
-        if (tooltip) ImGui::SetTooltip("%s", tooltip);
+        if (tooltip) theme_tooltip("%s", tooltip);
     }
     return pressed;
 }
@@ -286,7 +286,7 @@ static void draw_header(HistDetailView* v, f32 w) {
         ImGui::SetCursorScreenPos(ImVec2(sx - ui_px(3), y));
         if (ImGui::InvisibleButton("##body_fold", ImVec2(cs, lh))) s_body_open = !s_body_open;
         const bool hov = ImGui::IsItemHovered();
-        if (hov) ImGui::SetTooltip(s_body_open ? "Hide the message body" : "Show the message body");
+        if (hov) theme_tooltip(s_body_open ? "Hide the message body" : "Show the message body");
         ui_icon(dl, s_body_open ? ICON_CHEVRON_DOWN : ICON_CHEVRON_RIGHT, ImVec2(floorf(sx - ui_px(3) + cs * 0.5f), floorf(y + lh * 0.5f)), ui_px(10),
                 hov ? fg : dim);
         sx += cs;
@@ -298,7 +298,7 @@ static void draw_header(HistDetailView* v, f32 w) {
     ImGui::InvisibleButton("##subject", ImVec2(fmaxf(fminf(ImGui::CalcTextSize(shown).x, subj_max), 1.0f), lh));
     ui_text_ellipsis(dl, ImVec2(sx, y), subj_max, shown, fg);
     ImGui::PopFont();
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal) && ImGui::CalcTextSize(shown).x > subj_max) ImGui::SetTooltip("%s", shown);
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal) && ImGui::CalcTextSize(shown).x > subj_max) theme_tooltip("%s", shown);
     if (ImGui::BeginPopupContextItem("##subject_menu")) {
         if (ImGui::MenuItem("Copy message")) ImGui::SetClipboardText(git_log_str(log, c->message));
         if (ImGui::MenuItem("Copy SHA")) ImGui::SetClipboardText(d->sha);
@@ -334,11 +334,11 @@ static void draw_header(HistDetailView* v, f32 w) {
     if (ImGui::IsMouseHoveringRect(ImVec2(tx, y), ImVec2(x, y + lh))) {
         char adate[32];
         if (other || c->author_time != c->committer_time)
-            ImGui::SetTooltip("Authored %s by %s <%s>\nCommitted %s by %s <%s>", commit_list_date(c->author_time, adate, sizeof(adate)), author,
+            theme_tooltip("Authored %s by %s <%s>\nCommitted %s by %s <%s>", commit_list_date(c->author_time, adate, sizeof(adate)), author,
                               git_log_str(log, c->author_email), commit_list_date(c->committer_time, date, sizeof(date)), committer,
                               git_log_str(log, c->committer_email));
         else
-            ImGui::SetTooltip("%s\n%s <%s>", commit_list_date(c->committer_time, date, sizeof(date)), author, git_log_str(log, c->author_email));
+            theme_tooltip("%s\n%s <%s>", commit_list_date(c->committer_time, date, sizeof(date)), author, git_log_str(log, c->author_email));
     }
     sep();
     // Short sha with a copy button.
@@ -352,7 +352,7 @@ static void draw_header(HistDetailView* v, f32 w) {
         ImGui::SetCursorScreenPos(ImVec2(x + ui_px(3), y));
         if (ImGui::InvisibleButton("##copy_sha", ImVec2(is + ui_px(4), lh))) ImGui::SetClipboardText(d->sha);
         const bool hov = ImGui::IsItemHovered();
-        if (hov) ImGui::SetTooltip("Copy the full SHA");
+        if (hov) theme_tooltip("Copy the full SHA");
         // Two overlapping squares = "copy".
         const ImU32 col = hov ? fg : dim;
         const f32 bx = x + ui_px(5), by = floorf(y + (lh - is) * 0.5f), q = floorf(is * 0.72f);
@@ -390,7 +390,7 @@ static void draw_header(HistDetailView* v, f32 w) {
         }
         text(lead, dim);
         if (c->parent_count > 1 && ImGui::IsMouseHoveringRect(ImVec2(x - ImGui::CalcTextSize(lead).x, y), ImVec2(x, y + lh)))
-            ImGui::SetTooltip("Merge commit: changes are shown against the first parent.");
+            theme_tooltip("Merge commit: changes are shown against the first parent.");
         ImGui::PushFont(g_fonts.mono, 0.0f);
         for (u32 i = 0; i < c->parent_count; ++i) {
             const char* p = git_commit_parent(log, c, i);

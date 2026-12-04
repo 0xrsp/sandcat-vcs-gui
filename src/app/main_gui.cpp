@@ -2,13 +2,13 @@
 // Shell modeled on peregrine-decomp / ez-pc-bench src/app/main_gui.cpp (theme, title bar colors, DPI, frame pacing);
 // the window contents are behind app/ui.h.
 //
-// Dev flags (never saved): --ini <file> (settings file), --no-ini (none), --theme <id>,
+// Dev flags (never saved): --ini <file> (settings file), --no-ini (none), --theme system|dark|light,
 // --shot <file.png> (PNG of the window after the first frames settle), --exit (quit after --shot), --repo <path>
 // (add + select a repository for this run), --demo (sample data, no ini unless --ini), --demo-dialog <name>,
 // --split (split diffs for this run), --shot-after <ms> (the shot no earlier than this), --view <steps> (History tab
 // dev hooks: "history,row:3,menu", "compare:main,compare-ahead", ... see view_history.cpp), --script "<steps>" /
 // --script-file <path> + --script-timeout <ms> (scripted input for end-to-end tests, app/dev_script.h; the exit code
-// is the script's), --size <w>x<h> (window size in 100 % pixels instead of the saved / default 1100 x 680; the
+// is the script's), --size <w>x<h> (window size in 100 % pixels instead of the saved / default 1200 x 750; the
 // minimum 760 x 480 still applies).
 #include "app/dev_script.h"
 #include "app/image_view.h"
@@ -345,7 +345,7 @@ static bool initial_rect(RECT* r, bool* maximized) {
     }
     RECT work = {};
     SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
-    int w = (int)((s_size_w ? s_size_w : 1100) * s_dpi_scale), h = (int)((s_size_h ? s_size_h : 680) * s_dpi_scale);
+    int w = (int)((s_size_w ? s_size_w : 1200) * s_dpi_scale), h = (int)((s_size_h ? s_size_h : 750) * s_dpi_scale);
     if (w > (work.right - work.left) * 9 / 10) w = (work.right - work.left) * 9 / 10;
     if (h > (work.bottom - work.top) * 9 / 10) h = (work.bottom - work.top) * 9 / 10;
     r->left = work.left + (work.right - work.left - w) / 2;
@@ -423,10 +423,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
         const i32 idx = settings_add_repo(repo_arg);
         if (idx >= 0) g_settings.selected_repo = idx;
     }
-    ThemeMode theme = THEME_SYSTEM;
-    theme_find(g_settings.theme, &theme);
-    if (theme_arg[0]) theme_find(theme_arg, &theme);
-    theme_set_mode(theme);
+    const ThemeMode saved_theme = theme_find(g_settings.theme);     // unknown ids (old named themes): system
+    strncpy_s(g_settings.theme, theme_id(saved_theme), _TRUNCATE);
+    theme_set_mode(theme_arg[0] ? theme_find(theme_arg) : saved_theme);
     theme_take_change();
 
     s_dpi_scale = ImGui_ImplWin32_GetDpiScaleForMonitor(MonitorFromPoint(POINT{ 0, 0 }, MONITOR_DEFAULTTOPRIMARY));

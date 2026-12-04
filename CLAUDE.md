@@ -50,18 +50,18 @@ Conventions follow `K:\source\peregrine-decomp` (and its origin `K:\source\ez-pc
   (never the user's). Tests that need the network or a GitHub login are skipped unless `LWGH_ONLINE=1`.
   Must pass before committing finished work.
 - Verify with the CLI: `build/release/lw-gh-cli.exe help` lists commands (`env`, `status <repo>`, `log <repo>`, ...).
-- GUI: `build/release/lw-gh-gui.exe`. Dev flags: `--repo <path>`, `--theme <id>`, `--ini <file>` / `--no-ini`,
+- GUI: `build/release/lw-gh-gui.exe`. Dev flags: `--repo <path>`, `--theme system|dark|light`, `--ini <file>` / `--no-ini`,
   `--shot <file.png> --exit` (PNG of the window after the first frames settle; scripted runs use no ini and ignore
   real input), `--demo` (sample data through the real widgets), `--demo-dialog <name>` (options, error, confirm,
-  shortcuts, about, repo-list, branch-list, welcome, history, huge, binary, large), `--split`, `--shot-after <ms>`
+  shortcuts, about, repo-list, branch-list, welcome, history, checks, huge, binary, large), `--split`, `--shot-after <ms>`
   (no shot before then: lets a test change files while the GUI runs), `--view <steps>` (History tab with a real
   `--repo`: `history,row:3,menu`, `dialog:reset`, `filter:text`, `compare:<branch>,compare-ahead`, `stash:0`, ...),
   `--open <name>` (a real dialog / popup once the `--repo` is open: clone, publish, settings, branch-list (the
   navigation filter), nav-menu:branches/main, nav-stash:0, sync-progress, ...; names in `src/app/views.h`; pair it
-  with `--shot-after 2500`), `--size <w>x<h>` (window size in 100 % px; default 1100x680, min 760x480),
+  with `--shot-after 2500`), `--size <w>x<h>` (window size in 100 % px; default 1200x750, min 760x480),
   `--script "<steps>"` /
   `--script-file <path>` (scripted input, syntax in `src/app/dev_script.h`: `wait:idle; click:Create branch;
-  type:topic; Ctrl+Enter; act:changes.select:a.txt; act:nav.activate:branches/main; expect:branch=main;
+  hover:Fetch*; type:topic; Ctrl+Enter; act:changes.select:a.txt; act:nav.activate:branches/main; expect:branch=main;
   state:s.json; shot:x.png; exit`; exit code 0 /
   2 failed / 3 timeout; the end-to-end tests in `tests/test_e2e*.cpp` use it). Screenshots: capture only the app window
   (PrintWindow), never the whole screen; write them to the session scratchpad, not the repo.

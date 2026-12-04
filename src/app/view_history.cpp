@@ -258,10 +258,10 @@ static void filter_row() {
         s_filter_time = timer_now();
     if (ImGui::IsItemActive() && (ImGui::IsKeyPressed(ImGuiKey_DownArrow, false) || ImGui::IsKeyPressed(ImGuiKey_Enter, false)))
         s_list.take_focus = true;
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip("Message, author name / email or SHA (Ctrl+F)");
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) theme_tooltip("Message, author name / email or SHA (Ctrl+F)");
     ImGui::SameLine();
     if (theme_tool_button(label)) cmd_compare_branch();
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Compare the current branch with another one (Ctrl+Shift+B)");
+    if (ImGui::IsItemHovered()) theme_tooltip("Compare the current branch with another one (Ctrl+Shift+B)");
     ImGui::PopStyleVar();
     const f32 y = a.y + h;
     ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(a.x, y - 1.0f), ImVec2(a.x + w, y), ImGui::GetColorU32(ImGuiCol_Border));

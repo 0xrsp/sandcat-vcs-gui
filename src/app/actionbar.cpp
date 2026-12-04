@@ -96,8 +96,8 @@ static bool draw_button(const AbButton& b, bool labels, bool enabled, f32 x, f32
     if (hov && !ImGui::IsPopupOpen("##ab_force")) {
         char keys[48] = {};
         if (b.cmd < CMD_COUNT) cmd_keys(b.cmd, keys, sizeof(keys));
-        if (keys[0]) ImGui::SetTooltip("%s  (%s)", b.tip, keys);
-        else ImGui::SetTooltip("%s", b.tip);
+        if (keys[0]) theme_tooltip("%s  (%s)", b.tip, keys);
+        else theme_tooltip("%s", b.tip);
     }
     return pressed && enabled;
 }

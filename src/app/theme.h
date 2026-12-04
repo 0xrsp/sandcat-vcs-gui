@@ -1,9 +1,8 @@
 #pragma once
-// Themes ported from ez-pc-bench (src/app/theme.*): plain Light / Dark (neutral grays, one blue accent) plus named
-// color schemes (Solarized, Monokai, Dracula, Nord, ...), Inter + Cascadia Mono, 1 px outlined controls, small
-// radii. One static table in theme.cpp; each row maps the scheme's published colors onto the palette roles below.
-// Diff colors (g_diffc) and file status badge colors (g_badge) are derived from the same rows, so every scheme
-// colors diffs consistently.
+// Theme ported from ez-pc-bench (src/app/theme.*): plain Dark / Light (neutral grays, one blue accent), Inter +
+// Cascadia Mono, 1 px outlined controls, small radii. One static table in theme.cpp; each row maps its colors onto
+// the palette roles below. Diff colors (g_diffc) and file status badge colors (g_badge) are derived from the same
+// rows, so both themes color diffs consistently.
 #include "core/types.h"
 #include "imgui.h"
 
@@ -14,7 +13,7 @@ struct ThemeFonts {
 };
 extern ThemeFonts g_fonts;
 
-constexpr u32 THEME_SERIES = 9;     // accent hues per theme (swatches, a few badge colors)
+constexpr u32 THEME_SERIES = 9;     // accent hues per theme (a few badge colors)
 
 // Color roles of the current theme.
 struct Palette {
@@ -61,13 +60,12 @@ extern BadgeColors g_badge;
 void theme_load_fonts();                    // Inter from the exe's resources (Segoe UI fallback), Cascadia Mono
 void theme_apply_style(f32 dpi_scale);      // uses the current theme
 
-// Theme choice: 0 = follow Windows (plain Light or Dark from the app mode), 1 = Light, 2 = Dark, then the named
-// themes (theme_count() in all). Saved in the ini by id ("system", "light", "dark", "solarized-dark", ...).
-enum ThemeMode : u8 { THEME_SYSTEM, THEME_LIGHT, THEME_DARK };     // values past THEME_DARK: named themes
-u32 theme_count();
-const char* theme_name(ThemeMode t);        // "Follow Windows", "Light", "Solarized Dark", ...
-const char* theme_id(ThemeMode t);          // "system", "light", "solarized-dark", ...
-bool theme_find(const char* id, ThemeMode* out);    // by id, case-insensitive
+// Theme choice: follow Windows' app mode (Dark or Light), Dark, Light. Saved in the ini by id ("system", "dark",
+// "light"); an unknown id (e.g. a removed named theme) means "system".
+enum ThemeMode : u8 { THEME_SYSTEM, THEME_DARK, THEME_LIGHT, THEME_COUNT };
+const char* theme_name(ThemeMode t);        // "Follow system", "Dark", "Light"
+const char* theme_id(ThemeMode t);          // "system", "dark", "light"
+ThemeMode theme_find(const char* id);       // by id, case-insensitive; THEME_SYSTEM when unknown
 bool theme_is_dark();                       // the effective theme: title bar mode
 ThemeMode theme_mode();
 void theme_set_mode(ThemeMode mode);        // takes effect between frames (theme_take_change)
@@ -75,8 +73,6 @@ void theme_system_changed();                // call on WM_SETTINGCHANGE "Immersi
 bool theme_take_change();                   // true once after the effective theme changed
 void theme_bg_rgb(f32 out[3]);              // page color (window clear / title bar)
 void theme_text_rgb(f32 out[3]);            // body text color (title bar text)
-// Small preview of theme `t` at `pos`, `h` tall (menu entries). Returns the width.
-f32 theme_swatch(ImDrawList* dl, ImVec2 pos, f32 h, ThemeMode t);
 
 ImVec4 theme_mix(ImVec4 a, ImVec4 b, f32 t);    // a + (b - a) * t, alpha too
 ImU32 theme_mix_u32(ImVec4 a, ImVec4 b, f32 t);
@@ -88,21 +84,21 @@ f32 theme_scale();                          // DPI scale of the last theme_apply
 // One place for the sizes the panes share (DESIGN.md §10 "density"). All are whole pixels for the current DPI *
 // zoom; the values in comments are at 100 %. Names are stable: the layout (layout.*, toolbar, nav, status bar) and
 // the views size their strips with them instead of their own constants.
-constexpr f32 THEME_BODY_PX = 13.0f;        // body text (Inter) at 100 %
-constexpr f32 THEME_MONO_MULT = 1.0f;       // diffs / git messages: Cascadia Mono at body size (13 px)
+constexpr f32 THEME_BODY_PX = 14.0f;        // body text (Inter) at 100 %
+constexpr f32 THEME_MONO_MULT = 1.0f;       // diffs / git messages: Cascadia Mono at body size (14 px)
 f32 theme_px(f32 v);                        // v (100 % pixels) * DPI * zoom, rounded (= ui_px)
 f32 theme_mono_size();                      // PushFont(g_fonts.mono, theme_mono_size())
-f32 theme_text_height();                    // body line height: 13
-f32 theme_frame_height();                   // one control (input, button, toggle): 19
-f32 theme_row_height();                     // list rows (files, commits, branches, nav items): 20
-f32 theme_header_height();                  // pane header strips (diff header, list header, detail toolbar): 25
-f32 theme_toolbar_height();                 // the main action toolbar: 29
-f32 theme_tab_height();                     // tab strips (Changes / History, compare tabs): 24
-f32 theme_banner_height();                  // one-line banners / note strips: 23
-f32 theme_statusbar_height();               // status bar: 21
-f32 theme_section_pad();                    // horizontal inset of pane content (rows, headers, boxes): 8
-f32 theme_gap();                            // gap between controls on one row: 6
-f32 theme_icon_size();                      // inline icons in rows and strips: 13
+f32 theme_text_height();                    // body line height: 14
+f32 theme_frame_height();                   // one control (input, button, toggle): 22
+f32 theme_row_height();                     // list rows (files, commits, branches, nav items): 23
+f32 theme_header_height();                  // pane header strips (diff header, list header, detail toolbar): 28
+f32 theme_toolbar_height();                 // the main action toolbar: 33
+f32 theme_tab_height();                     // tab strips (Changes / History, compare tabs): 27
+f32 theme_banner_height();                  // one-line banners / note strips: 26
+f32 theme_statusbar_height();               // status bar: 24
+f32 theme_section_pad();                    // horizontal inset of pane content (rows, headers, boxes): 9
+f32 theme_gap();                            // gap between controls on one row: 7
+f32 theme_icon_size();                      // inline icons in rows and strips: 14
 f32 theme_int_input_width(u32 digits);      // an InputInt with its - / + buttons that shows `digits` digits
 
 bool theme_button_primary(const char* label);   // filled primary
@@ -116,6 +112,12 @@ void theme_progress(f32 fraction, f32 height, f32 width = -FLT_MIN);  // linear 
 // One warning banner, one line per warning.
 void theme_warnings(const char* const* lines, u32 count);
 ImU32 theme_heat(f32 t);                        // 0 = low (green) .. 1 = high (red)
+// Tooltips: every tooltip goes through these (not ImGui::SetTooltip / BeginTooltip) so they share the roomier
+// padding, line spacing and wrap width. theme_tooltip replaces any tooltip shown this frame (as SetTooltip); one
+// line per '\n'. theme_tooltip_begin / _end wrap custom content (as BeginTooltip / EndTooltip).
+void theme_tooltip(const char* fmt, ...) IM_FMTARGS(1);
+void theme_tooltip_begin();
+void theme_tooltip_end();
 // Wrapped tooltip for the item just drawn (also when it is disabled), after a short hover delay.
 void theme_help(const char* text);
 // ImGui::TableHeadersRow, a little taller and with dim labels; no hover fill unless the table is sortable.

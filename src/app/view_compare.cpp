@@ -212,7 +212,7 @@ static void picker_row(const RepoSnap* s) {
     const bool xh = ImGui::IsItemHovered();
     if (xh) {
         dl->AddRectFilled(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), ui_col(theme_mix(g_pal.card, g_pal.on_surface, 0.08f)), r);
-        ImGui::SetTooltip("Back to the history");
+        theme_tooltip("Back to the history");
     }
     ui_icon(dl, ICON_X, ImVec2(floorf(b1.x + ui_px(4) + xs * 0.5f), floorf(b0.y + h * 0.5f)), ui_px(10),
             ui_col(xh ? g_pal.on_surface : g_pal.on_surface_variant));
@@ -342,11 +342,11 @@ static void merge_box(const RepoSnap* s, const char* text, f32 h) {
     ImGui::SetCursorScreenPos(ImVec2(a.x + pad, y));
     const bool squash = ImGui::Button("Squash and merge", ImVec2(half, ImGui::GetFrameHeight()));
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_DelayNormal))
-        ImGui::SetTooltip("Stage the changes of %s on %s as one change to commit", s_branch, cur);
+        theme_tooltip("Stage the changes of %s on %s as one change to commit", s_branch, cur);
     ImGui::SetCursorScreenPos(ImVec2(a.x + pad + half + gap, y));
     const bool rebase = ImGui::Button("Rebase\xE2\x80\xA6", ImVec2(half, ImGui::GetFrameHeight()));
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_DelayNormal))
-        ImGui::SetTooltip("Rebase %s onto %s", cur, s_branch);
+        theme_tooltip("Rebase %s onto %s", cur, s_branch);
     ImGui::PopStyleColor(4);
     ImGui::EndDisabled();
     if (merge) confirm(s, HOP_MERGE);

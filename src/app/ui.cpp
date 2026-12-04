@@ -256,30 +256,25 @@ static void menu_item(u8 cmd, bool checked = false) {
     if (ImGui::MenuItem(g_cmds[cmd].name, cmd_keys(cmd, keys, sizeof(keys)), checked, cmd_enabled(cmd))) cmd_run(cmd);
 }
 
+void ui_set_theme(ThemeMode t) {
+    theme_set_mode(t);
+    strncpy_s(g_settings.theme, theme_id(t), _TRUNCATE);
+    settings_dirty();
+}
+
 static void theme_menu() {
     if (!ImGui::BeginMenu("Theme")) return;
-    const f32 h = ImGui::GetTextLineHeight();
-    for (u32 i = 0; i < theme_count(); ++i) {
-        ImGui::PushID((int)i);
-        const ImVec2 p = ImGui::GetCursorScreenPos();
-        char label[80];
-        snprintf(label, sizeof(label), "        %s", theme_name((ThemeMode)i));
-        if (ImGui::MenuItem(label, nullptr, theme_mode() == (ThemeMode)i)) {
-            theme_set_mode((ThemeMode)i);
-            strncpy_s(g_settings.theme, theme_id((ThemeMode)i), _TRUNCATE);
-            settings_dirty();
-        }
-        theme_swatch(ImGui::GetWindowDrawList(), ImVec2(p.x, p.y + 1.0f), h - 2.0f, (ThemeMode)i);
-        ImGui::PopID();
-    }
+    for (u32 i = 0; i < THEME_COUNT; ++i)
+        if (ImGui::MenuItem(theme_name((ThemeMode)i), nullptr, theme_mode() == (ThemeMode)i)) ui_set_theme((ThemeMode)i);
     ImGui::EndMenu();
 }
 
 static void draw_menu() {
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ui_px(10), ui_px(6)));
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(ui_px(7), ui_px(3)));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(ui_px(9), ui_px(6)));     // the menus' popups
     if (!ImGui::BeginMainMenuBar()) {
-        ImGui::PopStyleVar(2);
+        ImGui::PopStyleVar(3);
         return;
     }
     if (ImGui::BeginMenu("File")) {
@@ -358,7 +353,7 @@ static void draw_menu() {
         ImGui::EndMenu();
     }
     ImGui::EndMainMenuBar();
-    ImGui::PopStyleVar(2);
+    ImGui::PopStyleVar(3);
 }
 
 // ---- small app dialogs --------------------------------------------------------------------------------------
@@ -418,7 +413,7 @@ static void about_tool(const char* name, bool ok, const u32 version[3], const ch
 
 static void about_link(const char* label, const char* url) {
     if (ImGui::TextLink(label)) app_open_url(url);
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip("%s", url);
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) theme_tooltip("%s", url);
 }
 
 static void about_dialog() {

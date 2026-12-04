@@ -264,7 +264,7 @@ unless there is input (1 s grace) or background work (10 fps for progress). No d
 ### 6.6 Layout (three panes, workstream L)
 
 A dense power-user layout instead of Desktop's three big dropdown buttons: everything common is one click away,
-nothing hides behind a picker popup. Default window 1100 x 680 (100 % pixels, DPI-scaled, at most 90 % of the work
+nothing hides behind a picker popup. Default window 1200 x 750 (100 % pixels, DPI-scaled, at most 90 % of the work
 area), minimum 760 x 480 (`WM_GETMINMAXINFO`).
 
 ```
@@ -374,7 +374,8 @@ snapshot.
   loaded once per sha and re-polled every 45 s only while pending and the window is in the foreground
   (`ghl_checks_due`); F5 loads them again (also finished ones) together with the pull request. Nothing ran -> no
   indicator. The popover lists name, state, duration and opens details URLs (http / https only; the tooltip names
-  the host: they come from third-party CI apps).
+  the host: they come from third-party CI apps). Its summary + Refresh stay on top and only the list scrolls (one
+  scrollbar; the popover is at most 60 % of the window tall). `--demo-dialog checks` shows it with sample runs.
 - **Pull requests**: the open PR of the branch is looked up (read task) when the branch or its remote sha changes and
   shown as a "#N" chip; Ctrl+R opens it, else the compare URL (`ghl_pr_target`: forks with behaviour "parent" target
   the parent's default branch, everything else origin's). An unpublished branch asks to publish first.
@@ -446,6 +447,8 @@ snapshot.
     menu items, radios, tabs, text fields), preferring the deepest popup and never an item behind an open modal. Custom
     widgets drawn with `InvisibleButton("##id")` name their item with `dev_item_label(text)` (toolbar buttons, tabs,
     banners' / empty states' actions, file list and filter list rows). `##id` labels match bare ids, `prefix*` a prefix.
+    `hover:<label>` moves the mouse (`io.AddMousePosEvent`) to the center of the match (disabled ones too), for tooltip
+    shots (`hover:Fetch*; wait:1500; shot:tip.png`); the hidden scripted window never takes the real cursor.
   - Named actions (`dev_script_actions.cpp`, `DEV_ACTION(fn, "name")` self-registration) cover what isn't a labelled
     item: selecting a changed file / diff lines by text, including / excluding files, discard-lines, commands by menu
     text, switching branches, navigation rows (`nav.activate` = double-click, `nav.click`, `nav.menu` by
@@ -715,6 +718,16 @@ snapshot.
   each with its own header strip, filter, cursor and scrolling. Reason: the user asked for it; a long branch / tag
   list no longer pushes the repositories out of view, and filtering one does not hide the other. Ctrl+T / Ctrl+B
   focus the respective panel's filter.
+- 2026-12-04 - Size, tooltips, themes (supersedes the numbers of "Density"): the dense layout read too small, so
+  everything is ~10-15 % larger at 100 %: body text and Cascadia Mono 14 px, FramePadding 7,4 (22 px controls),
+  ItemSpacing 7,4, WindowPadding 7,5, scrollbar 11 px; `theme_row_height` 23, `theme_header_height` 28,
+  `theme_toolbar_height` 33, `theme_tab_height` 27, `theme_banner_height` 26, `theme_statusbar_height` 24,
+  `theme_section_pad` 9, `theme_gap` 7, `theme_icon_size` 14; default window 1200 x 750. ImGui has no tooltip padding
+  of its own (tooltips take WindowPadding at Begin), so every tooltip goes through `theme_tooltip` /
+  `theme_tooltip_begin` (10,7 padding, 3 px between lines, wrapped at 34 em) instead of `ImGui::SetTooltip`; the main
+  menus' popups get 9,6. Themes are only "Follow system", "Dark" and "Light" (a combo in Options, three items in
+  View > Theme): the named color schemes (Solarized, Monokai, Dracula, Nord, Gruvbox, ...) were dropped as unasked-for
+  surface; an ini / `--theme` id that no longer exists means "system".
 
 ## 11. Open questions
 
