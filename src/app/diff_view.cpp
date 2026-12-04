@@ -201,6 +201,9 @@ static void placeholder(const char* id, const DiffViewOpts* o, ImVec2 size) {
     } else if (f->old_mode && f->new_mode && f->old_mode != f->new_mode) {
         snprintf(text, sizeof(text), "File mode changed from %06o to %06o.", f->old_mode, f->new_mode);
         ui_empty_state(ICON_FILE, "Only the file mode changed", text, nullptr, 0);
+    } else if (f->status == DFS_RENAMED || f->status == DFS_COPIED) {
+        snprintf(text, sizeof(text), "From %s", diff_str(f, f->old_path));
+        ui_empty_state(ICON_FILE, f->status == DFS_RENAMED ? "Renamed without changes" : "Copied without changes", text, nullptr, 0);
     } else if (f->status == DFS_ADDED || f->status == DFS_UNTRACKED) {
         ui_empty_state(ICON_FILE, "This file is empty", nullptr, nullptr, 0);
     } else if (f->status == DFS_DELETED) {
@@ -590,6 +593,28 @@ void diff_view_draw(const char* id, const DiffViewOpts* o, DiffViewState* st, Im
     const bool focused = ImGui::IsWindowFocused();
     if ((focused || hovered) && !ImGui::GetIO().WantTextInput && ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_C)) copy_text(f, st);
     if (focused && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) st->has_sel = false;
+    if (hovered && ImGui::IsMouseReleased(ImGuiMouseButton_Right)) {
+        st->menu_row = st->hover_row;
+        st->menu_side = st->hover_side;
+        ImGui::OpenPopup("##dvctx");
+    }
+    if (ImGui::BeginPopup("##dvctx")) {
+        const bool has_text = st->has_sel && !(st->sel_anchor_row == st->sel_caret_row && st->sel_anchor_col == st->sel_caret_col);
+        if (ImGui::MenuItem(has_text ? "Copy" : "Copy line", "Ctrl+C", false, has_text || st->menu_row >= 0)) {
+            const i32 hr = st->hover_row;
+            const u8 hs = st->hover_side;
+            st->hover_row = st->menu_row;
+            st->hover_side = st->menu_side;
+            copy_text(f, st);
+            st->hover_row = hr;
+            st->hover_side = hs;
+        }
+        if (o->context_menu) {
+            ImGui::Separator();
+            o->context_menu(o->user, st->menu_row >= 0 ? side_line(st, (u32)st->menu_row, st->menu_side) : DIFF_VIEW_NONE);
+        }
+        ImGui::EndPopup();
+    }
     ImGui::SetCursorPos(ImVec2(0, 0));
     ImGui::Dummy(ImVec2(content_w, total_h));
 

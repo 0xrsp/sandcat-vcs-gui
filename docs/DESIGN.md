@@ -148,7 +148,16 @@ set of selected `+` / `-` lines. Commit = rebuild the index for exactly that sel
 4. `git commit -F - --cleanup=whitespace` with the message on stdin.
 
 Discarding selected lines is the inverse: a patch of only the selected lines applied with `git apply -R` to the
-working tree. Whole-file discards of untracked files go to the Recycle Bin, never a hard delete.
+working tree. Whole-file discards of untracked files go to the Recycle Bin, never a hard delete (on drives without a
+Recycle Bin - network / removable - the confirmation says so and asks for "Delete permanently" explicitly).
+
+Selections across refreshes (`app/changes_logic.*`): the store keeps per path the include state (all / none /
+partial), and for partial files the diff the line bits refer to plus its content hash. A refresh re-diffs the shown
+file and every partial one; an equal hash keeps the selection as is, a changed diff carries it over line by line
+(removed lines by old line number + text, added lines by text + n-th occurrence; new lines follow the majority of the
+old selection). The commit task re-diffs every partial file on the worker and refuses when a hash differs, so line
+indices from an older diff can never stage the wrong lines; after a commit what is left starts fully included.
+With "hide whitespace" the shown diff is a separate read-only `-w` diff (no line selection / discard).
 
 ### 6.5 GUI architecture
 
@@ -185,6 +194,16 @@ layout (§6.6).
   handlers + key chords; menus print from it), `tasks.*`, widgets (`widgets.*` small ones, `file_list.*`,
   `diff_view.*`, `filter_list.*`, `modal.*` incl. the error dialog), `options_ui.cpp`, `external.*` (editor / shell /
   Explorer / browser via `proc_spawn`), `demo.*` (`--demo`: sample data through the real widgets).
+  Changes tab: `view_changes.cpp` (list + diff + context menus + banners), `commit_box.cpp`, `changes_dialogs.cpp`
+  (discard / identity / ignore / undo), `changes_stash.cpp`, `view_conflicts.cpp`, shared through `changes_ui.h`;
+  their git work is in `changes_logic.*` / `conflicts_logic.*` (no ImGui, compiled into the tests by
+  `cmake/tests_changes.cmake`). Scripted screenshots can drive them with `LWGH_DEV_CHANGES` (view_changes.cpp).
+- **Conflicts**: shown instead of the diff while a merge / rebase / cherry-pick / revert is in progress or unmerged
+  files exist (stash restore), unless the user picked a non-conflicted file. Sides are named by branch, never
+  "ours / theirs": merge = current branch / the merged branch (MERGE_MSG), rebase = the branch rebased onto (branch
+  at `onto`) / the branch being rebased (`head_name`), cherry-pick / revert = current branch / the commit, stash
+  pop = current branch / the stash. Text conflicts without markers count as resolved and are staged by Continue;
+  delete conflicts need a choice.
 - **Diff view**: rows are precomputed per file (unified: one per line; split: context on both sides, a removed run
   paired with the following added run, empty filler cells); only visible rows are drawn, and only the visible
   columns of each line are expanded (tabs, control characters), so 100k-line files and very long lines cost the same
@@ -321,6 +340,12 @@ given in 100 %-pixels (`ui_px`).
   resulting image is emitted as `-x \ No newline` + `+x` (it gains a newline instead of running into the next line).
 - `git update-ref -d HEAD` would delete HEAD itself on a detached HEAD; undoing a root commit deletes the branch ref
   (`symbolic-ref HEAD`) with the old sha as a guard.
+- A conflicted `git stash pop` leaves no state file in the git dir (no operation "in progress"), only unmerged index
+  entries, and keeps the stash; `git checkout --theirs` there means the stashed version.
+- MERGE_MSG of a conflicted merge ends in `# Conflicts:` comment lines; commits use `--cleanup=whitespace`, so the
+  merge message box strips '#' lines before committing.
+- `ShellExecute "open"` on a repository file runs it when it is a program or script: "Open with default program"
+  refuses `AssocIsDangerous` types.
 
 ## 10. Decision log
 
@@ -345,6 +370,9 @@ given in 100 %-pixels (`ui_px`).
 - 2026-12-04 - Commits and annotated tags use `--cleanup=whitespace`, not `strip`: there is no comment template in
   a GUI, and `strip` silently drops message lines starting with `#` ("#123 fixes ...").
 - 2026-12-04 - One `GitIdentity` (git/config.h); commit.h reuses it (two same-named structs = silent ODR corruption).
+- 2026-12-04 - Changes selections: kept by path, carried over changed diffs line by line, verified by diff hash on the
+  worker at commit / discard time (refuse instead of guessing). Non-recyclable drives are detected up front
+  (GetDriveType: only fixed local drives have a Recycle Bin) and get an explicit in-app "Delete permanently".
 
 ## 11. Open questions
 

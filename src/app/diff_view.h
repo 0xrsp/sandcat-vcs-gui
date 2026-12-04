@@ -26,6 +26,9 @@ struct DiffViewOpts {
     u32 tab_size;                   // 0 = g_settings.diff_tab_size
     void (*show_anyway)(void* user);    // too-large placeholder button (null = none)
     void* user;
+    // Right-click menu: the view adds "Copy"; this adds the caller's items below it (inside BeginPopup). line = the
+    // clicked line (index into DiffFile.lines), DIFF_VIEW_NONE when none. Null = only "Copy".
+    void (*context_menu)(void* user, u32 line);
 };
 
 constexpr u32 DIFF_VIEW_NONE = 0xFFFFFFFFu;
@@ -57,6 +60,9 @@ struct DiffViewState {              // caller-owned, one per diff view; diff_vie
     i32 hover_row;
     u8 hover_side;
     bool hover_gutter;
+    // Context menu: the row / side it was opened on.
+    i32 menu_row;
+    u8 menu_side;
 };
 
 void diff_view_draw(const char* id, const DiffViewOpts* o, DiffViewState* st, ImVec2 size);

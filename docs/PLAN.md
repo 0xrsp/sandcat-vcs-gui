@@ -122,20 +122,22 @@ a commit-list widget (new) -> G; `repo.*`, `repo_logic.*`, `tasks.*`, `hotkeys.c
 `views.h`, `widgets.*`, `filter_list.*`, `modal.*` -> H. Logic that runs git (the task bodies) goes in `*_logic.cpp`
 files without ImGui so `cmake/tests_app.cmake` can compile them into `lw-gh-tests` for tests.
 
-### F `changes` - owns `view_changes.cpp`, `view_conflicts.cpp`, `commit_box.cpp` (+ new files of its own)
+### F `changes` - owns `view_changes.cpp`, `view_conflicts.cpp`, `commit_box.cpp` (+ new files of its own) (done)
 
-Changes list over the snapshot's status with per-file / per-line selection (kept by path across refreshes), diff of
-the selected file with line selection, commit (prepare index + commit as one task), amend, co-authors, undo last
-commit banner, discard (file / selected lines / all, confirm, Recycle Bin), ignore file / extension, open / reveal /
-copy path, stash all changes + restore / discard the stash entry, conflicts mode (marker counts, ours / theirs,
-open in editor, mark resolved, continue / abort) and in-progress banners, missing identity prompt.
+Landed: `changes_logic.*` / `conflicts_logic.*` (store + task bodies, tests in `tests/test_changes_logic.cpp`),
+Changes list with multi-selection (`file_list.*`), per-file / per-line selection kept across refreshes, diff with line
+selection + context menus (`diff_view.*`: right-click menu), commit / amend / co-authors / undo banner, discard (files,
+lines, hunk, all; Recycle Bin or an explicit permanent delete on drives without one), ignore, open / reveal / copy
+path, stash all + "Stashed changes" view (`changes_stash.cpp`), identity prompt (`changes_dialogs.cpp`), conflicts
+view + in-progress banners. Open follow-ups:
 
-Notes from B: line selection only on the diff loaded without `-w` and with default context (a `-w` diff gives
-patches that don't apply; with "hide whitespace" on, show the diff read-only or reload without `-w` for
-selecting). `git_index_prepare_commit` must get every changed file (paths not listed keep whatever is staged).
-Partially discarding all lines of a new file leaves an empty file; removing it is the whole-file discard. Run
-Recycle Bin discards so a possible "delete permanently?" shell prompt has the main window as owner (or detect
-non-recyclable paths first and ask in-app).
+- Files too big for the Recycle Bin on a fixed drive: `git_recycle_paths` (B) runs SHFileOperation without an owner
+  window, so the shell's "delete permanently?" prompt comes from the worker thread. Needs an owner hwnd parameter
+  (or IFileOperation with a sink that reports non-recyclable items so the GUI can ask in-app).
+- Conflicted rows in the Changes list still show (inert) checkboxes; `git am` in progress is only reported.
+- Co-authors are plain "Name <email>" lines (no GitHub user lookup); the commit draft is shared by all repositories.
+- G: "Amend commit" from the history context menu can reuse the commit box's amend toggle (needs a small
+  `commit_box_amend()` entry point).
 
 ### G `history` - owns `view_history.cpp`, `view_compare.cpp` (+ new files of its own)
 
@@ -181,4 +183,4 @@ seconds on busy repos (~2 MB for cli/cli): poll only on a worker, only while vis
 - `g_checks` / `g_failures` atomic (B's tests check from 4 threads).
 - Commit / rev diffs: honour `max_bytes` before reading all of git's output (stream + stop), not after.
 - Dedupe B's `diff_head_unborn` / `diff_empty_tree` with A's `GitRepoInfo.unborn` / object format.
-- GUI: label conflict choices by branch name, not "ours / theirs" (they swap meaning in a rebase).
+
