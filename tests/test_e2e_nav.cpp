@@ -36,6 +36,35 @@ TEST(test_e2e_nav_branches, "e2e: navigation - switch by double-click / menu, re
     e2e_free(&r);
 }
 
+TEST(test_e2e_nav_panels, "e2e: navigation - repository and refs panels filter independently") {
+    if (!e2e_gui_available("e2e nav panels")) return;
+    char repo[1024];
+    e2e_repo("e2e-nav-panels", true, repo, sizeof(repo));
+    test_git(repo, "branch", "feature", nullptr);
+    E2eRun r;
+    e2e_run(repo,
+            "wait:idle\n"
+            "Ctrl+T\n"                                  // the repositories panel's filter
+            "wait:150\n"
+            "type:zzz\n"
+            "until:nav_repo_filter=zzz\n"
+            "expect:nav_ref_filter!~z\n"
+            "Ctrl+B\n"                                  // the refs panel's filter, limited to branches
+            "wait:150\n"
+            "type:feat\n"
+            "until:nav_ref_filter=feat\n"
+            "expect:nav_filter=feat\n"
+            "expect:nav_repo_filter=zzz\n"              // the other panel keeps its filter
+            "Enter\n"                                   // switches to the first match
+            "wait:idle\n"
+            "expect:branch=feature",
+            &r);
+    Vec<char> out = {};
+    CHECK(!strcmp(e2e_git(repo, &out, "branch", "--show-current"), "feature"));
+    vec_free(&out);
+    e2e_free(&r);
+}
+
 TEST(test_e2e_nav_stash_tag, "e2e: navigation - stash shown + popped, tag checked out") {
     if (!e2e_gui_available("e2e nav stash")) return;
     char repo[1024];

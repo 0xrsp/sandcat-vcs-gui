@@ -272,16 +272,17 @@ area), minimum 760 x 480 (`WM_GETMINMAXINFO`).
 | File  Edit  View  Repository  Branch  Help                                                                |
 | Fetch Pull↓2 Push↑1 ▾ | New branch Merge Rebase Stash Pop | Terminal Explorer Editor | Pull request  (o)2/3 @me |
 |================================ sync progress strip (2 px) + cancel x after Push while a sync runs ========|
-| [Filter  Ctrl+T/B] x  | Changes (3) | History |  path/of/file.cpp                +9 -5  Unified Split  ... |
-| v REPOSITORIES 4    + |---------------------- |  (banners: slim one-line strips here)                    |
+| REPOSITORIES 4      + | Changes (3) | History |  path/of/file.cpp                +9 -5  Unified Split  ... |
+| [Filter  Ctrl+T]      |---------------------- |  (banners: slim one-line strips here)                    |
 |   v lw-gh-gui  owner  | [x] 3 changed files    |  @@ -10,6 +10,8 @@                                        |
 |   peregrine    owner  | [x] M src/a.cpp        |  10 10   context                                          |
-| v BRANCHES 5        + | [-] M src/b.cpp        |  11    - removed        (gutter click = select line)      |
-|   v main    ^1   2h   | [ ] A docs/c.md        |     11 + added                                            |
-|   feature   local 3d  |                        |                                                           |
-| v REMOTES 7         + |                        |   (stash shown from the navigation: a strip with          |
-|   v (+) origin        |                        |    Apply / Pop / Drop / Close + the stash's files / diffs) |
-|       main       2h   | Summary                |                                                           |
+|=== (drag: split) =====| [-] M src/b.cpp        |  11    - removed        (gutter click = select line)      |
+| BRANCHES & REFS     + | [ ] A docs/c.md        |     11 + added                                            |
+| [Filter  Ctrl+B]   x  |                        |                                                           |
+| v BRANCHES 5        + |                        |                                                           |
+|   v main    ^1   2h   |                        |   (stash shown from the navigation: a strip with          |
+| v REMOTES 7         + |                        |    Apply / Pop / Drop / Close + the stash's files / diffs) |
+|   v (+) origin        | Summary                |                                                           |
 | > TAGS 3              | Description            |                                                           |
 | v STASHES 2         + | [Commit 2 files to main]                                                           |
 +-----------------------+------------------------+-----------------------------------------------------------+
@@ -296,8 +297,12 @@ area), minimum 760 x 480 (`WM_GETMINMAXINFO`).
   account ("Sign in" / "gh missing"). When the window is narrow, groups lose their labels right to left (open, pull
   request, branch, sync; tooltips keep names and keys). A running sync shows a 2 px progress strip along the bottom
   edge and a cancel x after Push. `AbState` (chrome.h) is the whole input, so the demo draws the same row.
-- **Navigation pane** (`nav.*`): a filter strip, then collapsible sections with counts and a "+" in the header:
-  REPOSITORIES (all added ones, grouped by GitHub owner, owner as detail; click opens; menu: open / alias / Explorer /
+- **Navigation pane** (`nav.*`): two panels stacked, split by a draggable line (`nav_split`, the repositories
+  panel's share of the column, default 0.3; each keeps its header, filter and two rows), each with a header strip
+  (`theme_header_height` on the card color, so it lines up with the middle tabs and the right pane's header), its own
+  filter row, keyboard cursor and scrolling. Top: REPOSITORIES (title + count + "+"); below: BRANCHES & REFS ("+" =
+  a menu of its sections' add actions) with collapsible sections with counts and a "+" in their header. Without a
+  repository only the repositories panel shows. REPOSITORIES (all added ones, grouped by GitHub owner, owner as detail; click opens; menu: open / alias / Explorer /
   terminal / editor / copy path / remove; "+" = clone / create / add), BRANCHES (local; current bold + check, ↑↓ of
   HEAD, "gone" / "local" (unpublished) badges, short age; double-click / Enter = switch with the leave / bring prompt;
   menu: switch, new branch from here, merge / squash / rebase, compare, push / publish (also of a non-current branch),
@@ -305,14 +310,14 @@ area), minimum 760 x 480 (`WM_GETMINMAXINFO`).
   below, dimmed when a local branch has them; double-click = switch to the local branch tracking it, else create one
   with `switch -c --track`; group menu: fetch this remote, copy URL, edit remotes), TAGS (menu: check out detached,
   new branch from tag, push to the main remote, delete, copy) and STASHES (click = the stash in the right pane with
-  Apply / Pop / Drop; menu: show / apply / pop / drop). The filter matches all sections (a group stays visible when a
-  child matches); Ctrl+T / Ctrl+B limit it to repositories / branches, focus it and scroll there; Up / Down move,
-  Enter activates the selected match, Esc clears. Rows are virtual (`ImGuiListClipper`, uniform `theme_row_height`),
+  Apply / Pop / Drop; menu: show / apply / pop / drop). The refs filter matches all its sections (a group stays visible
+  when a child matches); Ctrl+T focuses the repositories filter, Ctrl+B the refs filter limited to branches (scrolled
+  there); Up / Down move within the focused panel, Enter activates the selected match, Esc clears. Rows are virtual (`ImGuiListClipper`, uniform `theme_row_height`),
   context menus re-find their row by key every frame (the list can change under an open menu). Section collapse is
   saved (`nav_collapsed` bits); remote groups collapse per session. The sections are callbacks (`NavSectionDesc`), so
   the demo fills them with sample data.
 - **Middle pane**: compact "Changes (N) | History" tabs as tall as the other panes' header strips
-  (`theme_header_height`: navigation filter, diff / commit header), then the Changes list + commit box or the History
+  (`theme_header_height`: repositories panel header, diff / commit header), then the Changes list + commit box or the History
   / compare list (D's views, hosted unchanged).
 - **Right pane**: banners (in-progress operations, stashed changes, undo, identity, gh not signed in, git / gh
   missing) as slim strips on top, then the diff / commit details / conflicts / compare / the navigation's stash. A
@@ -705,6 +710,11 @@ snapshot.
   the keyboard flow stays. The toolbar row and status bar draw from plain state structs and the navigation from
   section callbacks, so `--demo` renders the same widgets. Default window 1100 x 680, minimum 760 x 480. Toolbar
   groups drop their labels instead of wrapping when the window is narrow.
+- 2026-12-04 - Navigation in two panels (L): the one scrolling list with one filter became a REPOSITORIES panel on
+  top and a BRANCHES & REFS panel (branches, remotes, tags, stashes) below, split by a draggable line (`nav_split`),
+  each with its own header strip, filter, cursor and scrolling. Reason: the user asked for it; a long branch / tag
+  list no longer pushes the repositories out of view, and filtering one does not hide the other. Ctrl+T / Ctrl+B
+  focus the respective panel's filter.
 
 ## 11. Open questions
 

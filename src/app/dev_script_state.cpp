@@ -120,7 +120,9 @@ static void collect(DevState* s) {
     char nav_stash[16];                 // stash@{n} shown in the right pane by the navigation, -1 none
     snprintf(nav_stash, sizeof(nav_stash), "%d", g_app.demo ? -1 : (int)nav_stash_shown());
     put(s, "nav_stash", nav_stash, DVK_NUM);
-    put_s(s, "nav_filter", nav_filter());
+    put_s(s, "nav_filter", nav_filter());              // the panel focused last
+    put_s(s, "nav_repo_filter", nav_panel_filter(NAV_PANEL_REPOS));
+    put_s(s, "nav_ref_filter", nav_panel_filter(NAV_PANEL_REFS));
     put_b(s, "conflicts_view", !g_app.demo && conflicts_active());
     ChgSet* set = snap ? changes_set() : nullptr;
     const i32 sel = set ? changes_selected() : -1;

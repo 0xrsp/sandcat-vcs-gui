@@ -27,6 +27,7 @@ struct Settings {
     f32 sidebar_width;          // middle pane (Changes / History lists), unscaled pixels
     f32 nav_width;              // left navigation pane, unscaled pixels
     u32 nav_collapsed;          // navigation sections collapsed: bit = NavSection (nav.h)
+    f32 nav_split;              // repositories panel's share of the navigation column height (0.05 .. 0.95)
     bool diff_split;            // side-by-side instead of unified
     bool diff_hide_whitespace;  // -w
     u32 diff_tab_size;

@@ -1,9 +1,10 @@
 #pragma once
-// Left navigation pane (docs/DESIGN.md §6.6): a filter on top, then collapsible sections (repositories, branches,
-// remotes, tags, stashes) with counts and a "+" button in their header. The pane is generic: sections come from a
-// table of callbacks (nav_sections.cpp: the real repository; demo.cpp: sample data), so the demo draws the same
-// widget. Rows: click = select (repositories: open; stashes: show in the right pane), double-click / Enter = the
-// section's main action (branches: switch), right-click = the section's context menu.
+// Left navigation column (docs/DESIGN.md §6.6): two panels stacked with a draggable line between them, each with a
+// header strip (title, count, "+"), its own filter and scrolling: REPOSITORIES on top, then BRANCHES & REFS with
+// collapsible sections (branches, remotes, tags, stashes) that have counts and a "+" in their header. The widget is
+// generic: sections come from a table of callbacks (nav_sections.cpp: the real repository; demo.cpp: sample data), so
+// the demo draws the same widget. Rows: click = select (repositories: open; stashes: show in the right pane),
+// double-click / Enter = the section's main action (branches: switch), right-click = the section's context menu.
 #include "core/types.h"
 #include "imgui.h"
 
@@ -39,12 +40,17 @@ struct NavSectionDesc {
     const char* empty_hint;     // a dim row when the section has no rows (null = none)
 };
 
-// Draws the pane into the current window region (filter + sections). Collapse state: g_settings.nav_collapsed.
+// The panels: the repositories one shows NAV_REPOS, the refs one the other sections.
+enum NavPanel : u8 { NAV_PANEL_REPOS, NAV_PANEL_REFS, NAV_PANEL_COUNT };
+
+// Draws the column into the current window region. `count` sections: 1 (no repository) = only the repositories
+// panel. Collapse state: g_settings.nav_collapsed; panel split: g_settings.nav_split.
 void nav_draw(const char* id, NavSectionDesc* sections, u32 count);
-// Ctrl+T / Ctrl+B: expand the section, scroll to it, focus the filter limited to that section.
+// Ctrl+T / Ctrl+B: focus the section's panel filter (refs: limited to that section), expand + scroll to it.
 void nav_focus(u8 section);
-u8 nav_scope();                 // the section the filter is limited to (NAV_SECTION_COUNT = all)
-const char* nav_filter();
+u8 nav_scope();                 // the section the refs filter is limited to (NAV_SECTION_COUNT = all)
+const char* nav_filter();       // the filter of the panel focused last
+const char* nav_panel_filter(u8 panel);
 
 // ---- real sections (nav_sections.cpp) ----
 void nav_real();                            // ViewTable.nav
