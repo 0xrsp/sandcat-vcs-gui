@@ -1,0 +1,147 @@
+#include "git/git.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+GitEnv g_git;
+
+bool git_env_init(const char* exe_override) {
+    g_git = {};
+    const char* want = exe_override && exe_override[0] ? exe_override : "git";
+    if (!proc_find_exe(want, g_git.exe, sizeof(g_git.exe))) {
+        snprintf(g_git.error, sizeof(g_git.error), "git was not found (%s). Install Git for Windows or set its path in Options.", want);
+        return false;
+    }
+    const char* args[] = { "--version" };
+    ProcResult r;
+    const bool ran = git_simple(nullptr, args, 1, &r);
+    // "git version 2.56.1.windows.1"
+    const char* v = ran ? strstr(r.out.data, "version ") : nullptr;
+    if (!v || sscanf(v + 8, "%u.%u.%u", &g_git.version[0], &g_git.version[1], &g_git.version[2]) < 2) {
+        snprintf(g_git.error, sizeof(g_git.error), "could not run %s --version", g_git.exe);
+        proc_result_free(&r);
+        return false;
+    }
+    proc_result_free(&r);
+    const bool new_enough = g_git.version[0] > GIT_MIN_MAJOR ||
+                            (g_git.version[0] == GIT_MIN_MAJOR && g_git.version[1] >= GIT_MIN_MINOR);
+    if (!new_enough) {
+        snprintf(g_git.error, sizeof(g_git.error), "git %u.%u.%u is too old (need %u.%u or newer)", g_git.version[0],
+                 g_git.version[1], g_git.version[2], GIT_MIN_MAJOR, GIT_MIN_MINOR);
+        return false;
+    }
+    g_git.ok = true;
+    return true;
+}
+
+bool git_run(const GitRun* g, ProcResult* r) {
+    static const char* fixed_args[] = {
+        "-c", "core.quotepath=false",
+        "-c", "color.ui=false",
+        "-c", "core.editor=:",
+        "-c", "advice.detachedHead=false",
+    };
+    static const char* fixed_env[] = {
+        "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "GIT_PAGER=cat", "PAGER=cat", "GIT_EDITOR=:",
+        "GIT_SEQUENCE_EDITOR=:", "LC_ALL=C", "LANGUAGE=C", "GIT_ASKPASS=", "SSH_ASKPASS=",
+    };
+    char cred_reset[300] = {}, cred_set[1400] = {};
+    const u32 n_fixed = ARRAY_COUNT(fixed_args);
+    const u32 n_cred = g->cred_host && g->cred_helper ? 4 : 0;
+    const u32 argc = n_fixed + n_cred + g->arg_count;
+    const char** args = (const char**)malloc(sizeof(char*) * (argc ? argc : 1));
+    const u32 envc = ARRAY_COUNT(fixed_env) + g->env_count;
+    const char** env = (const char**)malloc(sizeof(char*) * envc);
+    if (!args || !env) {
+        free(args);
+        free(env);
+        *r = {};
+        snprintf(r->error, sizeof(r->error), "out of memory");
+        return false;
+    }
+    u32 n = 0;
+    for (u32 i = 0; i < n_fixed; ++i) args[n++] = fixed_args[i];
+    if (n_cred) {
+        snprintf(cred_reset, sizeof(cred_reset), "credential.https://%s.helper=", g->cred_host);
+        snprintf(cred_set, sizeof(cred_set), "credential.https://%s.helper=%s", g->cred_host, g->cred_helper);
+        args[n++] = "-c";
+        args[n++] = cred_reset;
+        args[n++] = "-c";
+        args[n++] = cred_set;
+    }
+    for (u32 i = 0; i < g->arg_count; ++i) args[n++] = g->args[i];
+    u32 e = 0;
+    for (u32 i = 0; i < ARRAY_COUNT(fixed_env); ++i) env[e++] = fixed_env[i];
+    for (u32 i = 0; i < g->env_count; ++i) env[e++] = g->env[i];
+
+    ProcOpts o = {};
+    o.exe = g_git.exe[0] ? g_git.exe : "git";
+    o.args = args;
+    o.arg_count = n;
+    o.cwd = g->cwd;
+    o.env = env;
+    o.env_count = e;
+    o.stdin_data = g->stdin_data;
+    o.stdin_size = g->stdin_size;
+    o.on_stderr = g->on_stderr;
+    o.user = g->user;
+    o.cancel = g->cancel;
+    o.timeout_ms = g->timeout_ms;
+    const bool ok = proc_run(&o, r);
+    free(args);
+    free(env);
+    return ok;
+}
+
+bool git_simple(const char* cwd, const char* const* args, u32 arg_count, ProcResult* r) {
+    GitRun g = {};
+    g.cwd = cwd;
+    g.args = args;
+    g.arg_count = arg_count;
+    return git_run(&g, r);
+}
+
+void git_err(Err* err, const ProcResult* r) {
+    if (err) git_error_text(r, err->msg, sizeof(err->msg));
+}
+
+static bool starts_with(const char* s, const char* p) { return strncmp(s, p, strlen(p)) == 0; }
+
+void git_error_text(const ProcResult* r, char* out, u32 cap) {
+    if (!cap) return;
+    out[0] = 0;
+    u32 n = 0;
+    auto put = [&](const char* s, u32 len) {
+        while (len && (s[len - 1] == '\r' || s[len - 1] == '\n' || s[len - 1] == ' ')) --len;
+        if (!len) return;
+        if (n && n + 1 < cap) out[n++] = '\n';
+        const u32 take = n + len < cap ? len : cap - 1 - n;
+        memcpy(out + n, s, take);
+        n += take;
+        out[n] = 0;
+    };
+    const char* err = r->err.data ? r->err.data : "";
+    // Pass 1: fatal / error lines only.
+    for (const char* line = err; *line;) {
+        const char* end = line;
+        while (*end && *end != '\n') ++end;
+        if (starts_with(line, "fatal: ") || starts_with(line, "error: ")) put(line, (u32)(end - line));
+        line = *end ? end + 1 : end;
+    }
+    if (!n) {
+        // Pass 2: all of stderr minus progress lines (they end in '\r'), else stdout (merge conflicts report there).
+        for (const char* line = err; *line;) {
+            const char* end = line;
+            while (*end && *end != '\n' && *end != '\r') ++end;
+            if (*end != '\r') put(line, (u32)(end - line));
+            line = *end ? end + 1 : end;
+        }
+    }
+    if (!n && r->out.data) put(r->out.data, r->out.count > 2000 ? 2000 : r->out.count);
+    if (!n) put(r->error, (u32)strlen(r->error));
+    if (!n && r->started) {
+        char tmp[64];
+        snprintf(tmp, sizeof(tmp), "git exited with code %u", r->exit_code);
+        put(tmp, (u32)strlen(tmp));
+    }
+}

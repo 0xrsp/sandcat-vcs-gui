@@ -1,0 +1,263 @@
+# lw-gh-gui - Design & Knowledge Base
+
+## 1. Goal
+
+A small, fast, native Windows alternative to GitHub Desktop: the same everyday workflow (repositories list, changes
+with partial commits, history, branches, sync with GitHub, conflicts, stash, forks, CI status) in one ~2 MB exe
+that starts instantly and idles at 0% CPU. Not a git library: it drives the installed **git** and **GitHub CLI**.
+
+Non-goals (v1): bundling git, own HTTP / OAuth code, in-app pull request review, issues, interactive rebase
+(reorder / squash by drag), avatars, multiple windows, macOS / Linux.
+
+## 2. Reference projects
+
+- `K:\source\peregrine-decomp` - library policy, code style, GUI framework (ImGui + Win32 + D3D11, theme, settings
+  ini through ImGui's handler), build system (CMake + Ninja + clang-cl + lld, presets, glob per area, self-registering
+  tests / commands), CLAUDE.md rules. `core/{types,arena,vec,json,hashmap,strpool,file,timer,sort}` and
+  `app/theme.*` were copied from it (MIT, same author); `app/main_gui.cpp`, `app/settings.*`, the test harness and
+  the CLI registry are trimmed versions of its files.
+- GitHub Desktop (behaviour reference only, no code): what each operation does in git terms (dugite + `git` CLI),
+  the layout, the partial-commit model, branch-switch-with-changes, fork behaviour, the sync button states.
+
+## 3. Toolchain (same as peregrine-decomp, measured 2026-12-04)
+
+| Tool | Version |
+|---|---|
+| clang-cl / lld-link / llvm-rc | 23.1.5 (standalone LLVM on PATH) |
+| CMake / Ninja | 4.5.0-rc3 / 1.13.2 |
+| MSVC STL + CRT, Windows SDK | VS 2026 (14.52), SDK 10.0.26100 - found by clang-cl, no vcvars |
+| git (run time) | Git for Windows 2.56.1 (`C:\Program Files\Git\cmd\git.exe`); minimum 2.35 |
+| gh (run time) | 2.103.3 (`C:\Program Files\GitHub CLI\gh.exe`) |
+
+Flags: `/EHs-c- /GR- -D_HAS_EXCEPTIONS=0`, `/W4` warning-free, `/utf-8`, C++20, static CRT, x86-64-v2 baseline.
+Targets: `imgui` (static), `lw_core` (static: `src/core`, `src/git`, `src/gh`), `lw_cli_cmds` (static, linked
+`/WHOLEARCHIVE`), `lw-gh-gui.exe` (WIN32), `lw-gh-cli.exe` (console), `lw-gh-tests.exe`.
+
+## 4. Dependencies
+
+| Dependency | Kind | Why |
+|---|---|---|
+| Dear ImGui 1.93.1-docking (MIT) | vendored | GUI |
+| Inter 4.1 (OFL) | vendored, embedded RCDATA | UI font (Cascadia Mono / Consolas from the system for diffs) |
+| Windows SDK | system | Win32, D3D11, DXGI, DWM, WIC (screenshots, later image diffs), shell (Recycle Bin, folder picker) |
+| git.exe | external, run time | every git operation (decision §10) |
+| gh.exe | external, run time | GitHub login + every GitHub API call (decision §10) |
+
+Written ourselves on purpose: process runner, JSON (copied), porcelain / log / diff parsers, patch builder for
+partial staging, progress parsing, the GitHub remote URL parser.
+
+## 5. Code style
+
+See CLAUDE.md (identical rules to peregrine-decomp). Specific here:
+
+- **Flat results.** Every parser produces a struct of `Vec<Rec>` tables plus one `Vec<char>` text buffer; records
+  hold `u32` offsets into the text (offset 0 = ""). One `*_free` releases a whole result. The UI keeps whole results
+  (snapshots) and swaps them between frames; it never patches them in place.
+- **One file per area** under `src/git/` and `src/gh/` with its own header; the CLI command for an area lives in
+  `src/cli/cmd_<area>.cpp`; tests in `tests/test_<area>.cpp`. Areas never edit each other's files.
+- **Arguments, not command lines.** git / gh arguments are arrays; paths go after `--`; path lists go through
+  stdin (`--pathspec-from-file=- --pathspec-file-nul`) so huge selections never hit the 32 K command line limit.
+- **Machine formats only.** Parse `-z` NUL-separated output, porcelain v2, `--format` with `%x00` / `%x1e`
+  separators, `--json` from gh. Never parse human output when a machine format exists; when we must (progress
+  lines, some error messages), git runs with `LC_ALL=C`.
+
+## 6. Architecture
+
+```
+src/core   proc (child processes), vec, arena, json, hashmap, strpool, file, timer, sort
+src/git    run (git_run), repo, status, log, refs, config, diff, patch, index, commit, branch, merge, stash,
+           tag, remote (+ progress)
+src/gh     run (gh_run), auth, user, repos, remote_url, checks, pulls
+src/cli    lw-gh-cli: registry + one cmd_<area>.cpp per area
+src/app    lw-gh-gui: main_gui (shell), theme, settings, ui (frame), layout, tasks, repo session, widgets,
+           hotkeys, views (changes, history, toolbar, dialogs)
+tests      lw-gh-tests: harness + test_<area>.cpp, temp repos with isolated git config
+```
+
+### 6.1 Processes (`core/proc.h`)
+
+`proc_run` = CreateProcessW with `CREATE_NO_WINDOW | CREATE_SUSPENDED`, assigned to a job object
+(`KILL_ON_JOB_CLOSE | BREAKAWAY_OK`), then resumed. stdout / stderr each drained by a reader thread, stdin fed by a
+writer thread, `PROC_THREAD_ATTRIBUTE_HANDLE_LIST` so concurrent children never inherit each other's pipes. The caller
+thread polls the process handle every 20 ms for cancel / timeout; cancel and timeout terminate the job (whole tree:
+ssh, credential helpers, hooks). After the child exits the readers get 3 s for grandchildren holding the pipes, then
+the job is terminated. Executables are resolved on PATH ourselves (absolute dirs only, `.exe` / `.com` only): never
+the current directory, never a repository's directory, never `.bat` / `.cmd`.
+
+### 6.2 git layer (`src/git`)
+
+`git_run` adds fixed options and environment to every call:
+
+- `-c core.quotepath=false -c color.ui=false -c core.editor=: -c advice.detachedHead=false`
+- `GIT_TERMINAL_PROMPT=0 GIT_OPTIONAL_LOCKS=0 GIT_PAGER=cat GIT_EDITOR=: GIT_SEQUENCE_EDITOR=: LC_ALL=C LANGUAGE=C`,
+  `GIT_ASKPASS` / `SSH_ASKPASS` cleared (no console to prompt on: auth failures come back as errors).
+- Optional per-call credential override for one host (§6.3): `-c credential.https://<host>.helper=` (resets the
+  list for that host) then `-c credential.https://<host>.helper=!"<gh>" auth git-credential`.
+
+Read side (fast, run often, never take locks): `status --porcelain=v2 --branch -z --untracked-files=all`
+(+ `--ignore-submodules=dirty`), `log -z --format=<fields %x1e-separated>`, `for-each-ref --format`,
+`rev-list --left-right --count`, `diff --no-ext-diff --no-color -z`, repo state from files in the git dir
+(`MERGE_HEAD`, `rebase-merge/`, `rebase-apply/`, `CHERRY_PICK_HEAD`, `REVERT_HEAD`).
+
+Write side: everything else (index, commit, branch, merge, rebase, cherry-pick, revert, reset, stash, tag, remote
+ops). One write at a time per repository (the GUI task queue serializes them); git's own `index.lock` is the backstop
+and its error is shown verbatim.
+
+### 6.3 GitHub (`src/gh`) and authentication
+
+- The GitHub CLI owns the login. `gh auth status` decides signed in / not; "Sign in" opens a visible console running
+  `gh auth login --web --git-protocol https --hostname <host>` (interactive tools need a real console), and the
+  app re-checks when it exits. We never read, store or log a token.
+- API: `gh api <path> [--paginate] [--method X] [-f k=v]` and a few `gh repo` subcommands, JSON parsed with
+  `core/json.h`. ~100-300 ms per call is fine for these uses; a later speedup could be `gh auth token` + WinHTTP.
+- git network commands against a GitHub host (remote URL host is github.com or a host `gh auth status` knows) get
+  gh as their credential helper for that call only (§6.2), so push / pull / fetch / clone use the same account as the
+  API without `gh auth setup-git` and without touching the user's git config. Other hosts and SSH remotes use the
+  user's own setup (agent / keys / GCM); prompts are impossible (no console) and fail with git's message.
+- Remote URL parsing: `https://host/owner/name(.git)`, `git@host:owner/name(.git)`, `ssh://git@host[:port]/owner/name`.
+- Forks: `repos/{o}/{r}` gives `fork` + `parent`. On clone of a fork (or first open), an `upstream` remote pointing
+  at the parent is added, and the user chooses "contribute to the parent" (PR base / default-branch comparisons use
+  upstream) or "for my own purposes" (origin), saved in the repo's git config as `lwgh.forkBehavior`.
+- CI status: `repos/{o}/{r}/commits/{sha}/check-runs` + `.../status` (legacy statuses) merged into one list with
+  an aggregate (pending / success / failure / neutral), polled while visible and pending.
+- Pull requests: only "Create pull request" (browser, compare URL `/{base_owner}/{repo}/compare/{base}...{head_owner}:{branch}?expand=1`)
+  and "View pull request" when `repos/{o}/{r}/pulls?head=owner:branch` finds one.
+
+### 6.4 Diffs and partial commits
+
+`git/diff.h` fixes the `DiffFile` shape (hunks + lines + text). Which diff a view shows:
+
+| View | Command |
+|---|---|
+| Changes, tracked file | `git diff --no-ext-diff --patch --no-color [-w] HEAD -- <path>` (no HEAD yet: against the empty tree) |
+| Changes, untracked file | `git diff --no-index --no-ext-diff --patch -- NUL <path>` (exit code 1 = differences, not an error) |
+| Changes, renamed (staged rename) | `-M` with both paths |
+| History, commit file | `git diff --no-ext-diff --patch <sha>^! -- <path>` (root commit: `git show --format= <sha> -- <path>`; merges: first parent) |
+| Stash / compare | `git diff <a> <b> -- <path>` |
+
+Files over a size / line limit come back `too_large` (the view offers "show anyway"); binary files `binary`.
+
+Partial commits (GitHub Desktop's model): every changed file in the Changes list has a selection - all, none, or a
+set of selected `+` / `-` lines. Commit = rebuild the index for exactly that selection, then `git commit`:
+
+1. `git reset -q -- <all listed paths>` (unborn HEAD: `git rm --cached -r -q --ignore-unmatch`) - the index is ours.
+2. Fully selected files: `git add -A --pathspec-from-file=- --pathspec-file-nul` (handles deletions + renames).
+3. Partially selected files: build a patch (`git/patch.h`) - selected `+` lines kept, unselected `+` lines dropped,
+   selected `-` lines kept, unselected `-` lines turned into context; hunk headers recounted; new files get
+   `new file mode` + `--- /dev/null` - and `git apply --cached --recount --whitespace=nowarn -` it.
+4. `git commit -F - --cleanup=strip` with the message on stdin.
+
+Discarding selected lines is the inverse: a patch of only the selected lines applied with `git apply -R` to the
+working tree. Whole-file discards of untracked files go to the Recycle Bin, never a hard delete.
+
+### 6.5 GUI architecture
+
+Same shell as peregrine-decomp: one Win32 window, D3D11, ImGui; the loop sleeps in `MsgWaitForMultipleObjectsEx`
+unless there is input (1 s grace) or background work (10 fps for progress). No docking: a fixed GitHub-Desktop-like
+layout (§6.6).
+
+- **Tasks** (`app/tasks.*`): background work = a function run on a worker thread with a progress line + fraction,
+  a cancel flag, and a result (ok + message) delivered to a completion callback on the UI thread in `ui_poll`.
+  Workers wake the UI with `PostMessage(hwnd, WM_NULL)`. Per repository, write tasks run one at a time in order;
+  read refreshes run concurrently with nothing that writes.
+- **Repository session** (`app/repo.*`): for the selected repository a `RepoSnap` - status, branches, repo state,
+  stash list, remotes, HEAD info, ahead / behind, GitHub info (separate, slower) - built on a worker and adopted
+  between frames (the UI never sees a half-built snapshot). Refresh triggers: after every task, on window
+  activation, on file-system changes (ReadDirectoryChangesW, debounced 300 ms, `.git/` internals filtered except
+  HEAD / refs / index), and every `auto_fetch_minutes` a background fetch.
+- **Views** read only the current snapshot and their own UI state (selection, scroll, per-file line selections
+  keyed by path so they survive refreshes); every action is a task.
+- **Errors**: a failed task shows git's / gh's message (`git_error_text`) in a dialog with the command that failed;
+  nothing is retried silently.
+
+### 6.6 Layout (GitHub Desktop)
+
+```
++------------------------------------------------------------------------------------+
+| File  Edit  View  Repository  Branch  Help                                         |
++--------------------+--------------------+--------------------------+---------------+
+| Current repository | Current branch     | Fetch origin / Pull N /  | CI checks (o) |
+| owner/name     v   | feature-x      v   | Push N / Publish branch  |               |
++--------------------+--------------------+--------------------------+---------------+
+| [Changes 3][History]|  path/of/selected-file.cpp                                   |
+| [x] 3 changed files |  @@ -10,6 +10,8 @@                                            |
+| [x] M src/a.cpp     |  10 10   context                                             |
+| [-] M src/b.cpp     |  11    - removed            (gutter click = select line)     |
+| [ ] A docs/c.md     |     11 + added                                               |
+|                     |                                                              |
+| Summary (required)  |                                                              |
+| Description         |                                                              |
+| [Commit to feature-x]                                                              |
++---------------------+--------------------------------------------------------------+
+```
+
+Banners above the content for: conflicts / merge / rebase / cherry-pick in progress, stashed changes on this
+branch, undo of the last commit, gh not signed in, git / gh missing.
+
+## 7. Feature map (GitHub Desktop -> here)
+
+| Desktop | Here (phase) |
+|---|---|
+| Add / create / clone repository, repository list with filter | toolbar repo picker, dialogs (P2) |
+| Clone from "GitHub.com" list | gh repo list (P2) |
+| Publish repository | gh create + push (P2) |
+| Changes: per-file and per-line selection, discard, ignore | P2 |
+| Commit summary / description / co-authors / amend | P2 |
+| Undo last commit | P2 |
+| History, commit details, file diffs | P2 |
+| Revert, cherry-pick, create branch / tag from commit, reset to commit, checkout commit | P2 |
+| Branches: create / rename / delete / switch (leave / bring changes), merge, squash merge, rebase, compare | P2 |
+| Fetch / pull / push / force push / publish branch, auto fetch, progress | P2 |
+| Conflicts: list, ours / theirs, open in editor, continue / abort | P2 |
+| Stash (Desktop: one per branch) | general stash list + "stash all changes" / restore (P2) |
+| Fork behaviour, upstream remote | P2 |
+| CI checks on the branch | P2 |
+| Create / view pull request (browser) | P2 |
+| Open in editor / shell / Explorer, view on GitHub | P1 (external) + P2 menus |
+| Options: editor, shell, theme, git identity | P1 + P2 |
+| Image diffs, split diff | split P1; image diff P3 |
+| Avatars, PR list, issues, interactive history rewriting | not planned |
+
+## 8. Testing
+
+- `lw-gh-tests`: unit tests of parsers on canned outputs (stored as string literals in the test files) plus
+  integration tests that build throwaway repositories (`test_repo`, `test_bare_repo` as a local "origin") with an
+  isolated config (`GIT_CONFIG_GLOBAL` = temp file, `GIT_CONFIG_NOSYSTEM=1`, fixed identity and dates -> stable shas).
+- Every write operation gets a test against a temp repo (incl. a local bare remote for fetch / pull / push / clone).
+- gh: canned JSON for parsing; live read-only calls only with `LWGH_ONLINE=1`; nothing ever creates GitHub
+  repositories in tests.
+- GUI: `--shot` screenshots for visual checks; a `--demo` mode (Phase 1) renders fixed sample data.
+
+## 9. Knowledge / pitfalls
+
+- `git diff --no-index` exits 1 when files differ: not a failure.
+- Porcelain v2 with `-z`: rename entries carry the original path as an extra NUL-terminated field.
+- Unborn HEAD (new repo): no `HEAD` to diff / reset against; use the empty tree
+  `4b825dc642cb6eb9a060e54bf8d69288fbee4904` (sha1 repos; sha256 repos: `git hash-object -t tree --stdin < NUL`).
+- `LC_ALL=C` keeps git's messages English for the few we must recognise (e.g. "CONFLICT", "non-fast-forward").
+- Progress comes on stderr with `\r` updates; only with `--progress` when stderr isn't a terminal.
+- A git that waits for credentials on a console would hang forever without `GIT_TERMINAL_PROMPT=0`.
+- The `gh` credential helper string is run by git's shell: forward slashes and quotes keep `C:\Program Files\...` intact.
+
+## 10. Decision log
+
+- 2026-12-04 - Project set up from peregrine-decomp's conventions: clang-cl + Ninja + lld presets, C-style
+  data-oriented C++, ImGui + Win32 + D3D11, GUI and CLI as separate exes, glob per area, self-registering tests and
+  CLI commands. Name `lw-gh-gui` (exes `lw-gh-gui.exe`, `lw-gh-cli.exe`, `lw-gh-tests.exe`).
+- 2026-12-04 - git via the installed `git.exe` (machine-readable output), not libgit2 / own implementation: no
+  library dependency, and hooks, LFS, credential helpers, config, signing and new git features behave exactly as in
+  the user's terminal (GitHub Desktop does the same with a bundled git).
+- 2026-12-04 - GitHub login and API via the installed `gh` (not vendored): it already handles login, tokens,
+  Enterprise hosts; no HTTP / OAuth code here, no OAuth app registration. git HTTPS auth to GitHub hosts uses gh as a
+  per-call credential helper (§6.3) instead of requiring `gh auth setup-git`.
+- 2026-12-04 - v1 GitHub features: clone from the user's repositories, publish, CI checks, forks / upstream;
+  pull requests only as browser links (create / view).
+- 2026-12-04 - Fixed Desktop-like layout instead of docking: fewer, larger panes; docking adds nothing here.
+- 2026-12-04 - Fonts embedded as plain RCDATA (ez-pc-bench style), not peregrine's zstd-packed resources.
+
+## 11. Open questions
+
+- SSH passphrase / host-key prompts: an askpass helper mode of `lw-gh-gui.exe` (`--askpass`, showing a dialog) vs
+  leaving it to ssh-agent. Today: fails with ssh's message.
+- Stash model: Desktop's one-stash-per-branch vs a general stash list - starting with a general list plus a
+  per-branch "stashed changes" entry when a stash's message marks it as ours.

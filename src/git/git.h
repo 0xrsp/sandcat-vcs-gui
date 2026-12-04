@@ -1,0 +1,55 @@
+#pragma once
+// git.exe front end (docs/DESIGN.md §6.2). Every git operation is one git child process with machine-readable output
+// (porcelain v2, -z, custom --format with NUL / 0x1E separators); nothing here links a git library.
+// Each area has its own file + header (status, log, refs, diff, index, commit, branch, merge, stash, remote, ...);
+// they all run git through git_run, which adds the fixed environment and options below.
+#include "core/err.h"
+#include "core/proc.h"
+
+constexpr u32 GIT_MIN_MAJOR = 2, GIT_MIN_MINOR = 35;    // porcelain v2 + --no-optional-locks + `git switch`
+
+struct GitEnv {
+    char exe[1024];         // UTF-8 path of git.exe
+    u32 version[3];         // 2.56.1 -> {2, 56, 1}
+    bool ok;                // found and new enough
+    char error[256];        // why not
+};
+extern GitEnv g_git;
+
+// Finds git (override path if non-empty, else PATH), reads `git --version`. Call once at startup (and again when the
+// user changes the path in settings).
+bool git_env_init(const char* exe_override);
+
+struct GitRun {
+    const char* cwd;                    // repository working directory (or any dir for clone / init / version)
+    const char* const* args;            // git subcommand + arguments (no leading "git")
+    u32 arg_count;
+    const u8* stdin_data;
+    u64 stdin_size;
+    void (*on_stderr)(void* user, const char* data, u32 len);  // progress (reader thread), see remote.h
+    void* user;
+    std::atomic<bool>* cancel;
+    u32 timeout_ms;                     // 0 = none
+    const char* const* env;             // extra "NAME=value" on top of the fixed ones
+    u32 env_count;
+    // HTTPS credentials for one host from another helper, for this call only (user config untouched):
+    // `-c credential.https://<host>.helper= -c credential.https://<host>.helper=<helper>`.
+    // The gh layer fills this with `!"<gh.exe>" auth git-credential` for GitHub hosts (gh/gh.h gh_git_credential).
+    const char* cred_host;
+    const char* cred_helper;
+};
+
+// Runs git with: `-c core.quotepath=false -c color.ui=false -c core.editor=: ...` and the environment
+// GIT_TERMINAL_PROMPT=0, GIT_OPTIONAL_LOCKS=0, GIT_PAGER=cat, GIT_EDITOR=:, LC_ALL=C (English messages; output we parse
+// never depends on the locale), GIT_ASKPASS / SSH_ASKPASS unset so nothing prompts on a console we don't have.
+// True on exit code 0. `r` always needs proc_result_free.
+bool git_run(const GitRun* g, ProcResult* r);
+// Convenience: args only, in `cwd`, no stdin / progress / cancel.
+bool git_simple(const char* cwd, const char* const* args, u32 arg_count, ProcResult* r);
+
+// The user-facing message of a failed run: the "fatal: ..." / "error: ..." lines of stderr (all of stderr when there
+// are none, then r->error). Always NUL-terminated, trimmed.
+void git_error_text(const ProcResult* r, char* out, u32 cap);
+// err->msg = git_error_text(r) (no-op when err is null). Typical use:
+//     if (!git_run(&g, &r)) { git_err(err, &r); proc_result_free(&r); return false; }
+void git_err(Err* err, const ProcResult* r);
