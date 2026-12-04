@@ -252,6 +252,19 @@ branch, undo of the last commit, gh not signed in, git / gh missing.
 - `gh auth login --web` with `GH_PROMPT_DISABLED=1` only prints the URL (no browser), so sign-in runs with prompts in
   its own console. Interactive gh may also ask "Authenticate Git with your GitHub credentials?" (answering yes runs
   `gh auth setup-git` on the user's config - their choice; the app doesn't need it).
+- `rev-parse --show-toplevel` / `--show-prefix` die in bare repos and inside `.git`, after printing the options
+  before them: put them last in one `rev-parse` call and accept the partial output when `--is-bare-repository` /
+  `--is-inside-git-dir` said true.
+- `rebase-merge/interactive` exists for a plain `git rebase` too (merge backend, git >= 2.26): "interactive" can't be
+  told from the git dir. Step n/m = `rebase-merge/msgnum` / `end` (`rebase-apply/next` / `last` for am).
+- `refs/remotes/<remote>/HEAD` is created by fetch / push in recent git (`remote.<name>.followRemoteHEAD`); older git
+  only on clone, hence the main / master fallback for the default branch.
+- `%D` honours `--decorate=full` (full refnames, so a local branch named `origin/x` isn't taken for a remote one).
+  `for-each-ref %(contents:subject)` (and log `%s`) join a multi-line first paragraph into one line.
+- `git log --grep X --author Y` ANDs the two: "message or author" search = separate runs merged by sha.
+- `git config --get` exits 1 when unset; `--unset-all` exits 5 when there was nothing to unset (neither is an error).
+- `git remote -v` applies `insteadOf` rewrites (raw config doesn't); partial clones append ` [blob:none]` after
+  `(fetch)`.
 
 ## 10. Decision log
 
