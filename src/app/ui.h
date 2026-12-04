@@ -15,3 +15,24 @@ void ui_app_activated();            // the window got focus back: refresh the cu
 void ui_files_dropped(const wchar_t* const* paths, u32 count);     // folders dropped on the window: add repositories
 // Dev / test hooks (main_gui.cpp flags): a PNG of the window is taken by the shell when ui_take_shot returns a path.
 const wchar_t* ui_take_shot();
+
+// Dev flags, before ui_init: --demo (sample data through the real widgets), --demo-dialog <name> (open a dialog:
+// options, error, confirm, todo, shortcuts, about, repo-list), --split (split diffs for this run).
+struct UiDevFlags {
+    bool demo;
+    char demo_dialog[32];
+    bool split;
+};
+void ui_dev_flags(const UiDevFlags* f);
+
+// Modal OS dialogs run outside the ImGui frame: main_gui.cpp takes a queued request after Present, runs the folder /
+// file picker and hands the result back (null = cancelled).
+struct UiOsDialog {
+    bool folder;                // folder picker, else "open file"
+    wchar_t title[128];
+    wchar_t initial[1024];      // initial folder / file
+    wchar_t filter_name[64];    // file picker: "Programs"
+    wchar_t filter_spec[64];    // file picker: "*.exe"
+};
+bool ui_take_os_dialog(UiOsDialog* out);
+void ui_os_dialog_done(const wchar_t* path);

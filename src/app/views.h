@@ -1,0 +1,108 @@
+#pragma once
+// The view functions the fixed layout (layout.cpp, docs/DESIGN.md §6.6) calls every frame, and the command handlers
+// the hotkey table (hotkeys.cpp) and menus call. One file per view, so Phase 2 workstreams own separate files:
+//
+//   view_changes.cpp   (F)  Changes tab: file list, diff, Changes banners, discard / stash commands
+//   commit_box.cpp     (F)  commit message box at the bottom of the Changes sidebar, Ctrl+Enter
+//   view_conflicts.cpp (F)  content while a merge / rebase has conflicted files
+//   view_history.cpp   (G)  History tab: commit list, commit details + diff
+//   view_compare.cpp   (G)  compare-to-branch mode of the History tab
+//   toolbar.cpp        (H)  current repository / branch buttons + popups, sync button, push / pull / fetch
+//   dialogs_repo.cpp   (H)  add / create / clone / remove repository, repository settings, the welcome view
+//   dialogs_branch.cpp (H)  new / rename / delete branch, merge / squash / rebase, update from default branch
+//   github_ui.cpp      (H)  CI checks (toolbar right), GitHub banners, view on GitHub, pull requests
+//
+// Views draw into the current window region they are given (ImGui::GetContentRegionAvail()); they read the
+// repository snapshot (app/repo.h, Phase 1 E step 10) and their own UI state, and start tasks (app/tasks.h) for work.
+#include "core/types.h"
+#include "imgui.h"
+
+// ---- toolbar.cpp ----
+void toolbar_repo_button(ImVec2 size);      // "Current repository" dropdown + its picker popup
+void toolbar_branch_button(ImVec2 size);    // "Current branch" dropdown + its picker popup
+void toolbar_sync_button(ImVec2 size);      // Fetch origin / Pull N / Push N / Publish branch (+ progress)
+void cmd_show_repo_list();                  // Ctrl+T
+void cmd_show_branch_list();                // Ctrl+B
+void cmd_push();                            // Ctrl+P
+void cmd_pull();                            // Ctrl+Shift+P
+void cmd_fetch();                           // Ctrl+Shift+T
+
+// ---- github_ui.cpp ----
+void github_toolbar_right(ImVec2 size);     // right end of the toolbar: CI checks of the current branch
+void github_banners();                      // gh missing / not signed in, ... (banner strip)
+void github_dialogs();                      // its popups / dialogs, once per frame
+void cmd_view_on_github();                  // Ctrl+Shift+G
+void cmd_create_pr();                       // Ctrl+R
+void cmd_compare_on_github();               // Ctrl+Shift+C
+
+// ---- dialogs_repo.cpp ----
+void repo_welcome_view();                   // no repository selected: Desktop's "Let's get started" choices
+void repo_dialogs();                        // its dialogs, once per frame
+void cmd_new_repo();                        // Ctrl+N
+void cmd_add_repo();                        // Ctrl+O
+void cmd_clone_repo();                      // Ctrl+Shift+O
+void cmd_remove_repo();                     // Ctrl+Backspace
+void cmd_repo_settings();
+void repo_add_paths(const char* const* paths, u32 count);  // folders dropped on the window (UTF-8)
+
+// ---- dialogs_branch.cpp ----
+void branch_dialogs();                      // its dialogs, once per frame
+void cmd_new_branch();                      // Ctrl+Shift+N
+void cmd_rename_branch();                   // Ctrl+Shift+R
+void cmd_delete_branch();                   // Ctrl+Shift+D
+void cmd_update_from_default();             // Ctrl+Shift+U
+void cmd_merge_into_current();              // Ctrl+Shift+M
+void cmd_squash_merge();                    // Ctrl+Shift+H
+void cmd_rebase_current();                  // Ctrl+Shift+E
+
+// ---- view_changes.cpp ----
+u32 changes_count();                        // number on the Changes tab
+void changes_sidebar();                     // file list above the commit box
+void changes_content();                     // diff of the selected file / "No local changes"
+void changes_banners();                     // merge / rebase in progress, stashed changes, undo last commit, ...
+void changes_dialogs();
+void cmd_discard_all();                     // Ctrl+Shift+Backspace
+void cmd_stash_all();                       // Ctrl+Shift+S
+void cmd_show_stash();                      // Ctrl+H
+
+// ---- commit_box.cpp ----
+f32 commit_box_height();                    // reserved at the bottom of the Changes sidebar
+void commit_box();                          // summary, description, commit button
+void cmd_commit();                          // Ctrl+Enter
+
+// ---- view_conflicts.cpp ----
+bool conflicts_active();                    // the content shows the conflicts view instead of a diff
+void conflicts_content();
+
+// ---- view_history.cpp ----
+void history_sidebar();
+void history_content();
+
+// ---- view_compare.cpp ----
+bool compare_active();                      // History tab in compare mode
+void compare_sidebar();
+void compare_content();
+void cmd_compare_branch();                  // Ctrl+Shift+B
+
+// ---- ui.cpp (general commands) ----
+void cmd_options();
+void cmd_exit();
+void cmd_find();
+void cmd_show_changes();
+void cmd_show_history();
+void cmd_go_to_summary();
+void cmd_toggle_split();
+void cmd_toggle_whitespace();
+void cmd_zoom_in();
+void cmd_zoom_out();
+void cmd_zoom_reset();
+void cmd_refresh();
+void cmd_open_shell();
+void cmd_show_in_explorer();
+void cmd_open_editor();
+void cmd_shortcuts();
+void cmd_about();
+
+// ---- options_ui.cpp ----
+void options_open();
+void options_draw();

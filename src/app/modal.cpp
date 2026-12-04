@@ -1,0 +1,228 @@
+#include "app/modal.h"
+#include "app/widgets.h"
+#include "imgui_internal.h"
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+
+namespace {
+struct ModalFrame {
+    bool* open;
+    bool keys_used;                 // Enter / Esc taken by ui_modal_buttons
+};
+}  // namespace
+static ModalFrame s_stack[4];
+static u32 s_depth;
+
+bool ui_modal_begin(const char* id, const char* title, bool* open, f32 width) {
+    const bool is_open = ImGui::IsPopupOpen(id);
+    if (*open && !is_open) ImGui::OpenPopup(id);
+    if (!*open && !is_open) return false;
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + vp->WorkSize.x * 0.5f, vp->WorkPos.y + vp->WorkSize.y * 0.45f), ImGuiCond_Appearing,
+                            ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSizeConstraints(ImVec2(width, 0.0f), ImVec2(width, vp->WorkSize.y * 0.9f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(ui_px(20), ui_px(16)));
+    ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, ui_px(8));
+    ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, 1.0f);
+    // Dark themes: the dialog is a step lighter than the page so it stands out over the dimmed window.
+    ImGui::PushStyleColor(ImGuiCol_PopupBg, theme_is_dark() ? g_pal.container : g_pal.card);
+    ImGui::PushStyleColor(ImGuiCol_Border, theme_is_dark() ? g_pal.outline : g_pal.outline_variant);
+    const bool visible = ImGui::BeginPopupModal(id, nullptr,
+                                                ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_AlwaysAutoResize |
+                                                    ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoMove);
+    ImGui::PopStyleColor(2);
+    ImGui::PopStyleVar(3);
+    if (!visible) {
+        *open = false;
+        return false;
+    }
+    if (!*open) {           // closed by the caller
+        ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+        return false;
+    }
+    // Title row with a close x, then a full-width rule.
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const ImVec2 wp = ImGui::GetWindowPos(), ws = ImGui::GetWindowSize();
+    ImGui::PushFont(g_fonts.medium, theme_font_size(1.15f));
+    const f32 th = ImGui::GetTextLineHeight();
+    ImGui::TextUnformatted(title, strstr(title, "##"));
+    ImGui::PopFont();
+    const f32 xs = ImGui::GetFrameHeight(), ty = ImGui::GetItemRectMin().y;
+    ImGui::SetCursorScreenPos(ImVec2(wp.x + ws.x - ui_px(12) - xs, floorf(ty + (th - xs) * 0.5f)));
+    if (ImGui::InvisibleButton("##close", ImVec2(xs, xs))) *open = false;
+    const bool hov = ImGui::IsItemHovered();
+    if (hov) dl->AddRectFilled(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), ui_col(theme_mix(g_pal.card, g_pal.on_surface, 0.08f)), ui_px(4));
+    const ImVec2 xc((ImGui::GetItemRectMin().x + ImGui::GetItemRectMax().x) * 0.5f, (ImGui::GetItemRectMin().y + ImGui::GetItemRectMax().y) * 0.5f);
+    ui_icon(dl, ICON_X, ImVec2(floorf(xc.x), floorf(xc.y)), ui_px(12), ui_col(hov ? g_pal.on_surface : g_pal.on_surface_variant));
+    const f32 ry = floorf(ty + th + ui_px(12));
+    dl->AddRectFilled(ImVec2(wp.x, ry), ImVec2(wp.x + ws.x, ry + 1.0f), ImGui::GetColorU32(ImGuiCol_Border));
+    ImGui::SetCursorScreenPos(ImVec2(wp.x + ui_px(20), ry + ui_px(14)));
+    if (s_depth < ARRAY_COUNT(s_stack)) s_stack[s_depth] = { open, false };
+    ++s_depth;
+    if (!*open) ImGui::CloseCurrentPopup();
+    return true;
+}
+
+i32 ui_modal_buttons(const char* const* labels, u32 count, i32 default_btn, i32 cancel_btn, bool default_enabled, bool danger,
+                     u32 keep_open_mask) {
+    ModalFrame* fr = s_depth && s_depth <= ARRAY_COUNT(s_stack) ? &s_stack[s_depth - 1] : nullptr;
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const ImVec2 wp = ImGui::GetWindowPos(), ws = ImGui::GetWindowSize();
+    ImGui::Dummy(ImVec2(0.0f, ui_px(6)));
+    const f32 ry = ImGui::GetCursorScreenPos().y;
+    dl->AddRectFilled(ImVec2(wp.x, ry), ImVec2(wp.x + ws.x, ry + 1.0f), ImGui::GetColorU32(ImGuiCol_Border));
+    ImGui::Dummy(ImVec2(0.0f, ui_px(8)));
+
+    const f32 gap = ui_px(8), h = floorf(ImGui::GetFrameHeight() + ui_px(4));
+    ImGui::PushFont(g_fonts.medium, 0.0f);
+    f32 total = 0.0f;
+    f32 widths[8];
+    if (count > 8) count = 8;
+    for (u32 i = 0; i < count; ++i) {
+        widths[i] = fmaxf(floorf(ImGui::CalcTextSize(labels[i], nullptr, true).x + ui_px(28)), ui_px(84));
+        total += widths[i] + (i ? gap : 0.0f);
+    }
+    const f32 right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
+    f32 x = right - total;
+    const f32 y = ImGui::GetCursorScreenPos().y;
+    i32 pressed = -1;
+    for (u32 i = 0; i < count; ++i) {
+        const bool def = (i32)i == default_btn;
+        const ImVec4 fill = danger ? g_pal.error : g_pal.primary;
+        const ImVec4 on = danger ? g_pal.card : g_pal.on_primary;
+        ImGui::SetCursorScreenPos(ImVec2(x, y));
+        if (def && !default_enabled) ImGui::BeginDisabled();
+        ImGui::PushStyleColor(ImGuiCol_Button, def ? fill : ImVec4(0, 0, 0, 0));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, def ? theme_mix(fill, on, 0.10f) : theme_mix(g_pal.card, g_pal.on_surface, 0.08f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive, def ? theme_mix(fill, on, 0.18f) : theme_mix(g_pal.card, g_pal.on_surface, 0.14f));
+        ImGui::PushStyleColor(ImGuiCol_Text, def ? on : g_pal.on_surface);
+        ImGui::PushStyleColor(ImGuiCol_Border, def ? fill : g_pal.outline);
+        ImGui::PushID((int)i);
+        if (ImGui::Button(labels[i], ImVec2(widths[i], h))) pressed = (i32)i;
+        ImGui::PopID();
+        ImGui::PopStyleColor(5);
+        if (def && !default_enabled) ImGui::EndDisabled();
+        x += widths[i] + gap;
+    }
+    ImGui::PopFont();
+    if (pressed < 0 && ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows)) {
+        const bool multiline = ImGui::GetIO().WantTextInput && ImGui::GetInputTextState(ImGui::GetActiveID()) &&
+                               (ImGui::GetInputTextState(ImGui::GetActiveID())->Flags & ImGuiInputTextFlags_Multiline);
+        if (default_btn >= 0 && default_enabled && !multiline &&
+            (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false)))
+            pressed = default_btn;
+        else if (cancel_btn >= 0 && ImGui::IsKeyPressed(ImGuiKey_Escape, false))
+            pressed = cancel_btn;
+        if (fr && pressed >= 0) fr->keys_used = true;
+    }
+    if (pressed >= 0 && !(keep_open_mask & (1u << pressed)) && fr) {
+        *fr->open = false;
+        ImGui::CloseCurrentPopup();
+    }
+    return pressed;
+}
+
+void ui_modal_end() {
+    if (s_depth) {
+        --s_depth;
+        if (s_depth < ARRAY_COUNT(s_stack)) {
+            ModalFrame* fr = &s_stack[s_depth];
+            if (!fr->keys_used && *fr->open && ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows) && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+                *fr->open = false;
+                ImGui::CloseCurrentPopup();
+            }
+        }
+    }
+    ImGui::EndPopup();
+}
+
+i32 ui_modal(const char* id, bool* open, const UiModal* m) {
+    i32 r = -1;
+    if (ui_modal_begin(id, m->title, open, ui_px(m->width > 0.0f ? m->width : 460.0f))) {
+        if (m->body) m->body(m->user);
+        r = ui_modal_buttons(m->buttons, m->button_count, m->default_btn, m->cancel_btn, m->default_enabled, m->danger);
+        ui_modal_end();
+    }
+    return r;
+}
+
+// ---- error dialog ----------------------------------------------------------------------------------------
+
+namespace {
+struct UiErrorEntry {
+    char title[128];
+    char command[512];
+    char message[4096];
+};
+}  // namespace
+static UiErrorEntry s_errors[4];
+static u32 s_error_count;
+static bool s_error_open;
+
+void ui_error_show(const char* title, const char* message, const char* command) {
+    if (s_error_count == ARRAY_COUNT(s_errors)) s_error_count--;     // keep the first ones, replace the newest
+    UiErrorEntry* e = &s_errors[s_error_count++];
+    snprintf(e->title, sizeof(e->title), "%s", title && title[0] ? title : "Error");
+    snprintf(e->command, sizeof(e->command), "%s", command ? command : "");
+    snprintf(e->message, sizeof(e->message), "%s", message && message[0] ? message : "(no message)");
+}
+
+bool ui_errors_pending() { return s_error_count > 0; }
+
+void ui_errors_draw() {
+    if (!s_error_count) return;
+    if (!s_error_open && !ImGui::IsPopupOpen("##error")) s_error_open = true;
+    UiErrorEntry* e = &s_errors[0];
+    char title[160];
+    snprintf(title, sizeof(title), "%s##error", e->title);
+    if (!ui_modal_begin("##error", title, &s_error_open, ui_px(600))) {
+        if (!s_error_open) {      // dismissed: next one
+            memmove(&s_errors[0], &s_errors[1], (s_error_count - 1) * sizeof(UiErrorEntry));
+            --s_error_count;
+        }
+        return;
+    }
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    const f32 is = ui_px(20);
+    ui_icon(dl, ICON_ERROR, ImVec2(floorf(p.x + is * 0.5f), floorf(p.y + ImGui::GetTextLineHeight() * 0.5f)), is, ui_col(g_pal.error));
+    ImGui::SetCursorScreenPos(ImVec2(p.x + is + ui_px(10), p.y));
+    ImGui::PushTextWrapPos(0.0f);
+    if (e->command[0]) {
+        ImGui::TextUnformatted("This command failed:");
+        ImGui::PushFont(g_fonts.mono, 0.0f);
+        ImGui::SetCursorScreenPos(ImVec2(p.x + is + ui_px(10), ImGui::GetCursorScreenPos().y));
+        ImGui::TextColored(g_pal.on_surface_variant, "%s", e->command);
+        ImGui::PopFont();
+    } else {
+        ImGui::TextUnformatted("The operation failed with this message:");
+    }
+    ImGui::PopTextWrapPos();
+    ImGui::Dummy(ImVec2(0.0f, ui_px(4)));
+    // Read-only multi-line input: selectable, scrollable, monospace.
+    ImGui::PushFont(g_fonts.mono, theme_font_size(0.9333f));
+    // Height from the message: its lines, long ones counted as wrapped (~70 characters per row), 3..14 rows.
+    u32 rows = 0;
+    for (const char *p = e->message, *nl; *p; p = nl ? nl + 1 : p + strlen(p)) {
+        nl = strchr(p, '\n');
+        const u32 len = nl ? (u32)(nl - p) : (u32)strlen(p);
+        rows += 1 + len / 70;
+        if (!nl) break;
+    }
+    rows = rows < 3 ? 3 : rows > 14 ? 14 : rows;
+    const f32 h = ImGui::GetTextLineHeight() * (f32)rows + ImGui::GetStyle().FramePadding.y * 2.0f;
+    ImGui::PushStyleColor(ImGuiCol_FrameBg, theme_mix(g_pal.card, g_pal.on_surface, 0.04f));
+    ImGui::InputTextMultiline("##msg", e->message, sizeof(e->message), ImVec2(-FLT_MIN, h),
+                              ImGuiInputTextFlags_ReadOnly | ImGuiInputTextFlags_WordWrap);
+    ImGui::PopStyleColor();
+    ImGui::PopFont();
+    static const char* const buttons[] = { "Copy", "Close" };
+    if (ui_modal_buttons(buttons, 2, 1, 1, true, false, 1u << 0) == 0) {
+        char all[5000];
+        snprintf(all, sizeof(all), "%s%s%s", e->command, e->command[0] ? "\n" : "", e->message);
+        ImGui::SetClipboardText(all);
+    }
+    ui_modal_end();
+}

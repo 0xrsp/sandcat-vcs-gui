@@ -4,7 +4,8 @@
 //
 // Dev flags (never saved): --ini <file> (settings file), --no-ini (none), --theme <id>,
 // --shot <file.png> (PNG of the window after the first frames settle), --exit (quit after --shot), --repo <path>
-// (add + select a repository for this run).
+// (add + select a repository for this run), --demo (sample data, no ini unless --ini), --demo-dialog <name>,
+// --split (split diffs for this run).
 #include "app/settings.h"
 #include "app/theme.h"
 #include "app/ui.h"
@@ -19,6 +20,7 @@
 #include <dxgi.h>
 #include <dwmapi.h>
 #include <wincodec.h>
+#include <shobjidl.h>
 #include <stdio.h>
 #include <string.h>
 #include <wchar.h>
@@ -175,6 +177,52 @@ static bool capture_window_png(HWND hwnd, const wchar_t* path) {
     return saved;
 }
 
+// Folder picker / open-file dialog (common item dialog; COM is initialized in wWinMain). Runs outside the ImGui frame.
+static void run_os_dialog(const UiOsDialog* d) {
+    IFileOpenDialog* dlg = nullptr;
+    if (FAILED(CoCreateInstance(__uuidof(FileOpenDialog), nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dlg)))) {
+        ui_os_dialog_done(nullptr);
+        return;
+    }
+    DWORD opts = 0;
+    dlg->GetOptions(&opts);
+    dlg->SetOptions(opts | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST | (d->folder ? FOS_PICKFOLDERS : FOS_FILEMUSTEXIST));
+    if (d->title[0]) dlg->SetTitle(d->title);
+    if (!d->folder && d->filter_spec[0]) {
+        const COMDLG_FILTERSPEC spec[] = { { d->filter_name, d->filter_spec }, { L"All files", L"*.*" } };
+        dlg->SetFileTypes(2, spec);
+    }
+    if (d->initial[0]) {
+        wchar_t dir[1024];
+        wcsncpy_s(dir, d->initial, _TRUNCATE);
+        for (wchar_t* p = dir; *p; ++p)
+            if (*p == L'/') *p = L'\\';
+        const DWORD attr = GetFileAttributesW(dir);
+        if (attr != INVALID_FILE_ATTRIBUTES && !(attr & FILE_ATTRIBUTE_DIRECTORY)) {
+            if (wchar_t* slash = wcsrchr(dir, L'\\')) *slash = 0;
+        }
+        IShellItem* folder = nullptr;
+        if (SUCCEEDED(SHCreateItemFromParsingName(dir, nullptr, IID_PPV_ARGS(&folder)))) {
+            dlg->SetFolder(folder);
+            folder->Release();
+        }
+    }
+    wchar_t path[1024] = {};
+    bool ok = false;
+    IShellItem* item = nullptr;
+    if (SUCCEEDED(dlg->Show(s_hwnd)) && SUCCEEDED(dlg->GetResult(&item))) {
+        PWSTR p = nullptr;
+        if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &p))) {
+            ok = wcslen(p) < ARRAY_COUNT(path);
+            if (ok) wcscpy_s(path, p);
+            CoTaskMemFree(p);
+        }
+        item->Release();
+    }
+    dlg->Release();
+    ui_os_dialog_done(ok ? path : nullptr);
+}
+
 static bool is_user_input(UINT msg) {
     return (msg >= WM_MOUSEFIRST && msg <= WM_MOUSELAST) || (msg >= WM_KEYFIRST && msg <= WM_KEYLAST) || msg == WM_MOUSELEAVE ||
            msg == WM_NCMOUSEMOVE || msg == WM_SETFOCUS || msg == WM_KILLFOCUS || msg == WM_INPUTLANGCHANGE;
@@ -270,6 +318,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     char theme_arg[64] = {}, repo_arg[1024] = {};
     wchar_t ini_arg[1024] = {}, shot_arg[1024] = {};
     bool no_ini = false, exit_after_shot = false;
+    UiDevFlags dev = {};
     if (wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &argc)) {
         for (int i = 1; i < argc; ++i) {
             if (!wcscmp(argv[i], L"--ini") && i + 1 < argc) wcsncpy_s(ini_arg, argv[++i], _TRUNCATE);
@@ -278,6 +327,11 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
             else if (!wcscmp(argv[i], L"--shot") && i + 1 < argc) wcsncpy_s(shot_arg, argv[++i], _TRUNCATE);
             else if (!wcscmp(argv[i], L"--exit")) exit_after_shot = true;
             else if (!wcscmp(argv[i], L"--repo") && i + 1 < argc) utf8_from_wide(repo_arg, sizeof(repo_arg), argv[++i]);
+            else if (!wcscmp(argv[i], L"--demo")) dev.demo = true;
+            else if (!wcscmp(argv[i], L"--demo-dialog") && i + 1 < argc) {
+                dev.demo = true;
+                utf8_from_wide(dev.demo_dialog, sizeof(dev.demo_dialog), argv[++i]);
+            } else if (!wcscmp(argv[i], L"--split")) dev.split = true;
         }
         LocalFree(argv);
     }
@@ -285,7 +339,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
 
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
-    settings_init(ini_arg[0] ? ini_arg : nullptr, no_ini || (s_scripted && !ini_arg[0]));
+    settings_init(ini_arg[0] ? ini_arg : nullptr, no_ini || ((s_scripted || dev.demo) && !ini_arg[0]));
+    ui_dev_flags(&dev);
     if (repo_arg[0]) {
         const i32 idx = settings_add_repo(repo_arg);
         if (idx >= 0) g_settings.selected_repo = idx;
@@ -392,6 +447,12 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
         s_gfx.occluded = s_gfx.swapchain->Present(1, 0) == DXGI_STATUS_OCCLUDED;
         ++frame;
         if (const wchar_t* shot = ui_take_shot()) capture_window_png(s_hwnd, shot);
+        // Modal OS dialogs run outside the ImGui frame (they pump messages into wnd_proc).
+        UiOsDialog os_dialog;
+        if (!s_scripted && ui_take_os_dialog(&os_dialog)) {
+            run_os_dialog(&os_dialog);
+            last_input = timer_now();
+        }
         // --shot: once background work is idle and a few frames have settled (fonts, layout), capture and maybe exit.
         if (shot_arg[0] && frame > 8 && !busy) {
             capture_window_png(s_hwnd, shot_arg);

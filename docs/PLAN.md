@@ -108,30 +108,12 @@ Owns `src/gh/{auth,user,repos,remote_url,checks,pulls}.{h,cpp}`, `src/cli/cmd_gh
 Owns `src/app/*` except `main_gui.cpp` (may add flags there), `src/core/proc.*` additions for detached launch
 (`proc_spawn` for editors / terminals: no wait, no capture).
 
-- theme: diff colors (added / removed line + gutter backgrounds, word-level emphasis, hunk header, selected-line
-  marker), file status colors (added, modified, deleted, renamed, conflicted, untracked) replacing peregrine's
-  listing `Syntax`; Cascadia Mono for diffs.
-- layout: menu bar, toolbar row of three wide dropdown buttons + right-side area, left sidebar with
-  Changes / History tabs and a draggable splitter (width saved), content area, banner strip. Each region calls a
-  view function declared in `app/views.h` with stub bodies in one file per view (`view_changes.cpp`,
-  `view_history.cpp`, `toolbar.cpp`, `dialogs.cpp` ...), so Phase 2 workstreams own separate files.
-- tasks: `app/tasks.*` per DESIGN.md §6.5 (worker threads, progress, cancel, per-repo write serialization,
-  completion callbacks on the UI thread, wake-up via WM_NULL).
-- widgets: virtualized file list (tri-state checkboxes, status badge, dim directory + bright file name, context
-  menu hook, keyboard up / down / space), diff view (unified + split, line numbers, gutter click / drag to select
-  lines, hunk header click toggles the hunk, horizontal scroll, tabs expanded, CRLF / no-newline markers, binary
-  and too-large placeholders, copy), commit message box (summary with length hint + description), filterable
-  list popup (for repository / branch pickers), banners with action buttons, modal dialog helper, error dialog,
-  progress button.
-- hotkeys table (Desktop's keys: Ctrl+1 / Ctrl+2 tabs, Ctrl+T repository list, Ctrl+B branch list,
-  Ctrl+Shift+N new branch, Ctrl+P push, Ctrl+Shift+P pull, Ctrl+Shift+T fetch, Ctrl+Enter commit, Ctrl+, options,
-  Ctrl+Shift+F show in Explorer, Ctrl+Shift+A open in editor, Ctrl+` open in shell, Ctrl+Shift+G view on GitHub,
-  Ctrl+R create PR, F5 refresh, Ctrl+= / Ctrl+- / Ctrl+0 zoom) printed in menus.
-- Options dialog (git / gh paths with detected versions, editor / shell commands, theme, diff prefs, auto fetch,
-  confirmations, clone folder); open in editor / shell / Explorer / browser helpers.
-- `--demo` flag: sample repository data + a sample DiffFile rendered through the real widgets (screenshots).
-- After A merges (orchestrator sends the go): `app/repo.*` repository session (DESIGN.md §6.5: snapshot built on a
-  worker, adopted in `ui_poll`, refresh triggers incl. ReadDirectoryChangesW watcher) wired to the layout.
+Landed: theme diff / badge colors, layout + `views.h` stubs (one file per view), tasks, widgets (file list, diff
+view, commit message, filter list popup, banners, modal + error dialog, progress button), hotkeys, Options dialog,
+external launches, `--demo` / `--demo-dialog <name>` / `--split`.
+
+- `app/repo.*` repository session (DESIGN.md §6.5: snapshot built on a worker, adopted in `ui_poll`, refresh
+  triggers incl. ReadDirectoryChangesW watcher) wired to the layout.
 
 ## Phase 2 - features (3 workstreams in parallel, after Phase 1 is merged)
 
