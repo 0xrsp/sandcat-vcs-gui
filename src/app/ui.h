@@ -22,6 +22,7 @@ struct UiDevFlags {
     bool demo;
     char demo_dialog[32];
     bool split;
+    char view[256];             // --view <steps>: History tab dev hooks (history_dev_view)
 };
 void ui_dev_flags(const UiDevFlags* f);
 

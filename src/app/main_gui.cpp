@@ -5,7 +5,8 @@
 // Dev flags (never saved): --ini <file> (settings file), --no-ini (none), --theme <id>,
 // --shot <file.png> (PNG of the window after the first frames settle), --exit (quit after --shot), --repo <path>
 // (add + select a repository for this run), --demo (sample data, no ini unless --ini), --demo-dialog <name>,
-// --split (split diffs for this run), --shot-after <ms> (the shot no earlier than this).
+// --split (split diffs for this run), --shot-after <ms> (the shot no earlier than this), --view <steps> (History tab
+// dev hooks: "history,row:3,menu", "compare:main,compare-ahead", ... see view_history.cpp).
 #include "app/settings.h"
 #include "app/theme.h"
 #include "app/ui.h"
@@ -334,6 +335,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
                 utf8_from_wide(dev.demo_dialog, sizeof(dev.demo_dialog), argv[++i]);
             } else if (!wcscmp(argv[i], L"--split")) dev.split = true;
             else if (!wcscmp(argv[i], L"--shot-after") && i + 1 < argc) shot_after = _wtoi(argv[++i]) / 1000.0;
+            else if (!wcscmp(argv[i], L"--view") && i + 1 < argc) utf8_from_wide(dev.view, sizeof(dev.view), argv[++i]);
         }
         LocalFree(argv);
     }

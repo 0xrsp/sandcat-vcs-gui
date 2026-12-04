@@ -137,12 +137,15 @@ Partially discarding all lines of a new file leaves an empty file; removing it i
 Recycle Bin discards so a possible "delete permanently?" shell prompt has the main window as owner (or detect
 non-recyclable paths first and ask in-app).
 
-### G `history` - owns `view_history.cpp`, `view_compare.cpp` (+ new files of its own)
+### G `history` - owns `view_history.cpp`, `view_compare.cpp` (+ new files of its own) (done, branch `history`)
 
-Paged virtual commit list (filter by message / author / sha), unpushed + tag markers, commit header + file list +
-diff, context menu (revert, cherry-pick onto a branch, create branch / tag here, reset to (confirm hard), checkout
-commit, copy sha, view on GitHub), compare branch view (ahead / behind lists, merge / rebase into current), stash
-contents view.
+Landed: `commit_list.*` (virtual two-line commit rows, badges, unpushed arrow, keyboard, paging signal),
+`history_logic.*` (paged list model, details, operations; tests), `history_feed.cpp`, `history_detail.cpp` (header +
+files + diff pane), `history_actions.cpp` (context menu + dialogs), History and compare views, `--view` dev steps.
+
+Notes for F: `history_stash_view(index, sha)` (views.h) draws stash@{index} as a pseudo-commit (files + diffs) into
+the current region - call it from the Changes content when the stash entry is selected. Ops that stop with conflicts
+switch to the Changes tab (`g_app.tab`) and rely on the conflicts view / state banners.
 
 ### H `toolbar-github` - owns `toolbar.cpp`, `dialogs_repo.cpp`, `dialogs_branch.cpp`, `github_ui.cpp` (+ new files)
 
@@ -182,3 +185,6 @@ seconds on busy repos (~2 MB for cli/cli): poll only on a worker, only while vis
 - Commit / rev diffs: honour `max_bytes` before reading all of git's output (stream + stop), not after.
 - Dedupe B's `diff_head_unborn` / `diff_empty_tree` with A's `GitRepoInfo.unborn` / object format.
 - GUI: label conflict choices by branch name, not "ours / theirs" (they swap meaning in a rebase).
+- History: deep pages cost a walk of the skipped commits (`--skip`: ~0.5 s at 120k without a commit-graph); a
+  boundary-based continuation or `git commit-graph write` advice for huge repos. No graph lane drawing.
+- History: "View on GitHub" for a commit is untested against a live GitHub remote (URL from `gh_url_html`).

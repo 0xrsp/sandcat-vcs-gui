@@ -79,6 +79,9 @@ void conflicts_content();
 // ---- view_history.cpp ----
 void history_sidebar();
 void history_content();
+void history_dialogs();                     // its dialogs (history_actions.cpp), once per frame
+void history_stash_view(u32 index, const char* stash_sha);  // a content pane: stash@{index} as a commit (files + diffs)
+void history_dev_view(const char* spec);    // --view <steps> (dev / screenshots), see view_history.cpp
 
 // ---- view_compare.cpp ----
 bool compare_active();                      // History tab in compare mode
