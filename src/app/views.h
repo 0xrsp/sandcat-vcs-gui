@@ -45,6 +45,7 @@ void cmd_add_repo();                        // Ctrl+O
 void cmd_clone_repo();                      // Ctrl+Shift+O
 void cmd_remove_repo();                     // Ctrl+Backspace
 void cmd_repo_settings();
+void repo_identity_open();                  // repository settings on its "Git identity" page (missing identity banner)
 void repo_add_paths(const char* const* paths, u32 count);  // folders dropped on the window (UTF-8)
 
 // ---- dialogs_branch.cpp ----
@@ -111,3 +112,10 @@ void cmd_about();
 // ---- options_ui.cpp ----
 void options_open();
 void options_draw();
+
+// ---- layout.cpp (dev) ----
+// --open <name>: opens a dialog / popup once the repository is ready, for screenshots. Names: repo-list, branch-list,
+// sync-progress, sync-menu, diverged, rejected, force-push, add[:<path>], create, remove, alias, clone, clone-url[:<url>],
+// publish, settings, settings-fork, settings-ignore, settings-identity, new-branch, rename-branch, delete-branch, merge,
+// squash, rebase, switch-changes, force-delete, signin, signin-done, auth-failed, fork, checks, publish-first.
+void views_dev_open(const char* name);

@@ -2,6 +2,7 @@
 #include "app/repo_logic.h"
 #include "app/settings.h"
 #include "app/tasks.h"
+#include "app/toolbar_logic.h"
 #include "core/file.h"
 #include "core/timer.h"
 #include "gh/gh.h"
@@ -33,6 +34,7 @@ static f64 s_auth_time = -1000.0;
 namespace {
 struct RepoGhCacheEntry {
     char path[1024];
+    char origin[1024];          // the remote URL `gh` was derived from (a changed origin loads again)
     RepoGitHub gh;
 };
 }  // namespace
@@ -51,6 +53,7 @@ static void snap_free(RepoSnap* s) {
     git_stash_list_free(&s->stashes);
     git_remotes_free(&s->remotes);
     git_str_list_free(&s->unpushed);
+    git_str_list_free(&s->recent);
     free(s);
 }
 
@@ -88,6 +91,8 @@ static bool build_snapshot(const char* path, const char* git_dir, const char* co
     note(git_unpushed(path, 1000, &s->unpushed, &s->has_upstream, &e));
     if (stop()) return false;
     note(git_identity(path, &s->identity, &e));
+    if (stop()) return false;
+    note(git_recent_branches(path, 5, &s->recent, &e));
     char fetch_head[1100];
     snprintf(fetch_head, sizeof(fetch_head), "%s/FETCH_HEAD", common_dir && common_dir[0] ? common_dir : git_dir);
     s->last_fetched = file_time_unix(fetch_head);
@@ -154,6 +159,7 @@ static void watcher_start(const char* dir);
 static void watcher_stop();
 static void ensure_github(bool force);
 static void start_snapshot(bool open);
+static void wake_poll();
 
 static void snapshot_done(TaskCtx* t) {
     RepoSnapReq* r = (RepoSnapReq*)t->user;
@@ -178,10 +184,8 @@ static void snapshot_done(TaskCtx* t) {
             res->snap = nullptr;
             s_state = REPO_READY;
             s_error[0] = 0;
-            if (r->open) {
-                watcher_start(git_repo_str(&s_info, s_info.toplevel));
-                ensure_github(false);
-            }
+            if (r->open) watcher_start(git_repo_str(&s_info, s_info.toplevel));
+            ensure_github(false);       // also notices a new / changed origin
         } else if (!r->open) {
             // A failed refresh keeps the last good snapshot; the message shows in the Changes banner strip.
             snprintf(s_error, sizeof(s_error), "%s", t->err.msg);
@@ -228,6 +232,7 @@ struct RepoGhReq {
 };
 struct RepoGhResult {
     GhRepoInfo info;
+    u8 fork_behavior;
 };
 }  // namespace
 
@@ -279,6 +284,7 @@ static void gh_work(TaskCtx* t) {
     if (!res) return;
     t->payload = res;
     t->ok = gh_repo_info(r->host, r->owner, r->name, &t->cancel, &res->info, &t->err);
+    if (t->ok && res->info.fork) tb_fork_behavior_get(r->path, &res->fork_behavior, nullptr);
 }
 
 static void gh_done(TaskCtx* t) {
@@ -288,6 +294,7 @@ static void gh_done(TaskCtx* t) {
         e->gh.loading = false;
         if (res && t->ok) {
             e->gh.info = res->info;
+            e->gh.fork_behavior = res->fork_behavior;
             e->gh.has_info = true;
             e->gh.error[0] = 0;
         } else if (!task_was_cancelled(t)) {
@@ -302,15 +309,20 @@ static void gh_done(TaskCtx* t) {
 static void ensure_github(bool force) {
     if (!s_snap || !s_path[0]) return;
     RepoGhCacheEntry* e = gh_entry(s_path, true);
-    if (e->gh.loading || (e->gh.has_info && !force)) return;
     const GitRemotes* rm = &s_snap->remotes;
     u32 ri = git_remotes_find(rm, "origin");
     if (ri == ~0u && rm->remotes.count) ri = 0;
+    const char* url = ri == ~0u ? "" : git_remotes_str(rm, rm->remotes.data[ri].fetch_url);
+    if (strcmp(e->origin, url) != 0 && !e->gh.loading) {       // origin added / changed: forget what we knew
+        snprintf(e->origin, sizeof(e->origin), "%s", url);
+        e->gh = {};
+        force = true;
+    }
+    if (e->gh.loading || (e->gh.has_info && !force)) return;
     if (ri == ~0u) {
         e->gh.parsed = e->gh.is_github = false;
         return;
     }
-    const char* url = git_remotes_str(rm, rm->remotes.data[ri].fetch_url);
     e->gh.parsed = gh_remote_url_parse(url, &e->gh.url);
     if (!e->gh.parsed) {
         e->gh.is_github = false;
@@ -460,6 +472,7 @@ void repo_shutdown() {
 }
 
 bool repo_poll() {
+    wake_poll();
     bool changed = false;
     const char* want = selected_path();
     if (!want ? s_path[0] != 0 : _stricmp(want, s_path) != 0) {
@@ -514,9 +527,36 @@ const RepoGitHub* repo_github() {
 }
 
 bool repo_cred_for_url(const char* url, char* host, u32 host_cap, char* helper, u32 helper_cap) {
+    if (host_cap) host[0] = 0;
+    if (helper_cap) helper[0] = 0;
     if (!s_has_auth) return false;
     return gh_auth_for_url(&s_auth, url, host, host_cap, helper, helper_cap);
 }
+
+void repo_set_fork_behavior(u8 behavior) {
+    if (RepoGhCacheEntry* e = s_path[0] ? gh_entry(s_path, false) : nullptr) e->gh.fork_behavior = behavior;
+}
+
+// ---- timing -------------------------------------------------------------------------------------------------------
+
+static const UINT_PTR WAKE_TIMER_ID = 0x4C57;
+static f64 s_wake_due = -1.0;
+
+void repo_wake_at(f64 t) {
+    if (!s_hwnd) return;
+    if (s_wake_due >= 0.0 && s_wake_due <= t) return;
+    s_wake_due = t;
+    const f64 ms = (t - timer_now()) * 1000.0;
+    SetTimer(s_hwnd, WAKE_TIMER_ID, ms < 10.0 ? 10u : ms > 2.0e9 ? 2000000000u : (UINT)ms + 1u, nullptr);
+}
+
+static void wake_poll() {
+    if (s_wake_due < 0.0 || timer_now() < s_wake_due) return;
+    KillTimer(s_hwnd, WAKE_TIMER_ID);
+    s_wake_due = -1.0;
+}
+
+bool repo_window_active() { return s_hwnd && GetForegroundWindow() == s_hwnd; }
 
 // ---- snapshot helpers ----------------------------------------------------------------------------------------------
 
@@ -532,4 +572,38 @@ const char* repo_head_short(const RepoSnap* s, char* buf, u32 cap) {
 const char* repo_upstream_remote(const RepoSnap* s) {
     if (!s || !s->status.upstream || s->refs.head >= s->refs.branches.count) return "";
     return git_refs_str(&s->refs, s->refs.branches.data[s->refs.head].remote);
+}
+
+const GitBranch* repo_head_branch(const RepoSnap* s) {
+    if (!s || s->refs.head >= s->refs.branches.count) return nullptr;
+    return &s->refs.branches.data[s->refs.head];
+}
+
+const char* repo_upstream_branch(const RepoSnap* s) {
+    const GitBranch* b = repo_head_branch(s);
+    if (!b || !s->status.upstream) return "";
+    const char* full = git_refs_str(&s->refs, b->upstream_name);     // "origin/feature/x"
+    const char* remote = git_refs_str(&s->refs, b->remote);
+    const size_t n = strlen(remote);
+    return n && !strncmp(full, remote, n) && full[n] == '/' ? full + n + 1 : "";
+}
+
+const char* repo_upstream_sha(const RepoSnap* s) {
+    const GitBranch* b = repo_head_branch(s);
+    if (!b || !b->upstream_name) return "";
+    const u32 i = git_refs_find(&s->refs, git_refs_str(&s->refs, b->upstream_name), true);
+    return i == ~0u ? "" : git_refs_str(&s->refs, s->refs.branches.data[i].sha);
+}
+
+const char* repo_remote_url(const RepoSnap* s, const char* remote) {
+    if (!s || !remote || !remote[0]) return "";
+    const u32 i = git_remotes_find(&s->remotes, remote);
+    return i == ~0u ? "" : git_remotes_str(&s->remotes, s->remotes.remotes.data[i].fetch_url);
+}
+
+bool repo_worktree_dirty(const RepoSnap* s) {
+    if (!s) return false;
+    for (u32 i = 0; i < s->status.entries.count; ++i)
+        if (s->status.entries.data[i].kind != GSK_IGNORED) return true;
+    return false;
 }

@@ -251,6 +251,59 @@ the body is Desktop's "Let's get started" view (clone / create / add). The sideb
 (`sidebar_width`) and scaled by DPI * zoom; zoom (Ctrl+= / Ctrl+- / Ctrl+0) scales fonts and the layout sizes
 given in 100 %-pixels (`ui_px`).
 
+### 6.7 Toolbar, repositories, branches, sync, GitHub (workstream H)
+
+Files: `toolbar.cpp` (pickers, sync button, sync dialogs), `dialogs_repo.cpp` (welcome / missing views, add, create,
+remove, alias, dropped folders), `dialog_clone.cpp`, `dialog_publish.cpp`, `dialog_repo_settings.cpp`,
+`dialogs_branch.cpp`, `github_ui.cpp` (checks, pull request, banners, sign-in, fork prompt); `toolbar_ui.h` is their
+shared header. Everything that runs git / gh is in `toolbar_logic.*` / `github_logic.*` (no ImGui, compiled into
+`lw-gh-tests` by `cmake/tests_toolbar.cmake`); requests copy every string (paths, refs, the credential helper from
+`repo_cred_for_url`) so workers never point into a snapshot.
+
+- **Repository picker**: rows grouped by origin's owner when origin is on github.com or a gh host, "Other" last
+  (`tb_repo_order`). Origins of all listed repositories are read once on a read task (`git config --local
+  remote.origin.url`), again after add / clone / remove; the selected repository uses its live snapshot. "Add" menu
+  (clone / create / add), right-click: alias, Explorer / terminal / editor, copy path, remove (confirmed; never
+  deletes files). Add checks the folder on a task (`git_repo_check`): a subfolder adds its toplevel, a non-repository
+  offers "create a repository here". Dropped folders go the same way.
+- **Branch picker**: default branch, recent (`git_recent_branches`, 5, in the snapshot), other local branches,
+  remote-only branches (no local branch tracks / shares the name; picking one runs `switch -c --track`). Right-click:
+  switch, rename, delete, new branch from here, merge / squash / rebase. Switching with uncommitted changes asks
+  "leave on <current>" (stash marked for the branch, F's banner restores it) or "bring to <target>".
+- **Sync button** (`tb_sync_state`): no remote -> Publish repository; detached / unborn -> Fetch; no upstream or
+  upstream gone -> Publish branch (`push --set-upstream origin`); behind -> Pull (diverged: "↓N ↑M" + a dropdown
+  with Force push); ahead -> Push; else Fetch. Fetch also fetches `upstream` when present (forks), with `--prune`.
+  Pull runs without a mode first (the user's pull.rebase / pull.ff decide); git's "divergent branches" refusal
+  (GF_DIVERGED) opens Merge / Rebase. GF_REJECTED / GF_STALE_LEASE open "pull first" / "fetch first" guidance,
+  GF_AUTH on an https GitHub URL the sign-in suggestion. Force push = `--force-with-lease` with the snapshot's sha of
+  the upstream tracking ref, confirmed unless `confirm_force_push` is off. While running, the button shows the task's
+  label + git's progress line, a bar, and a cancel x.
+- **Auto fetch**: every `auto_fetch_minutes` since FETCH_HEAD's time (or the last attempt) for the selected
+  repository, silent (an auth failure is shown once per session). Opening a repository that wasn't fetched for that
+  long fetches right away (as Desktop).
+- **Timers**: the idle loop sleeps until a message, so time-based work schedules a `WM_TIMER` with `repo_wake_at`
+  (earliest due wins) instead of drawing frames: auto fetch, checks polling.
+- **CI checks**: for HEAD when it is on the remote (upstream, not ahead) and gh has an account for origin's host;
+  loaded once per sha and re-polled every 45 s only while pending and the window is in the foreground
+  (`ghl_checks_due`). Nothing ran -> no indicator. The popover lists name, state, duration and opens details URLs.
+- **Pull requests**: the open PR of the branch is looked up (read task) when the branch or its remote sha changes and
+  shown as a "#N" chip; Ctrl+R opens it, else the compare URL (`ghl_pr_target`: forks with behaviour "parent" target
+  the parent's default branch, everything else origin's). An unpublished branch asks to publish first.
+- **Forks**: a clone of a fork (gh_repo_info) gets `upstream` -> the parent (origin's protocol) fetched, then the
+  "How are you planning to use this fork?" dialog writes `lwgh.forkBehavior` (`parent` / `self`). Banners offer
+  adding a missing upstream and choosing the behaviour. "Update from default branch" fetches and merges
+  `upstream/<parent default>` for "parent" forks, else `<remote>/<default>`.
+- **Publish**: owner = the signed-in user or one of their orgs (`gh_orgs_list`), name cleaned to GitHub's
+  characters, private by default. An existing "origin" must be explicitly re-pointed (checkbox) and is checked before
+  anything is created on GitHub. Unborn branches only get the remote.
+- **Sign-in**: an explanation dialog (the command, the one-time code, gh's "Authenticate Git" question), then
+  `gh_auth_login` on a task with a waiting state (cancel kills the console), then the re-checked outcome; the app-wide
+  login state is refreshed after.
+- **Repository settings**: origin / upstream URLs (empty upstream removes it), fork behaviour, `.gitignore` as text
+  (up to 64 KB), a local user.name / user.email override; loaded and applied on tasks (`tb_settings_*`).
+- Dev: `--open <name>` opens a dialog / popup once the repository is ready (names in views.h); `run-*` /
+  `clone-run:<url>` names start the real operations for live checks on scratch repositories.
+
 ## 7. Feature map (GitHub Desktop -> here)
 
 | Desktop | Here (phase) |
@@ -373,6 +426,13 @@ given in 100 %-pixels (`ui_px`).
   merge message box strips '#' lines before committing.
 - `ShellExecute "open"` on a repository file runs it when it is a program or script: "Open with default program"
   refuses `AssocIsDangerous` types.
+- Git for Windows' system gitconfig (`C:/Program Files/Git/etc/gitconfig`) sets `pull.rebase=false`: there a
+  diverged pull merges without asking; the merge / rebase dialog only appears where git refuses.
+- `git branch -d` checks "fully merged" against the branch's upstream when it has one (else HEAD).
+- `GetTempPath` may return an 8.3 short path (`ZZ_8MU~1`); git answers `--show-toplevel` with the long one: compare
+  paths by what git says, not by string.
+- A remote branch is "remote only" when no local branch tracks it and none has its name; `git switch -c x --track
+  origin/x` then creates the local one.
 
 ## 10. Decision log
 
@@ -414,6 +474,10 @@ given in 100 %-pixels (`ui_px`).
 - 2026-12-04 - History pages by `--skip` of a fixed tip sha (as planned), not a `rev-list` of all shas first: the first
   screen appears after one small `git log`, and infinite scrolling (Desktop's model) needs no total count.
   Cherry-pick "onto a branch" = switch (refusing uncommitted changes) + cherry-pick, one write task; Desktop drags.
+- 2026-12-04 - Toolbar (H): pull honours the user's pull config and asks merge / rebase only when git refuses;
+  squash merge commits right away with git's SQUASH_MSG (as Desktop); "update from default branch" fetches first;
+  fork behaviour lives in the repository's git config (`lwgh.forkBehavior`), not in our settings; time-based work
+  wakes the idle loop with a WM_TIMER (`repo_wake_at`) instead of drawing frames.
 
 ## 11. Open questions
 

@@ -334,6 +334,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
                 dev.demo = true;
                 utf8_from_wide(dev.demo_dialog, sizeof(dev.demo_dialog), argv[++i]);
             } else if (!wcscmp(argv[i], L"--split")) dev.split = true;
+            else if (!wcscmp(argv[i], L"--open") && i + 1 < argc) utf8_from_wide(dev.open, sizeof(dev.open), argv[++i]);
             else if (!wcscmp(argv[i], L"--shot-after") && i + 1 < argc) shot_after = _wtoi(argv[++i]) / 1000.0;
             else if (!wcscmp(argv[i], L"--view") && i + 1 < argc) utf8_from_wide(dev.view, sizeof(dev.view), argv[++i]);
         }

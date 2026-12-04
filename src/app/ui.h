@@ -23,6 +23,7 @@ struct UiDevFlags {
     char demo_dialog[32];
     bool split;
     char view[256];             // --view <steps>: History tab dev hooks (history_dev_view)
+    char open[1100];                // --open <name>: a real dialog once the repository is ready (views.h views_dev_open)
 };
 void ui_dev_flags(const UiDevFlags* f);
 

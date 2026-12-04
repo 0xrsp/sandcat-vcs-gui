@@ -24,6 +24,9 @@ struct FilterListDesc {
     const char* hint;               // filter placeholder ("Filter")
     const char* empty_text;         // nothing matches
     f32 list_height;                // 0 = 14 rows
+    // Optional (zero = off; existing positional initializers stay valid):
+    void (*menu)(void* user, u32 index);    // right-click on an item: draw its context menu items (inside BeginPopup)
+    f32 filter_width;               // filter field width (0 = the list width): room for a button at its right
 };
 
 struct FilterListState {            // caller-owned, one per picker
@@ -31,6 +34,7 @@ struct FilterListState {            // caller-owned, one per picker
     i32 cursor;                     // index into `rows`
     bool focus_filter;              // set by filter_list_reset: focus the filter next frame
     Vec<u32> rows;                  // visible rows: item index, or FILTER_LIST_SECTION | section
+    i32 menu_item;                  // item whose context menu is open (-1 none)
 };
 constexpr u32 FILTER_LIST_SECTION = 0x80000000u;
 

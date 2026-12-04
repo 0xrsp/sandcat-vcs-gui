@@ -55,7 +55,10 @@ Conventions follow `K:\source\peregrine-decomp` (and its origin `K:\source\ez-pc
   real input), `--demo` (sample data through the real widgets), `--demo-dialog <name>` (options, error, confirm,
   shortcuts, about, repo-list, branch-list, welcome, history, huge, binary, large), `--split`, `--shot-after <ms>`
   (no shot before then: lets a test change files while the GUI runs), `--view <steps>` (History tab with a real
-  `--repo`: `history,row:3,menu`, `dialog:reset`, `filter:text`, `compare:<branch>,compare-ahead`, `stash:0`, ...). Screenshots: capture only the app window (PrintWindow), never the whole screen; write them to the
+  `--repo`: `history,row:3,menu`, `dialog:reset`, `filter:text`, `compare:<branch>,compare-ahead`, `stash:0`, ...),
+  `--open <name>` (a real dialog / popup once the `--repo` is open: clone, publish, settings, branch-list,
+  sync-progress, ...; names in `src/app/views.h`; pair it with `--shot-after 2500`). Screenshots: capture only the
+  app window (PrintWindow), never the whole screen; write them to the
   session scratchpad, not the repo.
 - Never touch the user's real repositories or GitHub account in tests: create temp repos; online / gh tests use a
   throwaway repository only with the user's explicit OK.

@@ -36,6 +36,7 @@ struct RepoSnap {
     i64 last_fetched;           // FETCH_HEAD time (unix seconds), 0 = never
     // Parts that failed (status failing fails the whole snapshot instead): the first message.
     char partial_error[512];
+    GitStrList recent;          // recently checked-out local branches, newest first (at most 5; branch picker)
 };
 
 enum RepoOpenState : u8 {
@@ -54,6 +55,7 @@ struct RepoGitHub {
     bool has_info;              // info fetched
     GhRepoInfo info;
     char error[256];            // last fetch error ("" none)
+    u8 fork_behavior;           // TbForkBehavior (app/toolbar_logic.h) from `lwgh.forkBehavior`, read with the info
 };
 
 // ---- lifetime (ui.cpp) ----
@@ -80,8 +82,22 @@ void repo_reopen();             // forget everything about the current repositor
 // The credential override for a network task on `url` (copy the strings into the task's request): true with
 // GitRun.cred_host / cred_helper values when gh is signed in to the URL's host. Never runs gh (uses repo_gh_auth()).
 bool repo_cred_for_url(const char* url, char* host, u32 host_cap, char* helper, u32 helper_cap);
+// The fork behaviour was just written to the repository's config: update the cached RepoGitHub.
+void repo_set_fork_behavior(u8 behavior);
+
+// ---- timing (UI thread) ----
+// The idle loop sleeps until a message arrives: this posts one (WM_TIMER) at timer_now() time `t`, so time-based work
+// (auto fetch, CI checks polling) runs without frames in between. The earliest pending time wins.
+void repo_wake_at(f64 t);
+bool repo_window_active();      // the main window is the foreground window
 
 // ---- snapshot helpers ----
 const char* repo_branch_name(const RepoSnap* s);    // current branch, "" when detached
 const char* repo_head_short(const RepoSnap* s, char* buf, u32 cap);     // 7-char sha ("" when unborn)
 const char* repo_upstream_remote(const RepoSnap* s); // remote of the upstream ("origin"), "" when none
+const GitBranch* repo_head_branch(const RepoSnap* s);   // the current local branch's record, null when detached / unborn
+// The upstream's branch name on its remote ("main" of "origin/main"), "" when none.
+const char* repo_upstream_branch(const RepoSnap* s);
+const char* repo_upstream_sha(const RepoSnap* s);   // sha of the remote-tracking ref of the upstream, "" when unknown
+const char* repo_remote_url(const RepoSnap* s, const char* remote);     // fetch URL of a remote, "" when missing
+bool repo_worktree_dirty(const RepoSnap* s);        // uncommitted changes (tracked or untracked; ignored files don't count)
