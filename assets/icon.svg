@@ -3,13 +3,14 @@
        outline ring - with a one-color black cat bust: pointed ears, slanted (evil) eyes cut out of the head.
        Master for assets/icon.ico; regenerate it with tools/make_icon.ps1. -->
   <defs>
-    <clipPath id="disc">
-      <circle cx="32" cy="32" r="27"/>
+    <!-- The cat is clipped to the OUTER circle: its black body runs into the black ring with no lime seam between. -->
+    <clipPath id="badge">
+      <circle cx="32" cy="32" r="31"/>
     </clipPath>
   </defs>
   <circle cx="32" cy="32" r="31" fill="#000000"/>
-  <circle cx="32" cy="32" r="27" fill="#8FC31F"/>
-  <g clip-path="url(#disc)" fill="#000000" fill-rule="evenodd">
+  <circle cx="32" cy="32" r="25.5" fill="#8FC31F"/>
+  <g clip-path="url(#badge)" fill="#000000" fill-rule="evenodd">
     <path d="M14 64 C14 51 21.5 46 32 46 C42.5 46 50 51 50 64 Z"/>
     <path d="M17.5 30
              L17 13 L27 21.8
