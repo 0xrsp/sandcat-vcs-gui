@@ -44,7 +44,13 @@ bool git_discard_files(const char* repo, const GitDiscardFile* files, u32 count,
 // Removes exactly the selected changes of a HEAD-vs-working-tree diff from the working-tree file.
 bool git_discard_lines(const char* repo, const DiffFile* f, const DiffSelection* s, Err* err);
 // Moves repo/<path> files to the Recycle Bin (missing files are skipped). Exposed for tests / other areas.
+// Every path goes through git_worktree_path_w first.
 bool git_recycle_paths(const char* repo, const char* const* paths, u32 count, Err* err);
+// repo\rel as a UTF-16 path for deleting / writing / opening a working-tree entry, or false (err says why) when rel
+// isn't a safe working-tree path (core/pathsafe.h path_rel_safe: no "..", drives, streams, device names, .git, ...),
+// doesn't fit, or a folder between the repository root and the entry is a junction / symlink / file. The entry
+// itself may be a link. A trailing '/' (folder entry) is dropped.
+bool git_worktree_path_w(const char* repo, const char* rel, wchar_t* out, u32 cap, Err* err);
 
 // Appends patterns (one per line) to repo/.gitignore: creates it when missing, adds a missing final newline first,
 // keeps the file's CRLF / LF style, skips patterns already present as a line.

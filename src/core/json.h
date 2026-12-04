@@ -65,4 +65,4 @@ void json_escape(Vec<char>* out, const char* s, u32 len);
 
 // Appends bytes to a char buffer (shared by the writers here and in api/).
 void buf_append(Vec<char>* b, const char* s, u32 len);
-void buf_printf(Vec<char>* b, const char* fmt, ...);
+void buf_printf(Vec<char>* b, const char* fmt, ...) PRINTF_FMT(2, 3);

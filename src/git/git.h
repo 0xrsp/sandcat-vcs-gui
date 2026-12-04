@@ -42,11 +42,14 @@ struct GitRun {
 
 // Runs git with: `-c core.quotepath=false -c color.ui=false -c core.editor=: ...` and the environment
 // GIT_TERMINAL_PROMPT=0, GIT_OPTIONAL_LOCKS=0, GIT_PAGER=cat, GIT_EDITOR=:, LC_ALL=C (English messages; output we parse
-// never depends on the locale), GIT_ASKPASS / SSH_ASKPASS unset so nothing prompts on a console we don't have.
-// True on exit code 0. `r` always needs proc_result_free.
+// never depends on the locale), GIT_ASKPASS / SSH_ASKPASS unset so nothing prompts on a console we don't have, and
+// inherited variables that would redirect the call (GIT_DIR, GIT_WORK_TREE, GIT_INDEX_FILE, GIT_OBJECT_DIRECTORY,
+// GIT_*_PATHSPECS, GIT_EXTERNAL_DIFF, ...) cleared. True on exit code 0. `r` always needs proc_result_free.
 bool git_run(const GitRun* g, ProcResult* r);
 // Convenience: args only, in `cwd`, no stdin / progress / cancel.
 bool git_simple(const char* cwd, const char* const* args, u32 arg_count, ProcResult* r);
+// A host for GitRun.cred_host: [A-Za-z0-9.-] with an optional ":port", 1..253 chars, not starting with '-' / '.'.
+bool git_cred_host_ok(const char* host);
 // git_simple + its stdout with trailing whitespace trimmed into out[cap] ("rev-parse HEAD", "symbolic-ref HEAD").
 // False (err = git's message, or why the output didn't fit / was empty) when git fails, prints nothing or more than
 // cap - 1 bytes.

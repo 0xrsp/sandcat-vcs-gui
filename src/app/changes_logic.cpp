@@ -481,22 +481,13 @@ bool chg_recycle_available(const char* repo) {
 static bool delete_permanently(const char* repo, const GitDiscardFile* files, u32 count, Err* err) {
     for (u32 i = 0; i < count; ++i) {
         if (!recycles(files[i].status)) continue;
-        if (!diff_path_ok(files[i].path)) {
-            err_set(err, "refusing to delete %s", files[i].path);
-            return false;
-        }
-        char full[4096];
-        snprintf(full, sizeof(full), "%s/%s", repo, files[i].path);
+        // Inside the working tree only (no "..", streams, device names, links on the way: git/index.h).
         wchar_t w[4096];
-        if (!wide_from_utf8(w, ARRAY_COUNT(w), full)) {
-            err_set(err, "path too long: %s", files[i].path);
-            return false;
-        }
-        for (wchar_t* c = w; *c; ++c)
-            if (*c == L'/') *c = L'\\';
+        if (!git_worktree_path_w(repo, files[i].path, w, ARRAY_COUNT(w), err)) return false;
         const DWORD a = GetFileAttributesW(w);
         if (a == INVALID_FILE_ATTRIBUTES || (a & FILE_ATTRIBUTE_DIRECTORY)) continue;
-        if (a & FILE_ATTRIBUTE_READONLY) SetFileAttributesW(w, a & ~FILE_ATTRIBUTE_READONLY);
+        // SetFileAttributes follows a link; DeleteFile removes the link itself.
+        if ((a & FILE_ATTRIBUTE_READONLY) && !(a & FILE_ATTRIBUTE_REPARSE_POINT)) SetFileAttributesW(w, a & ~FILE_ATTRIBUTE_READONLY);
         if (!DeleteFileW(w)) {
             err_set(err, "could not delete %s (error %lu)", files[i].path, GetLastError());
             return false;

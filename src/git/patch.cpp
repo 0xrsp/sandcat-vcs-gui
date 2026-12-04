@@ -110,7 +110,7 @@ DiffSelState diff_sel_hunk_state(const DiffSelection* s, const DiffFile* f, u32 
 
 namespace {
 
-void putf(Vec<char>* o, const char* fmt, ...) {
+PRINTF_FMT(2, 3) void putf(Vec<char>* o, const char* fmt, ...) {
     char buf[256];
     va_list ap;
     va_start(ap, fmt);

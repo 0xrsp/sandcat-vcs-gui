@@ -9,7 +9,7 @@ struct Err {
     char msg[1024];
 };
 
-void err_set(Err* e, const char* fmt, ...);     // no-op when e is null
+void err_set(Err* e, const char* fmt, ...) PRINTF_FMT(2, 3);     // no-op when e is null
 inline void err_clear(Err* e) {
     if (e) e->msg[0] = 0;
 }
