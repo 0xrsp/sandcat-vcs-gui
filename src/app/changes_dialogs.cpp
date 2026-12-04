@@ -33,6 +33,7 @@ namespace {
 struct ChgDiscardDialog {
     bool open;
     bool permanent;             // the volume has no Recycle Bin: files would be deleted for good
+    bool recycle_refused;       // ... or the shell refused to recycle these files (discard already ran once)
     bool dont_ask;
     ChgDiscardReq* files;       // one of files / lines
     ChgDiscardLinesReq* lines;
@@ -43,10 +44,54 @@ struct ChgDiscardDialog {
 }  // namespace
 static ChgDiscardDialog s_discard;
 
+static void discard_clear();
+static void discard_open_or_run();
+
+// Some files can't go to the Recycle Bin: ask in-app whether to delete those for good (the same request runs again
+// with `permanent`; what was recycled already is gone and skipped). Takes r.
+static void refused_ask(ChgDiscardReq* r) {
+    discard_clear();
+    s_discard.files = r;
+    s_discard.permanent = true;
+    s_discard.recycle_refused = true;
+    const u32 n = r->not_recycled.count;
+    for (u32 k = 0; k < n && k < 8; ++k) {
+        const u32 i = r->not_recycled.data[k];
+        if (i >= r->files.count) continue;
+        const u32 len = (u32)strlen(s_discard.list);
+        snprintf(s_discard.list + len, sizeof(s_discard.list) - len, "%s%s", len ? "\n" : "", git_text_get(&r->text, r->files.data[i].path));
+    }
+    if (n > 8) {
+        const u32 len = (u32)strlen(s_discard.list);
+        snprintf(s_discard.list + len, sizeof(s_discard.list) - len, "\n... and %u more", n - 8);
+    }
+    snprintf(s_discard.title, sizeof(s_discard.title), "Delete permanently?");
+    snprintf(s_discard.text, sizeof(s_discard.text),
+             "%s can't be moved to the Recycle Bin (too large for it, or the drive has none). Delete %s permanently?",
+             n == 1 ? "This file" : "These files", n == 1 ? "it" : "them");
+    discard_open_or_run();
+}
+
 static void discard_files_work(TaskCtx* t) { t->ok = chg_discard_run((ChgDiscardReq*)t->user, &t->err); }
 static void discard_files_done(TaskCtx* t) {
+    ChgDiscardReq* r = (ChgDiscardReq*)t->user;
+    if (!t->ok && r->not_recycled.count && !task_was_cancelled(t) && repo_path() && !strcmp(repo_path(), r->repo)) {
+        refused_ask(r);
+        return;
+    }
     if (!t->ok) changes_task_error("Discarding changes failed", t, nullptr);
-    chg_discard_req_free((ChgDiscardReq*)t->user);
+    chg_discard_req_free(r);
+}
+
+void discard_refused_dev(u32 index) {
+    ChgSet* set = changes_set();
+    if (!set || index >= set->files.count || !repo_path()) return;
+    ChgDiscardReq* r = chg_discard_req(repo_path());
+    if (!r) return;
+    const ChgFile& f = set->files.data[index];
+    chg_discard_add(r, chg_str(set, f.path), nullptr, f.status);
+    vec_push(&r->not_recycled, 0u);
+    refused_ask(r);
 }
 
 static void discard_lines_work(TaskCtx* t) {
@@ -167,7 +212,9 @@ static void discard_dialog() {
     ImGui::PopFont();
     ImGui::Dummy(ImVec2(0.0f, ui_px(4)));
     ImGui::PushTextWrapPos(0.0f);
-    if (s_discard.permanent)
+    if (s_discard.recycle_refused)
+        ImGui::TextColored(g_pal.error, "Deleted files can't be restored. The other changes are discarded only when you continue.");
+    else if (s_discard.permanent)
         ImGui::TextColored(g_pal.error, "This drive has no Recycle Bin: new and untracked files will be deleted permanently.");
     else if (s_discard.files && chg_discard_recycles(s_discard.files))
         ImGui::TextColored(g_pal.on_surface_variant, "New and untracked files go to the Recycle Bin. Changes to tracked files can't be recovered.");

@@ -1,4 +1,30 @@
 // 1 = CREATEPROCESS_MANIFEST_RESOURCE_ID, 24 = RT_MANIFEST, 10 = RT_RCDATA (fonts loaded in theme.cpp)
+#include "version.h"
 1 24 "app.manifest"
 101 10 "../../third_party/inter/Inter-Regular.ttf"
 102 10 "../../third_party/inter/Inter-Medium.ttf"
+// App icon (main_gui.cpp loads MAKEINTRESOURCEW(1)); assets/icon.ico comes from tools/make_icon.ps1.
+1 ICON "../../assets/icon.ico"
+
+1 VERSIONINFO
+FILEVERSION LW_VERSION_MAJOR, LW_VERSION_MINOR, LW_VERSION_PATCH, 0
+PRODUCTVERSION LW_VERSION_MAJOR, LW_VERSION_MINOR, LW_VERSION_PATCH, 0
+FILEOS 0x40004
+FILETYPE 1
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "FileDescription", "lw-gh-gui - git and GitHub client"
+            VALUE "FileVersion", LW_VERSION_STR
+            VALUE "ProductName", "lw-gh-gui"
+            VALUE "ProductVersion", LW_VERSION_STR
+            VALUE "OriginalFilename", "lw-gh-gui.exe"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END

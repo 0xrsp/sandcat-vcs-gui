@@ -113,11 +113,15 @@ struct ChgDiscardReq {
     Vec<ChgDiscardItem> files;
     Vec<char> text;
     bool permanent;             // the volume has no Recycle Bin and the user agreed to delete for good
+    Vec<u32> not_recycled;      // result: files (indices into `files`) the shell would only delete for good
 };
 ChgDiscardReq* chg_discard_req(const char* repo);
 void chg_discard_add(ChgDiscardReq* r, const char* path, const char* old_path, u8 status);
 void chg_discard_req_free(ChgDiscardReq* r);
-bool chg_discard_run(const ChgDiscardReq* r, Err* err);
+// Without `permanent`, recycle-kind files go to the Recycle Bin first (git_recycle_paths_ex); when some can't (too big
+// for the bin, ...) nothing else happens: false with r->not_recycled set, so the caller can ask about deleting them
+// for good and run again with `permanent`.
+bool chg_discard_run(ChgDiscardReq* r, Err* err);
 // Whether a discard of these files moves anything to the Recycle Bin (untracked / added / renamed / copied).
 bool chg_discard_recycles(const ChgDiscardReq* r);
 // The Recycle Bin is available for files under repo (fixed local drive; not network / removable).

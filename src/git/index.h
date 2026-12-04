@@ -45,6 +45,13 @@ bool git_discard_files(const char* repo, const GitDiscardFile* files, u32 count,
 bool git_discard_lines(const char* repo, const DiffFile* f, const DiffSelection* s, Err* err);
 // Moves repo/<path> files to the Recycle Bin (missing files are skipped). Exposed for tests / other areas.
 bool git_recycle_paths(const char* repo, const char* const* paths, u32 count, Err* err);
+// Same, but never deletes anything for good and never shows shell UI (safe on worker threads): IFileOperation with
+// FOFX_RECYCLEONDELETE and a progress sink that refuses every item the shell would delete permanently (too big for
+// the bin, a drive without one). Those stay in place and their indices into `paths` go to `not_recycled` (the caller
+// asks the user in-app); the call still succeeds. `owner_hwnd` (HWND, may be null) owns any shell window that still
+// appears. (src/git/recycle.cpp)
+bool git_recycle_paths_ex(const char* repo, const char* const* paths, u32 count, void* owner_hwnd, Vec<u32>* not_recycled,
+                          Err* err);
 
 // Appends patterns (one per line) to repo/.gitignore: creates it when missing, adds a missing final newline first,
 // keeps the file's CRLF / LF style, skips patterns already present as a line.

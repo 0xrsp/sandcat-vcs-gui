@@ -1,4 +1,5 @@
 #include "app/diff_view.h"
+#include "app/image_view.h"
 #include "app/settings.h"
 #include "app/widgets.h"
 #include "imgui_internal.h"
@@ -534,6 +535,10 @@ void diff_view_draw(const char* id, const DiffViewOpts* o, DiffViewState* st, Im
     if (size.x <= 0.0f) size.x = fmaxf(avail.x + size.x, 1.0f);
     if (size.y <= 0.0f) size.y = fmaxf(avail.y + size.y, 1.0f);
     const DiffFile* f = o->file;
+    if (f && f->binary && o->image && image_is_image_path(o->image->path)) {
+        image_diff_draw(id, o->image, f->status, size);
+        return;
+    }
     if (!f || f->binary || f->too_large || !f->lines.count) {
         placeholder(id, o, size);
         return;

@@ -642,6 +642,49 @@ u8 ui_progress_button(const char* id, const char* label, ImVec2 size, bool busy,
 
 // ---- commit message ----------------------------------------------------------------------------------------
 
+// One frame spanning `width` (drawn here, in the input's state colors) holding the text input and, at its right, the
+// counter: the input's own frame is transparent and leaves the counter's room free, so text never runs under it.
+bool ui_summary_input(const char* id, const char* hint, char* buf, u32 cap, f32 width) {
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const ImGuiStyle& st = ImGui::GetStyle();
+    const ImVec2 a = ImGui::GetCursorScreenPos();
+    const f32 counter_w = floorf(text_w("-000") + ui_px(12)), h = ImGui::GetFrameHeight();
+    const ImVec2 z(a.x + width, a.y + h);
+    const ImGuiID iid = ImGui::GetID(id);
+    const bool active = ImGui::GetActiveID() == iid;
+    const bool hov = ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(a, z);
+    const bool disabled = (GImGui->CurrentItemFlags & ImGuiItemFlags_Disabled) != 0;
+    const ImGuiCol bg = active ? ImGuiCol_FrameBgActive : hov && !disabled ? ImGuiCol_FrameBgHovered : ImGuiCol_FrameBg;
+    dl->AddRectFilled(a, z, ImGui::GetColorU32(bg), st.FrameRounding);
+    if (st.FrameBorderSize > 0.0f) dl->AddRect(a, z, ImGui::GetColorU32(ImGuiCol_Border), st.FrameRounding, st.FrameBorderSize);
+    const ImVec4 none(0, 0, 0, 0);
+    ImGui::PushStyleColor(ImGuiCol_FrameBg, none);
+    ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, none);
+    ImGui::PushStyleColor(ImGuiCol_FrameBgActive, none);
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
+    ImGui::SetNextItemWidth(width - counter_w);
+    const bool changed = ImGui::InputTextWithHint(id, hint, buf, cap);
+    ImGui::PopStyleVar();
+    ImGui::PopStyleColor(3);
+    const ImVec2 imin = ImGui::GetItemRectMin(), imax = ImGui::GetItemRectMax();
+    // A click on the counter's part of the frame focuses the input too.
+    const ImVec2 mp = ImGui::GetIO().MousePos;
+    const bool on_counter = hov && mp.x >= imax.x;
+    if (on_counter && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !disabled) ImGui::ActivateItemByID(iid);
+    const u32 len = (u32)ImTextCountCharsFromUtf8(buf, nullptr);
+    if (len) {
+        char num[16];
+        snprintf(num, sizeof(num), "%d", 50 - (i32)len);
+        const ImU32 col = len <= 50 ? ui_col(g_pal.on_surface_variant) : len <= 72 ? ui_col(g_pal.warn) : ui_col(g_pal.error);
+        dl->AddText(ImVec2(floorf(z.x - st.FramePadding.x - text_w(num)), floorf(imin.y + (h - ImGui::GetTextLineHeight()) * 0.5f)), col, num);
+        if (on_counter)
+            ImGui::SetTooltip(len <= 50 ? "Great commit summaries contain fewer than 50 characters."
+                                        : "Summaries over 50 characters get cut off in many tools (72 at most).\n"
+                                          "Place extra information in the description.");
+    }
+    return changed;
+}
+
 static f32 desc_height() { return floorf(ImGui::GetTextLineHeight() * 5.0f + ImGui::GetStyle().FramePadding.y * 2.0f); }
 static f32 commit_button_height() { return floorf(ImGui::GetFrameHeight() + ui_px(8)); }
 
@@ -658,26 +701,11 @@ bool ui_commit_message(CommitMsg* m, const CommitMsgOpts* o) {
     const f32 x = a.x + pad, iw = w - pad * 2.0f;
     ImGui::PushID("##commitmsg");
 
-    // Summary + a length counter at its right (soft limits: 50 good, 72 at most).
-    const u32 len = (u32)ImTextCountCharsFromUtf8(m->summary, nullptr);
-    const f32 counter_w = floorf(text_w("000") + ui_px(10));
+    // Summary (with its length counter inside the frame).
     ImGui::SetCursorScreenPos(ImVec2(x, a.y + pad));
     if (o->focus_summary) ImGui::SetKeyboardFocusHere();
-    ImGui::SetNextItemWidth(iw - counter_w);
-    ImGui::InputTextWithHint("##summary", "Summary (required)", m->summary, sizeof(m->summary));
-    const ImVec2 smax = ImGui::GetItemRectMax(), smin = ImGui::GetItemRectMin();
-    if (len > 0) {
-        char num[16];
-        snprintf(num, sizeof(num), "%d", 50 - (i32)len);
-        const ImU32 col = len <= 50 ? ui_col(g_pal.on_surface_variant) : len <= 72 ? ui_col(g_pal.warn) : ui_col(g_pal.error);
-        const f32 nw = text_w(num);
-        dl->AddText(ImVec2(floorf(smax.x + counter_w - nw), floorf(smin.y + (smax.y - smin.y - ImGui::GetTextLineHeight()) * 0.5f)), col, num);
-        const ImVec2 mp = ImGui::GetIO().MousePos;
-        if (mp.x >= smax.x && mp.x < smax.x + counter_w && mp.y >= smin.y && mp.y < smax.y && ImGui::IsWindowHovered())
-            ImGui::SetTooltip(len <= 50 ? "Great commit summaries contain fewer than 50 characters."
-                                        : "Summaries over 50 characters get cut off in many tools (72 at most).\n"
-                                          "Place extra information in the description.");
-    }
+    ui_summary_input("##summary", "Summary (required)", m->summary, sizeof(m->summary), iw);
+    const ImVec2 smax = ImGui::GetItemRectMax();
 
     // Description (multi-line inputs have no hint: draw it while empty and inactive).
     ImGui::SetCursorScreenPos(ImVec2(x, smax.y + sp));
@@ -699,13 +727,9 @@ bool ui_commit_message(CommitMsg* m, const CommitMsgOpts* o) {
     ImGui::SetCursorScreenPos(ImVec2(x, dy + ui_px(12)));
     if (!enabled) ImGui::BeginDisabled();
     ImGui::PushFont(g_fonts.medium, 0.0f);
-    ImGui::PushStyleColor(ImGuiCol_Button, g_pal.primary);
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, theme_mix(g_pal.primary, g_pal.on_primary, 0.10f));
-    ImGui::PushStyleColor(ImGuiCol_ButtonActive, theme_mix(g_pal.primary, g_pal.on_primary, 0.18f));
-    ImGui::PushStyleColor(ImGuiCol_Text, g_pal.on_primary);
-    ImGui::PushStyleColor(ImGuiCol_Border, g_pal.primary);
+    theme_primary_push();
     const bool pressed = ImGui::Button(label, ImVec2(iw, commit_button_height()));
-    ImGui::PopStyleColor(5);
+    theme_primary_pop();
     ImGui::PopFont();
     if (!enabled) {
         ImGui::EndDisabled();

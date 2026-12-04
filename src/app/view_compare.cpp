@@ -317,16 +317,12 @@ static void merge_box(const RepoSnap* s, const char* text, f32 h) {
     snprintf(label, sizeof(label), "Merge into %s", cur);
     ImGui::SetCursorScreenPos(ImVec2(a.x + pad, y));
     ImGui::BeginDisabled(!can);
-    ImGui::PushStyleColor(ImGuiCol_Button, g_pal.primary);
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, theme_mix(g_pal.primary, g_pal.on_primary, 0.10f));
-    ImGui::PushStyleColor(ImGuiCol_ButtonActive, theme_mix(g_pal.primary, g_pal.on_primary, 0.18f));
-    ImGui::PushStyleColor(ImGuiCol_Text, g_pal.on_primary);
-    ImGui::PushStyleColor(ImGuiCol_Border, g_pal.primary);
+    theme_primary_push();
     ImGui::PushFont(g_fonts.medium, 0.0f);
     const f32 bh = ImGui::GetFrameHeight() + ui_px(6);
     const bool merge = ImGui::Button(label, ImVec2(w - pad * 2.0f, bh));
     ImGui::PopFont();
-    ImGui::PopStyleColor(5);
+    theme_primary_pop();
     y += bh + gap;
     // Two equal outlined buttons.
     const f32 half = floorf((w - pad * 2.0f - ui_px(6)) * 0.5f);

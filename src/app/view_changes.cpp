@@ -5,6 +5,7 @@
 #include "app/diff_view.h"
 #include "app/file_list.h"
 #include "app/hotkeys.h"
+#include "app/image_view.h"
 #include "app/settings.h"
 #include "app/views.h"
 #include "app/widgets.h"
@@ -238,7 +239,7 @@ void changes_select_path(const char* path) {
 static void mark(void*, u8 op, u32 first, u32 last);
 
 // Dev hook for scripted screenshots (they ignore real input): LWGH_DEV_CHANGES="select=<path>;partial;multi;
-// coauthors;summary=<text>;commit;dialog=<discard|identity|stash|overwrite|abort|discard-lines>". Applied once, after the
+// coauthors;summary=<text>;image=<2up|swipe|onion>;commit;dialog=<discard|identity|stash|overwrite|abort|discard-lines|recycle-refused>". Applied once, after the
 // first snapshot (partial / discard-lines: when the selected file's diff is loaded).
 static void dev_hook() {
     static char spec[1024];
@@ -275,8 +276,10 @@ static void dev_hook() {
     }
     if (opt("multi", nullptr, 0) && s_set.files.count) mark(nullptr, FLM_ONLY, 0, s_set.files.count > 3 ? 2 : s_set.files.count - 1);
     commit_box_dev(opt("coauthors", nullptr, 0), opt("summary", v, sizeof(v)) ? v : nullptr);
+    if (opt("image", v, sizeof(v))) image_diff_set_mode(!strcmp(v, "swipe") ? 1 : !strcmp(v, "onion") ? 2 : 0);
     if (opt("dialog", v, sizeof(v))) {
         if (!strcmp(v, "discard") && i >= 0) discard_files_ask((const u32*)&i, 1);
+        if (!strcmp(v, "recycle-refused") && i >= 0) discard_refused_dev((u32)i);
         if (!strcmp(v, "discard-lines") && i >= 0) discard_lines_ask((u32)i, &s_set.files.data[i].sel, "the selected lines");
         if (!strcmp(v, "identity")) identity_prompt_open(true);
         if (!strcmp(v, "stash")) stash_view_set(true);
@@ -341,7 +344,7 @@ static void file_menu(void*, u32 row) {
     else snprintf(label, sizeof(label), "Discard %u files...", n);
     if (ImGui::MenuItem(label)) discard_files_ask(rows.data, n);
     ImGui::Separator();
-    if (n > 1) {
+    if (n > 1 && !conflicts_resolving()) {
         u32 on = 0, off = 0;
         for (u32 i = 0; i < n; ++i) {
             on += s_set.files.data[rows.data[i]].state == DSS_ALL;
@@ -388,13 +391,14 @@ void changes_sidebar() {
     const u32 n = s ? s_set.files.count : 0;
     const ImVec2 avail = ImGui::GetContentRegionAvail();
     const f32 stash_h = s ? stash_entry_height() : 0.0f;
-    FileListDesc d = { n, file_get, file_menu, nullptr, true, true, chg_header_check(&s_set), s ? "No local changes" : "Loading...",
+    const bool checks = !conflicts_resolving();     // the conflicts view's Continue commits: nothing to include
+    FileListDesc d = { n, file_get, file_menu, nullptr, checks, checks, chg_header_check(&s_set), s ? "No local changes" : "Loading...",
                        is_marked, mark };
     const FileListResult r = file_list_draw("##changes", &d, &s_list, ImVec2(avail.x, fmaxf(avail.y - stash_h, 1.0f)));
     if (stash_h > 0.0f) stash_entry(avail.x);
     if (!s) return;
-    if (r.header_toggled) chg_set_all(&s_set, chg_header_check(&s_set) != 1);
-    if (r.toggled >= 0 && (u32)r.toggled < n) {
+    if (r.header_toggled && checks) chg_set_all(&s_set, chg_header_check(&s_set) != 1);
+    if (checks && r.toggled >= 0 && (u32)r.toggled < n) {
         const ChgFile& t = s_set.files.data[r.toggled];
         if (t.marked && chg_marked_count(&s_set) > 1) {
             const bool on = t.state != DSS_ALL;
@@ -486,6 +490,12 @@ static void multi_content(u32 marked) {
         { "Exclude them from the commit", nullptr, nullptr, ICON_X },
         { discard, "Untracked files go to the Recycle Bin", nullptr, ICON_WARN },
     };
+    if (conflicts_resolving()) {        // no commit selection while resolving: only discarding
+        if (ui_empty_state(ICON_FILE, title, "Ctrl+click or Shift+click files to change the selection.", actions + 2, 1) == 0)
+            discard_files_ask(rows.data, rows.count);
+        vec_free(&rows);
+        return;
+    }
     switch (ui_empty_state(ICON_FILE, title, "Ctrl+click or Shift+click files to change the selection.", actions, 3)) {
         case 0: for (u32 k = 0; k < rows.count; ++k) chg_set_included(&s_set, rows.data[k], true); break;
         case 1: for (u32 k = 0; k < rows.count; ++k) chg_set_included(&s_set, rows.data[k], false); break;
@@ -583,6 +593,10 @@ void changes_content() {
     o.show_anyway = show_anyway;
     o.user = (void*)(uintptr_t)i;
     o.context_menu = diff_menu;
+    // Images: HEAD's version (the old name of a rename) vs the working-tree file; reloaded with every snapshot.
+    const ImageDiffSrc img = { s_set_repo, s->status.initial ? nullptr : "HEAD", f.old_path ? chg_str(&s_set, f.old_path) : nullptr,
+                               nullptr, path, s_set_gen };
+    o.image = &img;
     diff_view_draw("##changes_diff", &o, &s_dv, ImGui::GetContentRegionAvail());
 }
 

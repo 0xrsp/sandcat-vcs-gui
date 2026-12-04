@@ -94,6 +94,7 @@ static void op_done(TaskCtx* t) {
                     snprintf(text, sizeof(text), "The changes of %s are staged: commit them in the Changes tab.", op.name);
                     history_notice(text);
                     g_app.tab = TAB_CHANGES;
+                    commit_box_prefill_squash();
                 }
                 break;
             case HOP_MERGE:
@@ -423,6 +424,14 @@ void history_commit_menu(const HistMenuCtx* m) {
     ImGui::TextDisabled("%.7s", sha);
     ImGui::PopFont();
     ImGui::Separator();
+    const RepoSnap* snap = repo_snap();
+    if (snap && !snap->status.detached && !strcmp(sha, git_status_str(&snap->status, snap->status.branch_oid))) {
+        const bool pushed = snap->has_upstream && !git_str_list_contains(&snap->unpushed, sha);     // as the commit box
+        if (ImGui::MenuItem("Amend commit\xE2\x80\xA6", nullptr, false, !pushed && !blocked)) commit_box_amend();
+        if (pushed && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+            ImGui::SetTooltip("This commit is already pushed: amend it from the Changes tab (it then needs a force push).");
+        ImGui::Separator();
+    }
     if (ImGui::MenuItem("Revert changes in commit", nullptr, false, m->on_head && !blocked)) {
         prepare(log, c);
         s_dlg.op.kind = HOP_REVERT;

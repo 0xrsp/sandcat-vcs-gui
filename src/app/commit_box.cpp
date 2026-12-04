@@ -3,6 +3,7 @@
 // task: prepare the index from the selection (every changed file) + git commit (changes_logic.h).
 #include "app/app.h"
 #include "app/changes_ui.h"
+#include "app/conflicts_logic.h"
 #include "app/modal.h"
 #include "app/views.h"
 #include "app/widgets.h"
@@ -55,6 +56,7 @@ static bool amend_pushed(const RepoSnap* s) {
 
 f32 commit_box_height() {
     const RepoSnap* s = repo_snap();
+    if (conflicts_resolving()) return 0.0f;
     f32 h = pad() * 2.0f + ImGui::GetFrameHeight() + gap() + desc_h() + gap() + ImGui::GetFrameHeight() + ui_px(12) + button_h();
     if (s_show_coauthors) h += gap() + coauthors_h();
     if (s_amend && s && amend_pushed(s)) h += ImGui::GetTextLineHeight() + ui_px(4);
@@ -186,24 +188,57 @@ void cmd_commit() {
 
 void commit_retry() { cmd_commit(); }
 
-// ---- drawing ------------------------------------------------------------------------------------------------------
+// ---- squash message ------------------------------------------------------------------------------------------------
 
-static void summary_counter(ImDrawList* dl, ImVec2 smin, ImVec2 smax, f32 counter_w) {
-    const u32 len = (u32)ImTextCountCharsFromUtf8(s_msg.summary, nullptr);
-    if (!len) return;
-    char num[16];
-    snprintf(num, sizeof(num), "%d", 50 - (i32)len);
-    const ImU32 col = len <= 50 ? ui_col(g_pal.on_surface_variant) : len <= 72 ? ui_col(g_pal.warn) : ui_col(g_pal.error);
-    const f32 nw = ImGui::CalcTextSize(num).x;
-    dl->AddText(ImVec2(floorf(smax.x + counter_w - nw), floorf(smin.y + (smax.y - smin.y - ImGui::GetTextLineHeight()) * 0.5f)), col, num);
-    const ImVec2 mp = ImGui::GetIO().MousePos;
-    if (mp.x >= smax.x && mp.x < smax.x + counter_w && mp.y >= smin.y && mp.y < smax.y && ImGui::IsWindowHovered())
-        ImGui::SetTooltip(len <= 50 ? "Great commit summaries contain fewer than 50 characters."
-                                    : "Summaries over 50 characters get cut off in many tools (72 at most).\n"
-                                      "Place extra information in the description.");
+namespace {
+struct CommitSquashMsgReq {
+    char repo[1024];
+    char path[1100];
+    char msg[16384];
+};
+}  // namespace
+
+static void squash_msg_work(TaskCtx* t) {
+    CommitSquashMsgReq* r = (CommitSquashMsgReq*)t->user;
+    Vec<char> text = {};
+    t->ok = git_read_file(r->path, 256 * 1024, &text) && text.count;
+    if (t->ok) conflict_merge_message(text.data, r->msg, sizeof(r->msg));     // '#' lines and trailing blanks dropped
+    vec_free(&text);
 }
 
+static void squash_msg_done(TaskCtx* t) {
+    CommitSquashMsgReq* r = (CommitSquashMsgReq*)t->user;
+    const bool here = repo_path() && !strcmp(repo_path(), r->repo);
+    if (t->ok && here && !s_amend && !s_msg.summary[0] && !s_msg.description[0] && r->msg[0]) commit_box_set_message(r->msg);
+    free(r);
+}
+
+void commit_box_prefill_squash() {
+    const GitRepoInfo* info = repo_info();
+    if (!info || !repo_path()) return;
+    CommitSquashMsgReq* r = (CommitSquashMsgReq*)calloc(1, sizeof(CommitSquashMsgReq));
+    if (!r) return;
+    snprintf(r->repo, sizeof(r->repo), "%s", repo_path());
+    snprintf(r->path, sizeof(r->path), "%s/SQUASH_MSG", git_repo_str(info, info->git_dir));
+    const TaskDesc d = { "Reading the squash message", r->repo, TASK_READ, squash_msg_work, squash_msg_done, r };
+    if (!task_start(&d)) free(r);
+}
+
+void commit_box_amend() {
+    const RepoSnap* s = repo_snap();
+    if (!s || s->status.initial || s->state.op != GIT_OP_NONE || s_task) return;
+    g_app.tab = TAB_CHANGES;
+    if (s_amend) {
+        g_app.focus_summary = true;
+        return;
+    }
+    set_amend(true);
+}
+
+// ---- drawing ------------------------------------------------------------------------------------------------------
+
 void commit_box() {
+    if (conflicts_resolving()) return;
     changes_sync();
     const RepoSnap* s = repo_snap();
     static char box_repo[1024];
@@ -220,16 +255,13 @@ void commit_box() {
     ImGui::PushID("##commitbox");
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ui_px(6), ui_px(6)));
 
-    // Summary + counter.
-    const f32 counter_w = floorf(ImGui::CalcTextSize("000").x + ui_px(10));
+    // Summary (as wide as the description; the 50 / 72 counter sits inside its frame).
     ImGui::SetCursorScreenPos(ImVec2(x, a.y + pad()));
     if (g_app.focus_summary) {
         ImGui::SetKeyboardFocusHere();
         g_app.focus_summary = false;
     }
-    ImGui::SetNextItemWidth(iw - counter_w);
-    ImGui::InputTextWithHint("##summary", s_amend ? "Summary of the amended commit" : "Summary (required)", s_msg.summary, sizeof(s_msg.summary));
-    summary_counter(dl, ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), counter_w);
+    ui_summary_input("##summary", s_amend ? "Summary of the amended commit" : "Summary (required)", s_msg.summary, sizeof(s_msg.summary), iw);
     f32 y = ImGui::GetItemRectMax().y + gap();
 
     // Description.
@@ -284,13 +316,9 @@ void commit_box() {
     ImGui::SetCursorScreenPos(ImVec2(x, y + ui_px(12)));
     if (!enabled) ImGui::BeginDisabled();
     ImGui::PushFont(g_fonts.medium, 0.0f);
-    ImGui::PushStyleColor(ImGuiCol_Button, g_pal.primary);
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, theme_mix(g_pal.primary, g_pal.on_primary, 0.10f));
-    ImGui::PushStyleColor(ImGuiCol_ButtonActive, theme_mix(g_pal.primary, g_pal.on_primary, 0.18f));
-    ImGui::PushStyleColor(ImGuiCol_Text, g_pal.on_primary);
-    ImGui::PushStyleColor(ImGuiCol_Border, g_pal.primary);
+    theme_primary_push();
     const bool pressed = ImGui::Button(label, ImVec2(iw, button_h()));
-    ImGui::PopStyleColor(5);
+    theme_primary_pop();
     ImGui::PopFont();
     if (!enabled) {
         ImGui::EndDisabled();

@@ -48,11 +48,17 @@ static bool s_checks_have, s_checks_loading;
 static f64 s_checks_time;
 static u32 s_checks_token;
 static char s_checks_error[256];
+static bool s_checks_force;             // F5: load the checks again even when finished (the old ones stay shown)
 
 static GhPull s_pull;
 static char s_pull_key[1000];
 static bool s_pull_loading;
 static u32 s_pull_token;
+
+void github_refresh() {
+    s_checks_force = true;
+    s_pull_key[0] = 0;
+}
 
 static void checks_work(TaskCtx* t) {
     ChecksReq* r = (ChecksReq*)t->user;
@@ -123,7 +129,9 @@ static bool github_poll(const RepoSnap* s, const RepoGitHub* gh) {
     char key[700];
     snprintf(key, sizeof(key), "%s/%s/%s@%s", gh->url.host, gh->url.owner, gh->url.name, sha);
     const bool same = !strcmp(key, s_checks_key);
-    if (ghl_checks_due(same && s_checks_have, s_checks.aggregate, s_checks_loading, repo_window_active(), timer_now(), s_checks_time, CHECKS_POLL_S)) {
+    const bool forced = s_checks_force && !s_checks_loading;
+    if (forced || ghl_checks_due(same && s_checks_have, s_checks.aggregate, s_checks_loading, repo_window_active(), timer_now(), s_checks_time, CHECKS_POLL_S)) {
+        s_checks_force = false;
         if (!same) {
             gh_checks_free(&s_checks);
             s_checks_have = false;

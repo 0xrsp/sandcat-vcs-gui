@@ -98,6 +98,8 @@ struct CommitMsgOpts {
     bool amend;                 // "Amend last commit"
     bool focus_summary;         // put the keyboard focus into the summary this frame
 };
+// Commit summary field `width` wide with the soft-limit counter (50 / 72) inside its frame at the right.
+bool ui_summary_input(const char* id, const char* hint, char* buf, u32 cap, f32 width);
 f32 ui_commit_message_height();
 // Summary (soft limits 50 / 72 shown as a counter), description, primary commit button. True when the user asked to
 // commit (button, or Ctrl+Enter inside the box) and the summary is not empty.

@@ -7,6 +7,7 @@
 // (add + select a repository for this run), --demo (sample data, no ini unless --ini), --demo-dialog <name>,
 // --split (split diffs for this run), --shot-after <ms> (the shot no earlier than this), --view <steps> (History tab
 // dev hooks: "history,row:3,menu", "compare:main,compare-ahead", ... see view_history.cpp).
+#include "app/image_view.h"
 #include "app/settings.h"
 #include "app/theme.h"
 #include "app/ui.h"
@@ -79,7 +80,10 @@ static bool create_device(HWND hwnd) {
     return true;
 }
 
+void* gui_d3d_device() { return s_gfx.device; }     // image_view.h (image diff textures)
+
 static void destroy_device() {
+    image_diff_free();
     release_rtv();
     if (s_gfx.swapchain) s_gfx.swapchain->Release();
     if (s_gfx.ctx) s_gfx.ctx->Release();

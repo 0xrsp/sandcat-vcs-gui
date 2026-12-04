@@ -3,6 +3,7 @@
 #include "app/app.h"
 #include "app/commit_list.h"
 #include "app/history.h"
+#include "app/image_view.h"
 #include "app/repo.h"
 #include "app/settings.h"
 #include "app/tasks.h"
@@ -477,6 +478,15 @@ static void files_and_diff(HistDetailView* v, ImVec2 a, ImVec2 size) {
             o.split = g_settings.diff_split;
             o.show_anyway = show_anyway;
             o.user = v;
+            // Images: the commit (stash) vs its first parent; a stash's untracked files only have the new side.
+            HistFileRef ref;
+            char old_rev[96] = "";
+            ImageDiffSrc img = {};
+            if (hist_file_ref(d, (u32)sel, &ref)) {
+                if (!ref.untracked) snprintf(old_rev, sizeof(old_rev), "%s^1", ref.sha);
+                img = { repo_path(), old_rev[0] ? old_rev : nullptr, ref.old_path, ref.untracked ? ref.untracked_sha : ref.sha, ref.path, 0 };
+                o.image = &img;
+            }
             diff_view_draw("##hist_diff", &o, &v->dv, ImGui::GetContentRegionAvail());
         }
     }

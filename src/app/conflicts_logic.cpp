@@ -95,6 +95,7 @@ u8 conflict_seq_op(u8 repo_op) {
         case GIT_OP_REBASE: return GSEQ_REBASE;
         case GIT_OP_CHERRY_PICK: return GSEQ_CHERRY_PICK;
         case GIT_OP_REVERT: return GSEQ_REVERT;
+        case GIT_OP_AM: return GSEQ_AM;
         default: return GSEQ_NONE;
     }
 }

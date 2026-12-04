@@ -29,6 +29,8 @@ struct DiffViewOpts {
     // Right-click menu: the view adds "Copy"; this adds the caller's items below it (inside BeginPopup). line = the
     // clicked line (index into DiffFile.lines), DIFF_VIEW_NONE when none. Null = only "Copy".
     void (*context_menu)(void* user, u32 line);
+    // Binary diff of an image file (image_view.h): where its two versions come from. Null = the "binary" placeholder.
+    const struct ImageDiffSrc* image;
 };
 
 constexpr u32 DIFF_VIEW_NONE = 0xFFFFFFFFu;

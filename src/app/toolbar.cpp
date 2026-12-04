@@ -176,19 +176,16 @@ static bool picker_button(const char* label, bool chevron) {
     const ImVec2 ts = ImGui::CalcTextSize(label);
     const ImVec2 size(floorf(ts.x + ui_px(24) + cw), ImGui::GetFrameHeight());
     const ImVec2 a = ImGui::GetCursorScreenPos();
-    ImGui::PushStyleColor(ImGuiCol_Button, g_pal.primary);
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, theme_mix(g_pal.primary, g_pal.on_primary, 0.10f));
-    ImGui::PushStyleColor(ImGuiCol_ButtonActive, theme_mix(g_pal.primary, g_pal.on_primary, 0.18f));
-    ImGui::PushStyleColor(ImGuiCol_Text, g_pal.on_primary);
-    ImGui::PushStyleColor(ImGuiCol_Border, g_pal.primary);
+    theme_primary_push();
     ImGui::PushStyleVar(ImGuiStyleVar_ButtonTextAlign, ImVec2(0.0f, 0.5f));
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(ui_px(12), ImGui::GetStyle().FramePadding.y));
     const bool pressed = ImGui::Button(label, size);
     ImGui::PopStyleVar(2);
-    ImGui::PopStyleColor(5);
+    const ImU32 icon_col = ui_col(theme_primary_text());
+    theme_primary_pop();
     ImGui::PopFont();
     if (chevron) ui_icon(ImGui::GetWindowDrawList(), ICON_CHEVRON_DOWN, ImVec2(floorf(a.x + size.x - ui_px(14)), floorf(a.y + size.y * 0.5f)), ui_px(10),
-                         ui_col(g_pal.on_primary));
+                         icon_col);
     return pressed;
 }
 
@@ -391,10 +388,23 @@ struct TbSyncTask {
 };
 }  // namespace
 
-static u32 s_sync_task;
-static char s_sync_repo[1024];          // the repository s_sync_task runs on
-static u8 s_sync_op;
-static char s_sync_label[96];
+// One running sync per repository: a sync of one repository never blocks another one's button.
+namespace {
+struct TbSyncSlot {
+    u32 task;                           // 0 = free
+    u8 op;
+    char repo[1024];
+};
+}  // namespace
+static TbSyncSlot s_syncs[8];
+static u8 s_dev_op;                     // --open sync-progress
+
+static TbSyncSlot* sync_slot(const char* repo) {
+    if (!repo) return nullptr;
+    for (TbSyncSlot& sl : s_syncs)
+        if (sl.task && !_stricmp(sl.repo, repo)) return &sl;
+    return nullptr;
+}
 static f64 s_auto_attempt_unix;         // last auto fetch start (unix seconds)
 static char s_auto_repo[1024];
 static bool s_auth_hint_shown;
@@ -404,7 +414,7 @@ static char s_rejected_msg[1024];
 // Dev: --open sync-progress draws the busy state with fixed values; sync-menu opens the force push dropdown.
 static bool s_dev_progress, s_dev_menu;
 
-bool sync_busy() { return s_sync_task != 0 || s_dev_progress; }
+bool sync_busy() { return sync_slot(repo_path()) != nullptr || s_dev_progress; }
 
 static void sync_work(TaskCtx* t) {
     TbSyncTask* r = (TbSyncTask*)t->user;
@@ -417,7 +427,8 @@ static void sync_work(TaskCtx* t) {
 static void sync_done(TaskCtx* t) {
     TbSyncTask* r = (TbSyncTask*)t->user;
     GitOpResult* res = (GitOpResult*)t->payload;
-    if (s_sync_task == t->id) s_sync_task = 0;
+    for (TbSyncSlot& sl : s_syncs)
+        if (sl.task == t->id) sl.task = 0;
     const u8 fail = res ? res->fail : (u8)GF_ERROR;
     const bool current = repo_path() && !_stricmp(repo_path(), r->req.repo);
     if (!t->ok && !task_was_cancelled(t) && fail != GF_CANCELLED) {
@@ -446,7 +457,11 @@ static void sync_done(TaskCtx* t) {
 static bool sync_start_ex(u8 op, u8 pull_mode, bool silent) {
     const RepoSnap* s = repo_snap();
     const char* path = repo_path();
-    if (!s || !path || s_sync_task) return false;
+    if (!s || !path || sync_slot(path)) return false;
+    TbSyncSlot* slot = nullptr;
+    for (TbSyncSlot& sl : s_syncs)
+        if (!sl.task) { slot = &sl; break; }
+    if (!slot) return false;
     TbSyncTask* r = (TbSyncTask*)calloc(1, sizeof(TbSyncTask));
     if (!r) return false;
     TbSyncReq* q = &r->req;
@@ -466,15 +481,17 @@ static bool sync_start_ex(u8 op, u8 pull_mode, bool silent) {
     static const char* const verbs[] = { "fetch", "pull", "push", "push --set-upstream", "push --force-with-lease" };
     snprintf(r->command, sizeof(r->command), "git %s %s%s%s", verbs[op < 5 ? op : 0], remote, op >= TBO_PUSH ? " " : "", op >= TBO_PUSH ? q->branch : "");
     static const char* const labels[] = { "Fetching", "Pulling from", "Pushing to", "Publishing to", "Force pushing to" };
-    snprintf(s_sync_label, sizeof(s_sync_label), "%s %s", labels[op < 5 ? op : 0], remote);
-    const TaskDesc d = { s_sync_label, path, TASK_WRITE, sync_work, sync_done, r };
-    s_sync_task = task_start(&d);
-    if (!s_sync_task) {
+    char label[96];
+    snprintf(label, sizeof(label), "%s %s", labels[op < 5 ? op : 0], remote);
+    const TaskDesc d = { label, path, TASK_WRITE, sync_work, sync_done, r };
+    const u32 id = task_start(&d);
+    if (!id) {
         free(r);
         return false;
     }
-    s_sync_op = op;
-    snprintf(s_sync_repo, sizeof(s_sync_repo), "%s", path);
+    slot->task = id;
+    slot->op = op;
+    snprintf(slot->repo, sizeof(slot->repo), "%s", path);
     return true;
 }
 
@@ -498,11 +515,11 @@ static TbSync sync_state(const RepoSnap* s) {
 // Background fetch every auto_fetch_minutes for the selected repository (silent; FETCH_HEAD tells when we last did).
 static void auto_fetch(const RepoSnap* s) {
     if (!s || !g_settings.auto_fetch_minutes || !s->remotes.remotes.count || repo_state() != REPO_READY) return;
-    if (s_sync_task || tasks_busy()) {
-        repo_wake_at(timer_now() + 30.0);       // something runs: look again later
+    const char* path = repo_path();
+    if (sync_slot(path)) {                     // a sync of this repository runs: look again later
+        repo_wake_at(timer_now() + 30.0);
         return;
     }
-    const char* path = repo_path();
     if (_stricmp(s_auto_repo, path)) {         // another repository: its own schedule
         snprintf(s_auto_repo, sizeof(s_auto_repo), "%s", path);
         s_auto_attempt_unix = 0;
@@ -552,8 +569,9 @@ void toolbar_sync_button(ImVec2 size) {
     }
     // Running: the label + git's progress line, a bar along the bottom, a cancel x at the right.
     TaskInfo info = {};
-    const bool here = repo_path() && !_stricmp(repo_path(), s_sync_repo);     // not another repository's sync
-    const bool busy = s_dev_progress || (s_sync_task && here && task_info(s_sync_task, &info));
+    const TbSyncSlot* slot = sync_slot(repo_path());       // this repository's sync (others don't show here)
+    const bool busy = s_dev_progress || (slot && task_info(slot->task, &info));
+    const u8 busy_op = s_dev_progress ? s_dev_op : slot ? slot->op : (u8)TBO_FETCH;
     f32 progress = -1.0f;
     if (busy) {
         if (s_dev_progress) {
@@ -564,7 +582,7 @@ void toolbar_sync_button(ImVec2 size) {
         snprintf(title, sizeof(title), "%s", info.label);
         snprintf(value, sizeof(value), "%s", info.text[0] ? info.text : "Working...");
         progress = info.fraction >= 0.0f ? info.fraction : (f32)fmod(ImGui::GetTime() * 0.5, 1.0);
-        icon = s_sync_op == TBO_PULL ? ICON_PULL : s_sync_op == TBO_FETCH ? ICON_SYNC : ICON_PUSH;
+        icon = busy_op == TBO_PULL ? ICON_PULL : busy_op == TBO_FETCH ? ICON_SYNC : ICON_PUSH;
     }
     const bool menu = !busy && st.diverged;
     const f32 side = (busy || menu) ? ui_px(36) : 0.0f;
@@ -598,7 +616,7 @@ void toolbar_sync_button(ImVec2 size) {
         if (hov) ImGui::SetTooltip("Cancel");
         if (pressed) {
             if (s_dev_progress) s_dev_progress = false;
-            else task_cancel(s_sync_task);
+            else if (slot) task_cancel(slot->task);
         }
         return;
     }
@@ -723,7 +741,7 @@ void cmd_fetch() {
 bool toolbar_dev_open(const char* name) {
     if (!strcmp(name, "repo-list")) s_open_repo_list = true;
     else if (!strcmp(name, "branch-list")) s_open_branch_list = true;
-    else if (!strcmp(name, "sync-progress")) s_dev_progress = true, s_sync_op = TBO_PUSH;
+    else if (!strcmp(name, "sync-progress")) s_dev_progress = true, s_dev_op = TBO_PUSH;
     else if (!strcmp(name, "diverged")) s_diverged_open = true;
     else if (!strcmp(name, "rejected")) {
         s_rejected_kind = GF_REJECTED;
