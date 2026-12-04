@@ -20,8 +20,11 @@ TEST(test_e2e_new_branch_leave, "e2e: new branch leaving changes, switch back + 
             "wait:idle\n"
             "expect:branch=feature\n"
             "expect:changes=0\n"
-            "Ctrl+B\n"
-            "click:main\n"                      // the branch picker's row (inside the popup)
+            "Ctrl+B\n"                          // the navigation filter on BRANCHES
+            "wait:150\n"
+            "type:main\n"
+            "until:nav_filter=main\n"
+            "Enter\n"                           // switches to the first match
             "wait:idle\n"
             "expect:branch=main\n"
             "expect:our_stash=true\n"

@@ -3,6 +3,7 @@
 // (dialog_clone.cpp, dialog_publish.cpp, dialog_repo_settings.cpp); repo_dialogs draws them all.
 #include "app/app.h"
 #include "app/hotkeys.h"
+#include "app/layout.h"
 #include "app/modal.h"
 #include "app/settings.h"
 #include "app/tasks.h"
@@ -26,16 +27,12 @@ void repo_select_path(const char* path) {
 // ---- welcome / unavailable ------------------------------------------------------------------------------------------
 
 void repo_welcome_view() {
-    char k0[32], k1[32], k2[32];
-    const UiEmptyAction actions[] = {
-        { "Clone a repository", "From GitHub or any URL", cmd_keys(CMD_CLONE_REPO, k0, sizeof(k0)), ICON_CLONE },
-        { "Create a new repository", "In a new folder on this computer", cmd_keys(CMD_NEW_REPO, k1, sizeof(k1)), ICON_PLUS },
-        { "Add an existing repository", "A folder that already has a git repository", cmd_keys(CMD_ADD_REPO, k2, sizeof(k2)), ICON_FOLDER },
-    };
-    switch (ui_empty_state(ICON_REPO, "Let's get started",
-                           "Add a repository to work on: clone one, create a new one, or add one you already have. "
-                           "You can also drop a repository folder on this window.",
-                           actions, 3)) {
+    static const char* const buttons[] = { "Clone a repository...", "Create a new repository...", "Add an existing repository..." };
+    char k0[32], k1[32], k2[32], text[400];
+    snprintf(text, sizeof(text), "Clone one (%s), create a new one (%s) or add one you already have (%s); the + of REPOSITORIES "
+             "offers the same. You can also drop a repository folder on this window.",
+             cmd_keys(CMD_CLONE_REPO, k0, sizeof(k0)), cmd_keys(CMD_NEW_REPO, k1, sizeof(k1)), cmd_keys(CMD_ADD_REPO, k2, sizeof(k2)));
+    switch (layout_empty(ICON_REPO, "No repository open", text, buttons, 3)) {
         case 0: cmd_clone_repo(); break;
         case 1: cmd_new_repo(); break;
         case 2: cmd_add_repo(); break;
@@ -58,12 +55,11 @@ void repo_unavailable_view() {
     const bool missing = repo_state() == REPO_MISSING;
     char title[300];
     snprintf(title, sizeof(title), missing ? "Can't find \"%s\"" : "\"%s\" can't be opened", app_repo_name() ? app_repo_name() : "");
-    const UiEmptyAction actions[] = {
-        { "Locate...", "Choose the folder where the repository is now", nullptr, ICON_FOLDER },
-        { "Try again", nullptr, nullptr, ICON_SYNC },
-        { "Remove from the list", "Nothing on disk is deleted", nullptr, ICON_X },
-    };
-    switch (ui_empty_state(missing ? ICON_WARN : ICON_ERROR, title, repo_error(), actions, 3)) {
+    static const char* const buttons[] = { "Locate...", "Try again", "Remove from the list" };
+    char text[1400];
+    snprintf(text, sizeof(text), "%s%sLocate points the entry at the folder where the repository is now; removing it from the list "
+             "deletes nothing on disk.", repo_error(), repo_error()[0] ? "\n" : "");
+    switch (layout_empty(missing ? ICON_WARN : ICON_ERROR, title, text, buttons, 3)) {
         case 0: app_pick_folder("Locate the repository", g_settings.clone_dir, located, nullptr); break;
         case 1: repo_reopen(); break;
         case 2:
@@ -140,7 +136,7 @@ static bool listed(const char* path) {
 }
 
 static void add_dialog() {
-    if (!ui_modal_begin("##add_repo", "Add local repository", &s_add_open, ui_px(560))) return;
+    if (!ui_modal_begin("##add_repo", "Add local repository", &s_add_open, ui_px(480))) return;
     ui_form_label("Local path");
     if (ui_path_field("##add_path", "C:\\path\\to\\repository", s_add_path, sizeof(s_add_path)))
         app_pick_folder("Add an existing repository", s_add_path[0] ? s_add_path : g_settings.clone_dir, add_picked, nullptr);
@@ -236,7 +232,7 @@ static void create_picked(void*, const char* path) {
 }
 
 static void create_dialog() {
-    if (!ui_modal_begin("##create_repo", "Create a new repository", &s_create_open, ui_px(560))) return;
+    if (!ui_modal_begin("##create_repo", "Create a new repository", &s_create_open, ui_px(480))) return;
     ui_form_label("Name");
     ImGui::SetNextItemWidth(-FLT_MIN);
     if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
@@ -310,7 +306,7 @@ void alias_dialog_open(u32 index) {
 }
 
 static void remove_dialog() {
-    if (!ui_modal_begin("##remove_repo", "Remove repository", &s_remove_open, ui_px(500))) return;
+    if (!ui_modal_begin("##remove_repo", "Remove repository", &s_remove_open, ui_px(440))) return;
     if (s_target >= g_settings.repo_count) {
         s_remove_open = false;
         ui_modal_end();
@@ -334,7 +330,7 @@ static void remove_dialog() {
 }
 
 static void alias_dialog() {
-    if (!ui_modal_begin("##alias", "Repository alias", &s_alias_open, ui_px(460))) return;
+    if (!ui_modal_begin("##alias", "Repository alias", &s_alias_open, ui_px(400))) return;
     if (s_target >= g_settings.repo_count) {
         s_alias_open = false;
         ui_modal_end();

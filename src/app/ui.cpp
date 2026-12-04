@@ -276,8 +276,8 @@ static void theme_menu() {
 }
 
 static void draw_menu() {
-    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ui_px(10), ui_px(8)));
-    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(ui_px(8), ui_px(5)));
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ui_px(10), ui_px(6)));
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(ui_px(7), ui_px(3)));
     if (!ImGui::BeginMainMenuBar()) {
         ImGui::PopStyleVar(2);
         return;
@@ -318,10 +318,10 @@ static void draw_menu() {
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("Repository")) {
-        menu_item(CMD_PUSH);
-        menu_item(CMD_PULL);
         menu_item(CMD_FETCH);
-        menu_item(CMD_REMOVE_REPO);
+        menu_item(CMD_PULL);
+        menu_item(CMD_PUSH);
+        menu_item(CMD_FORCE_PUSH);
         ImGui::Separator();
         menu_item(CMD_VIEW_ON_GITHUB);
         menu_item(CMD_OPEN_SHELL);
@@ -329,6 +329,7 @@ static void draw_menu() {
         menu_item(CMD_OPEN_EDITOR);
         ImGui::Separator();
         menu_item(CMD_REPO_SETTINGS);
+        menu_item(CMD_REMOVE_REPO);
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("Branch")) {
@@ -338,6 +339,7 @@ static void draw_menu() {
         ImGui::Separator();
         menu_item(CMD_DISCARD_ALL);
         menu_item(CMD_STASH_ALL);
+        menu_item(CMD_POP_STASH);
         ImGui::Separator();
         menu_item(CMD_UPDATE_FROM_DEFAULT);
         menu_item(CMD_COMPARE_BRANCH);

@@ -200,6 +200,24 @@ names kept in labels (`ui_label_esc`). Open:
   SVG is text (diffed as text).
 - The clone dialog's URL tab expands `owner/name` on github.com only (the host selector is on the GitHub tab).
 
+## Phase 4 - compact UI (2 workstreams in parallel)
+
+### L `layout2` - three-pane layout, toolbar row, navigation, status bar (done, branch `layout2`)
+
+Owns `layout.*`, `actionbar.cpp`, `statusbar.cpp`, `chrome.h`, `nav*.{h,cpp}`, `icons.*`, `toolbar.cpp`,
+`toolbar_ui.h`, `dialogs_repo.cpp`, `dialogs_branch.cpp`, `github_ui.cpp`, `ui.cpp`, `views.h`, `app.h`, `hotkeys.*`,
+`main_gui.cpp` (window size), `dev_script_actions.cpp`, the e2e tests it changes. Landed (DESIGN.md §6.6): default
+window 1100 x 680 / minimum 760 x 480, one toolbar row (sync / branch / open / pull request groups, checks + account
+chips, progress strip + cancel), the navigation pane (repositories, branches, remotes, tags, stashes; filter,
+Ctrl+T / Ctrl+B, context menus, "+" per section, stash in the right pane), compact Changes / History tabs, banners on
+top of the content pane, the status bar, compact empty states, `--size`, `nav.*` dev actions, `tests/test_nav_logic.cpp`
++ `tests/test_e2e_nav.cpp`. Open:
+
+- Ahead / behind badges only for HEAD (the snapshot reads no per-branch track counts, DESIGN.md §12); a lazily loaded
+  `for-each-ref %(upstream:track)` for the visible rows could add them.
+- The navigation has no drag & drop (branch onto branch = merge, as some clients do) and no multi-select.
+- Tags have no "+" (creating a tag is in History's commit menu).
+
 ### Not planned yet / notes
 
 - History "View on GitHub" for a commit is untested against a live GitHub remote (URL from `gh_url_html`).

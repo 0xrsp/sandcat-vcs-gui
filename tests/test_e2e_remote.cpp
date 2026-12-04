@@ -47,7 +47,7 @@ TEST(test_e2e_sync, "e2e: fetch, pull, push, publish branch (local origin)") {
             "click:Commit 1 file to main\n"
             "wait:idle\n"
             "expect:ahead=1\n"
-            "click:Push origin*\n"              // the sync button ("Push origin  ↑1")
+            "click:Push\n"                      // the toolbar row's Push (↑1)
             "wait:idle\n"
             "expect:ahead=0\n"
             "Ctrl+Shift+N\n"
@@ -57,7 +57,7 @@ TEST(test_e2e_sync, "e2e: fetch, pull, push, publish branch (local origin)") {
             "click:Create branch\n"
             "wait:idle\n"
             "expect:branch=topic\n"
-            "click:Publish branch\n"
+            "click:Publish\n"                   // Push turns into Publish without an upstream
             "wait:idle\n"
             "expect:upstream=origin/topic",
             &r);

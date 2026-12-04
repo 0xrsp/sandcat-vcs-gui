@@ -1,10 +1,12 @@
 #include "app/demo.h"
 #include "app/app.h"
+#include "app/chrome.h"
 #include "app/diff_view.h"
 #include "app/file_list.h"
-#include "app/filter_list.h"
 #include "app/hotkeys.h"
+#include "app/icons.h"
 #include "app/modal.h"
+#include "app/nav.h"
 #include "app/settings.h"
 #include "app/views.h"
 #include "app/widgets.h"
@@ -24,11 +26,6 @@ struct DemoFile {
     u8 diff;            // DemoDiffKind
 };
 struct DemoRepo {
-    const char* name;
-    const char* detail;
-    u8 section;
-};
-struct DemoBranch {
     const char* name;
     const char* detail;
     u8 section;
@@ -78,22 +75,12 @@ static const DemoRepo s_repos[] = {
     { "imgui", "example (fork)", 2 },
     { "website", "example", 2 },
 };
-static const DemoBranch s_branches[] = {
-    { "main", "default", 0 },
-    { "feature/diff-view", "2 minutes ago", 1 },
-    { "fix/crlf-markers", "3 hours ago", 1 },
-    { "experiment/word-diff", "2 days ago", 2 },
-    { "release/0.1", "last week", 2 },
-    { "origin/dependabot/imgui-1.93", "remote", 2 },
-};
-
 static DiffFile s_sample, s_binary, s_large, s_huge;
 static Vec<u8> s_sel_sample, s_sel_huge;
 static DiffViewState s_dv;
 static FileListState s_list = { (i32)SAMPLE_ROW, true, false, -1 };
 static CommitMsg s_msg;
-static FilterListState s_repo_fl, s_branch_fl;
-static bool s_open_repo_popup, s_open_branch_popup, s_confirm_open, s_no_repo, s_banner_closed;
+static bool s_confirm_open, s_no_repo, s_banner_closed;
 
 // ---- DiffFile builder ---------------------------------------------------------------------------------------
 
@@ -265,74 +252,150 @@ static void sel_all(const DiffFile* f, Vec<u8>* v, bool on) {
 
 // ---- views ------------------------------------------------------------------------------------------------------
 
-static void demo_toolbar_repo(ImVec2 size) {
-    const bool open = ImGui::IsPopupOpen("##demo_repos");
-    UiToolbarButton b = { "repo", "Current repository", demo_repo_name() ? demo_repo_name() : "No repository", ICON_REPO, true, open, false, -1.0f };
-    const ImVec2 a = ImGui::GetCursorScreenPos();
-    if (ui_toolbar_button(&b, size) || s_open_repo_popup) {
-        s_open_repo_popup = false;
-        filter_list_reset(&s_repo_fl);
-        ImGui::OpenPopup("##demo_repos");
-    }
-    if (filter_list_begin_popup("##demo_repos", ImVec2(a.x, a.y + size.y))) {
-        static const char* const sections[] = { "Recent", "octo-org", "example" };
-        auto get = [](void*, u32 i, FilterListItem* o) {
-            o->label = s_repos[i].name;
-            o->detail = s_repos[i].detail;
-            o->section = s_repos[i].section;
-            o->icon = ICON_REPO;
-            o->current = i == 0;
-        };
-        const FilterListDesc d = { ARRAY_COUNT(s_repos), get, nullptr, sections, 3, "Filter repositories", nullptr, 0.0f };
-        if (filter_list_draw("##repos", &s_repo_fl, &d, ui_px(380)) >= 0) ImGui::CloseCurrentPopup();
-        filter_list_end_popup();
-    }
+// ---- toolbar row, status bar, navigation ---------------------------------------------------------------------------
+
+static f32 demo_chips(f32 h, bool measure) {
+    const char* checks = "2 of 3 checks passed";
+    const char* account = "octocat";
+    const f32 gap = ui_px(6), total = chrome_chip_width(checks) + gap + chrome_chip_width(account);
+    if (measure || s_no_repo) return s_no_repo ? chrome_chip_width(account) : total;
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    if (chrome_chip("##checks", ICON_CI, ui_col(g_pal.warn), checks, ui_col(g_pal.on_surface_variant), h, false)) app_todo("CI checks in the demo");
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("build (windows-latest): passed\ntests: passed\nlint: running");
+    ImGui::SetCursorScreenPos(ImVec2(p.x + chrome_chip_width(checks) + gap, p.y));
+    chrome_chip("##account", ICONX_USER, ui_col(g_pal.on_surface_variant), account, ui_col(g_pal.on_surface), h, false);
+    return total;
 }
 
-static void demo_toolbar_branch(ImVec2 size) {
-    const bool open = ImGui::IsPopupOpen("##demo_branches");
-    UiToolbarButton b = { "branch", "Current branch", "feature/diff-view", ICON_BRANCH, true, open, s_no_repo, -1.0f };
-    const ImVec2 a = ImGui::GetCursorScreenPos();
-    if (ui_toolbar_button(&b, size) || s_open_branch_popup) {
-        s_open_branch_popup = false;
-        filter_list_reset(&s_branch_fl);
-        ImGui::OpenPopup("##demo_branches");
+static void demo_actionbar(ImVec2 size) {
+    AbState st = {};
+    st.remote = "origin";
+    st.chips = demo_chips;
+    if (!s_no_repo) {
+        st.ahead = 3;
+        for (u32 i = 0; i < AB_COUNT; ++i) st.enabled[i] = true;
+        st.enabled[AB_PULL] = st.enabled[AB_FORCE_PUSH] = st.enabled[AB_CANCEL] = false;
     }
-    if (filter_list_begin_popup("##demo_branches", ImVec2(a.x, a.y + size.y))) {
-        static const char* const sections[] = { "Default branch", "Recent branches", "Other branches" };
-        auto get = [](void*, u32 i, FilterListItem* o) {
-            o->label = s_branches[i].name;
-            o->detail = s_branches[i].detail;
-            o->section = s_branches[i].section;
-            o->icon = ICON_BRANCH;
-            o->current = i == 1;
-        };
-        const FilterListDesc d = { ARRAY_COUNT(s_branches), get, nullptr, sections, 3, "Filter branches", nullptr, 0.0f };
-        if (filter_list_draw("##branches", &s_branch_fl, &d, ui_px(380)) >= 0) ImGui::CloseCurrentPopup();
-        filter_list_end_popup();
-    }
+    if (actionbar_draw(&st, size) != AB_NONE) app_todo("Toolbar commands in the demo");
 }
 
-static void demo_toolbar_sync(ImVec2 size) {
-    UiToolbarButton b = { "sync", "Last fetched 5 minutes ago", "Push origin  \xE2\x86\x91" "3", ICON_PUSH, false, false, s_no_repo, -1.0f };
-    ui_toolbar_button(&b, size);
+static void demo_statusbar(ImVec2 size) {
+    SbState st = {};
+    st.path = demo_repo_path();
+    st.branch = "feature/diff-view";
+    st.upstream = "origin/feature/diff-view";
+    st.has_ab = true;
+    st.ahead = 3;
+    st.fetched = "fetched 5 minutes ago";
+    st.op = "";
+    st.task = "Fetching upstream: Receiving objects 63% (630/1000)";
+    st.task_fraction = 0.63f;
+    st.task_more = 1;
+    st.git = "git 2.56.1";
+    st.gh = "gh: octocat@github.com";
+    statusbar_draw(&st, size);
 }
 
-static void demo_toolbar_right(ImVec2 size) {
-    if (s_no_repo) return;
-    ImDrawList* dl = ImGui::GetWindowDrawList();
-    const ImVec2 a = ImGui::GetCursorScreenPos();
-    const char* text = "2 of 3 checks passed";
-    const f32 is = ui_px(14), pad = ui_px(14);
-    const f32 w = fminf(size.x, pad * 2.0f + is + ui_px(8) + ImGui::CalcTextSize(text).x);
-    ImGui::InvisibleButton("##checks", ImVec2(w, size.y));
-    if (ImGui::IsItemHovered()) {
-        dl->AddRectFilled(a, ImVec2(a.x + w, a.y + size.y), ui_col(theme_mix(g_pal.page, g_pal.on_surface, 0.05f)));
-        ImGui::SetTooltip("build (windows-latest): passed\ntests: passed\nlint: running");
+namespace {
+struct DemoRow {
+    const char* label;
+    const char* detail;
+    const char* badge;
+    u8 depth;
+    bool current, group, dim, warn;
+};
+}  // namespace
+
+static const DemoRow s_nav_branches[] = {
+    { "main", "2h", nullptr, 0, false, false, false, false },
+    { "feature/diff-view", "now", "\xE2\x86\x91" "3", 0, true, false, false, false },
+    { "fix/crlf-markers", "3h", nullptr, 0, false, false, false, false },
+    { "experiment/word-diff", "2d", "local", 0, false, false, false, false },
+    { "release/0.1", "3w", "gone", 0, false, false, false, true },
+    { "docs/readme-shots", "4d", nullptr, 0, false, false, false, false },
+};
+static const DemoRow s_nav_remotes[] = {
+    { "origin", "github.com", nullptr, 0, false, true, false, false },
+    { "main", "2h", nullptr, 1, false, false, true, false },
+    { "feature/diff-view", "1d", nullptr, 1, false, false, true, false },
+    { "fix/crlf-markers", "3h", nullptr, 1, false, false, true, false },
+    { "dependabot/imgui-1.93", "5d", nullptr, 1, false, false, false, false },
+    { "upstream", "github.com", nullptr, 0, false, true, false, false },
+    { "main", "1h", nullptr, 1, false, false, false, false },
+    { "next", "6d", nullptr, 1, false, false, false, false },
+};
+static const DemoRow s_nav_tags[] = {
+    { "v0.3.0", "1w", nullptr, 0, false, false, false, false },
+    { "v0.2.1", "3w", nullptr, 0, false, false, false, false },
+    { "v0.2.0", "2mo", nullptr, 0, false, false, false, false },
+    { "v0.1.0", "5mo", nullptr, 0, false, false, false, false },
+};
+static const DemoRow s_nav_stashes[] = {
+    { "Changes left on main", "2h", nullptr, 0, false, false, false, false },
+    { "WIP on fix/crlf-markers: normalize endings", "1d", nullptr, 0, false, false, false, false },
+    { "spike: image diff zoom", "3w", nullptr, 0, false, false, false, false },
+};
+static i32 s_demo_stash = -1;
+
+static void demo_row(const DemoRow* rows, u32 i, u8 icon, NavItem* o) {
+    const DemoRow& r = rows[i];
+    o->label = r.label, o->detail = r.detail, o->badge = r.badge, o->depth = r.depth;
+    o->current = r.current, o->group = r.group, o->dim = r.dim;
+    o->tone = r.warn ? NAV_TONE_WARN : r.badge && !strcmp(r.badge, "local") ? NAV_TONE_DIM : NAV_TONE_ACCENT;
+    o->icon = r.group ? ICONX_REMOTE : icon;
+    static char key[64];
+    if (rows == s_nav_remotes && r.depth) {            // "origin/main": the group above
+        u32 g = i;
+        while (g && rows[g].depth) --g;
+        snprintf(key, sizeof(key), "%s/%s", rows[g].label, r.label);
+        o->key = key;
     }
-    ui_icon(dl, ICON_CI, ImVec2(floorf(a.x + pad + is * 0.5f), floorf(a.y + size.y * 0.5f)), is, ui_col(g_pal.warn));
-    ui_text_ellipsis(dl, ImVec2(a.x + pad + is + ui_px(8), floorf(a.y + (size.y - ImGui::GetTextLineHeight()) * 0.5f)),
-                     w - pad * 2.0f - is - ui_px(8), text, ui_col(g_pal.on_surface_variant));
+}
+static void demo_repo_item(u32 i, NavItem* o, bool) {
+    o->label = s_repos[i].name;
+    o->detail = s_repos[i].detail;
+    o->icon = ICON_REPO;
+    o->current = i == 0 && !s_no_repo;
+}
+static void demo_branch_item(u32 i, NavItem* o, bool) { demo_row(s_nav_branches, i, ICON_BRANCH, o); }
+static void demo_remote_item(u32 i, NavItem* o, bool) { demo_row(s_nav_remotes, i, ICON_BRANCH, o); }
+static void demo_tag_item(u32 i, NavItem* o, bool) { demo_row(s_nav_tags, i, ICONX_TAG, o); }
+static void demo_stash_item(u32 i, NavItem* o, bool) { demo_row(s_nav_stashes, i, ICONX_STASH, o); }
+static void demo_stash_click(u32 i) { s_demo_stash = (i32)i; }
+static void demo_todo(u32) { app_todo("This action in the demo"); }
+// The real menus' items (nothing runs in the demo).
+static void demo_menu_items(const char* title, const char* const* items, u32 n) {
+    ImGui::TextDisabled("%s", title);
+    ImGui::Separator();
+    for (u32 i = 0; i < n; ++i) {
+        if (!items[i][0]) ImGui::Separator();
+        else if (ImGui::MenuItem(items[i])) app_todo("This action in the demo");
+    }
+}
+static void demo_branch_menu(u32 i) {
+    static const char* const items[] = { "Switch to this branch", "New branch from here...", "", "Merge into feature/diff-view...",
+                                         "Squash and merge into feature/diff-view...", "Rebase feature/diff-view onto this...",
+                                         "Compare with feature/diff-view", "", "Push", "Rename...", "Delete...", "", "Copy branch name" };
+    demo_menu_items(s_nav_branches[i].label, items, ARRAY_COUNT(items));
+}
+static void demo_menu(u32) {
+    static const char* const items[] = { "Show", "Apply", "Pop (apply and drop)", "Drop...", "", "Copy" };
+    demo_menu_items("Demo", items, ARRAY_COUNT(items));
+}
+static void demo_add() { app_todo("Adding in the demo"); }
+
+static NavSectionDesc s_demo_nav[NAV_SECTION_COUNT] = {
+    { "REPOSITORIES", ARRAY_COUNT(s_repos), demo_repo_item, nullptr, demo_todo, demo_menu, "Add a repository", demo_add, nullptr, false, -1 },
+    { "BRANCHES", ARRAY_COUNT(s_nav_branches), demo_branch_item, nullptr, demo_todo, demo_branch_menu, "New branch", demo_add, nullptr, false, -1 },
+    { "REMOTES", ARRAY_COUNT(s_nav_remotes), demo_remote_item, nullptr, demo_todo, demo_menu, "Edit remotes", demo_add, nullptr, false, -1 },
+    { "TAGS", ARRAY_COUNT(s_nav_tags), demo_tag_item, nullptr, nullptr, demo_menu, nullptr, nullptr, nullptr, false, -1 },
+    { "STASHES", ARRAY_COUNT(s_nav_stashes), demo_stash_item, demo_stash_click, demo_stash_click, demo_menu, "Stash all changes", demo_add, nullptr,
+      false, -1 },
+};
+
+static void demo_nav() {
+    s_demo_nav[NAV_STASHES].selected = s_demo_stash;
+    nav_draw("##demo_nav", s_demo_nav, s_no_repo ? 1 : NAV_SECTION_COUNT);
 }
 
 static void demo_banners() {
@@ -460,9 +523,9 @@ static bool demo_false() { return false; }
 static void demo_nothing() {}
 
 const ViewTable g_demo_views = {
-    demo_toolbar_repo, demo_toolbar_branch, demo_toolbar_sync, demo_toolbar_right, demo_banners, repo_welcome_view,
-    demo_false, demo_nothing, demo_changes_count, demo_changes_sidebar, demo_commit_box_height, demo_commit_box, demo_false, demo_nothing,
-    demo_changes_content, demo_false, demo_nothing, demo_nothing, history_sidebar, history_content, demo_dialogs,
+    demo_actionbar, demo_nav, demo_statusbar, demo_banners, repo_welcome_view, demo_false, demo_nothing, demo_changes_count,
+    demo_changes_sidebar, demo_commit_box_height, demo_commit_box, demo_false, demo_nothing, demo_changes_content, demo_false,
+    demo_nothing, demo_nothing, history_sidebar, history_content, demo_false, demo_nothing, demo_nothing, demo_dialogs,
 };
 
 // ---- setup ----------------------------------------------------------------------------------------------------
@@ -494,8 +557,8 @@ void demo_init(const char* dialog) {
     else if (!strcmp(dialog, "todo")) app_todo("Cloning a repository");
     else if (!strcmp(dialog, "shortcuts")) g_app.show_shortcuts = true;
     else if (!strcmp(dialog, "about")) g_app.show_about = true;
-    else if (!strcmp(dialog, "repo-list")) s_open_repo_popup = true;
-    else if (!strcmp(dialog, "branch-list")) s_open_branch_popup = true;
+    else if (!strcmp(dialog, "repo-list")) nav_focus(NAV_REPOS);
+    else if (!strcmp(dialog, "branch-list")) nav_focus(NAV_BRANCHES);
     else if (!strcmp(dialog, "history")) g_app.tab = TAB_HISTORY;
     else if (!strcmp(dialog, "welcome")) s_no_repo = true;
     else if (!strcmp(dialog, "huge")) { s_list.selected = 19; s_list.scroll_to_selected = true; }
@@ -511,14 +574,12 @@ void demo_free() {
     vec_free(&s_sel_sample);
     vec_free(&s_sel_huge);
     diff_view_free(&s_dv);
-    filter_list_free(&s_repo_fl);
-    filter_list_free(&s_branch_fl);
 }
 
 bool demo_command(u8 cmd) {
     switch (cmd) {
-        case CMD_REPO_LIST: s_open_repo_popup = true; return true;
-        case CMD_BRANCH_LIST: s_open_branch_popup = true; return true;
+        case CMD_REPO_LIST: nav_focus(NAV_REPOS); return true;
+        case CMD_BRANCH_LIST: nav_focus(NAV_BRANCHES); return true;
         default: return false;
     }
 }

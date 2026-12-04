@@ -24,7 +24,9 @@ struct Settings {
     char editor_cmd[1024];      // external editor command line, "{path}" replaced ("" = VS Code if found, else shell open)
     char shell_cmd[1024];       // terminal command line, run in the repo dir ("" = Windows Terminal, else cmd)
     // View
-    f32 sidebar_width;          // left pane, unscaled pixels
+    f32 sidebar_width;          // middle pane (Changes / History lists), unscaled pixels
+    f32 nav_width;              // left navigation pane, unscaled pixels
+    u32 nav_collapsed;          // navigation sections collapsed: bit = NavSection (nav.h)
     bool diff_split;            // side-by-side instead of unified
     bool diff_hide_whitespace;  // -w
     u32 diff_tab_size;

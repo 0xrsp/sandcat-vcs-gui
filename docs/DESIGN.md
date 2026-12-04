@@ -175,8 +175,8 @@ With "hide whitespace" the shown diff is a separate read-only `-w` diff (no line
 ### 6.5 GUI architecture
 
 Same shell as peregrine-decomp: one Win32 window, D3D11, ImGui; the loop sleeps in `MsgWaitForMultipleObjectsEx`
-unless there is input (1 s grace) or background work (10 fps for progress). No docking: a fixed GitHub-Desktop-like
-layout (§6.6).
+unless there is input (1 s grace) or background work (10 fps for progress). No docking: a fixed three-pane layout
+(§6.6).
 
 - **Tasks** (`app/tasks.*`): background work = a function run on a worker thread with a progress line + fraction,
   a cancel flag, and a result (ok + message) delivered to a completion callback on the UI thread in `ui_poll`.
@@ -218,7 +218,9 @@ layout (§6.6).
 - **Errors**: a failed task shows git's / gh's message (`git_error_text`) in a dialog with the command that failed;
   nothing is retried silently.
 - **Files** (`src/app`): `ui.cpp` (frame: menus, hotkey dispatch, app dialogs, `ui_poll` -> `tasks_poll`),
-  `layout.*` (regions, filled through a `ViewTable` of view functions: the real `g_views` or the demo's),
+  `layout.*` (regions, filled through a `ViewTable` of view functions: the real `g_views` or the demo's), `chrome.h`
+  (`actionbar.cpp` toolbar row, `statusbar.cpp`), `nav.*` / `nav_sections.cpp` / `nav_logic.*` (navigation pane),
+  `icons.*` (icons beyond `ui_icon`),
   `views.h` (every view function + command handler Phase 2 fills, one file per view), `hotkeys.*` (command table with
   handlers + key chords; menus print from it), `tasks.*`, widgets (`widgets.*` small ones, `file_list.*`,
   `diff_view.*`, `image_view.*` (image diffs), `filter_list.*`, `modal.*` incl. the error dialog), `version.h` (About,
@@ -259,61 +261,105 @@ layout (§6.6).
 - **Idle**: nothing animates while idle; `ui_busy` (10 fps) is true only while tasks run, a diff drag-selection
   auto-scrolls or a modal's dimming fades in.
 
-### 6.6 Layout (GitHub Desktop)
+### 6.6 Layout (three panes, workstream L)
+
+A dense power-user layout instead of Desktop's three big dropdown buttons: everything common is one click away,
+nothing hides behind a picker popup. Default window 1100 x 680 (100 % pixels, DPI-scaled, at most 90 % of the work
+area), minimum 760 x 480 (`WM_GETMINMAXINFO`).
 
 ```
-+------------------------------------------------------------------------------------+
-| File  Edit  View  Repository  Branch  Help                                         |
-+--------------------+--------------------+--------------------------+---------------+
-| Current repository | Current branch     | Fetch origin / Pull N /  | CI checks (o) |
-| owner/name     v   | feature-x      v   | Push N / Publish branch  |               |
-+--------------------+--------------------+--------------------------+---------------+
-| [Changes 3][History]|  path/of/selected-file.cpp                                   |
-| [x] 3 changed files |  @@ -10,6 +10,8 @@                                            |
-| [x] M src/a.cpp     |  10 10   context                                             |
-| [-] M src/b.cpp     |  11    - removed            (gutter click = select line)     |
-| [ ] A docs/c.md     |     11 + added                                               |
-|                     |                                                              |
-| Summary (required)  |                                                              |
-| Description         |                                                              |
-| [Commit to feature-x]                                                              |
-+---------------------+--------------------------------------------------------------+
++-----------------------------------------------------------------------------------------------------------+
+| File  Edit  View  Repository  Branch  Help                                                                |
+| Fetch Pull↓2 Push↑1 ▾ | New branch Merge Rebase Stash Pop | Terminal Explorer Editor | Pull request  (o)2/3 @me |
+|================================ sync progress strip (2 px) + cancel x after Push while a sync runs ========|
+| [Filter  Ctrl+T/B] x  | Changes (3) | History |  path/of/file.cpp                +9 -5  Unified Split  ... |
+| v REPOSITORIES 4    + |---------------------- |  (banners: slim one-line strips here)                    |
+|   v lw-gh-gui  owner  | [x] 3 changed files    |  @@ -10,6 +10,8 @@                                        |
+|   peregrine    owner  | [x] M src/a.cpp        |  10 10   context                                          |
+| v BRANCHES 5        + | [-] M src/b.cpp        |  11    - removed        (gutter click = select line)      |
+|   v main    ^1   2h   | [ ] A docs/c.md        |     11 + added                                            |
+|   feature   local 3d  |                        |                                                           |
+| v REMOTES 7         + |                        |   (stash shown from the navigation: a strip with          |
+|   v (+) origin        |                        |    Apply / Pop / Drop / Close + the stash's files / diffs) |
+|       main       2h   | Summary                |                                                           |
+| > TAGS 3              | Description            |                                                           |
+| v STASHES 2         + | [Commit 2 files to main]                                                           |
++-----------------------+------------------------+-----------------------------------------------------------+
+| [] ...\repo  | main -> origin/main  ^1 | fetched 5m ago  | ==== Fetching: 63%  | git 2.56.1 | gh: me@host |
++-----------------------------------------------------------------------------------------------------------+
 ```
 
-Banners (full width, between the toolbar and the panes) for: conflicts / merge / rebase / cherry-pick in progress,
-stashed changes on this branch, undo of the last commit, gh not signed in, git / gh missing. Without a repository
-the body is Desktop's "Let's get started" view (clone / create / add). The sidebar width is saved at 100 % scale
-(`sidebar_width`) and scaled by DPI * zoom; zoom (Ctrl+= / Ctrl+- / Ctrl+0) scales fonts and the layout sizes
-given in 100 %-pixels (`ui_px`).
+- **Toolbar row** (`actionbar.cpp`, `theme_toolbar_height`): icon + label buttons in groups - sync (Fetch, Pull with
+  ↓N, Push with ↑N; "Publish" without an upstream / remote; a small ▾ (or right-click on Push) offers force push only
+  when diverged), branch (New branch, Merge, Rebase, Stash, Pop), open (Terminal, Explorer, Editor), Pull request
+  ("PR #N" when one is open). Disabled when not applicable. Right-aligned chips: CI checks (popover list) and the gh
+  account ("Sign in" / "gh missing"). When the window is narrow, groups lose their labels right to left (open, pull
+  request, branch, sync; tooltips keep names and keys). A running sync shows a 2 px progress strip along the bottom
+  edge and a cancel x after Push. `AbState` (chrome.h) is the whole input, so the demo draws the same row.
+- **Navigation pane** (`nav.*`): a filter strip, then collapsible sections with counts and a "+" in the header:
+  REPOSITORIES (all added ones, grouped by GitHub owner, owner as detail; click opens; menu: open / alias / Explorer /
+  terminal / editor / copy path / remove; "+" = clone / create / add), BRANCHES (local; current bold + check, ↑↓ of
+  HEAD, "gone" / "local" (unpublished) badges, short age; double-click / Enter = switch with the leave / bring prompt;
+  menu: switch, new branch from here, merge / squash / rebase, compare, push / publish (also of a non-current branch),
+  rename, delete, copy; "+" = new branch), REMOTES (a collapsible group per remote with its host, remote branches
+  below, dimmed when a local branch has them; double-click = switch to the local branch tracking it, else create one
+  with `switch -c --track`; group menu: fetch this remote, copy URL, edit remotes), TAGS (menu: check out detached,
+  new branch from tag, push to the main remote, delete, copy) and STASHES (click = the stash in the right pane with
+  Apply / Pop / Drop; menu: show / apply / pop / drop). The filter matches all sections (a group stays visible when a
+  child matches); Ctrl+T / Ctrl+B limit it to repositories / branches, focus it and scroll there; Up / Down move,
+  Enter activates the selected match, Esc clears. Rows are virtual (`ImGuiListClipper`, uniform `theme_row_height`),
+  context menus re-find their row by key every frame (the list can change under an open menu). Section collapse is
+  saved (`nav_collapsed` bits); remote groups collapse per session. The sections are callbacks (`NavSectionDesc`), so
+  the demo fills them with sample data.
+- **Middle pane**: compact "Changes (N) | History" tabs as tall as the other panes' header strips
+  (`theme_header_height`: navigation filter, diff / commit header), then the Changes list + commit box or the History
+  / compare list (D's views, hosted unchanged).
+- **Right pane**: banners (in-progress operations, stashed changes, undo, identity, gh not signed in, git / gh
+  missing) as slim strips on top, then the diff / commit details / conflicts / compare / the navigation's stash. A
+  click in the middle pane or a tab change returns from the stash to the tab's content.
+- **Status bar** (`statusbar.cpp`, `theme_statusbar_height`): repository path (cut from the left; click = Explorer),
+  branch -> upstream (click = Ctrl+B), ↑N ↓M, operation in progress ("REBASING 2/5", "3 CONFLICTED"), last fetch,
+  the running task (the first write task, else the first read) with a mini progress bar and "+N" more, git version
+  (red when missing), gh account (amber when missing / not signed in; click signs in).
+- **Empty states** are compact (`layout_empty`: icon + title, a hint, small buttons): no repository (clone / create /
+  add; the navigation still shows REPOSITORIES with its "+"), repository missing (Locate / Try again / Remove).
+- Widths: navigation `nav_width` (default 210) and middle `sidebar_width` (default 320), both saved at 100 % scale and
+  scaled by DPI * zoom; a narrow window shrinks the middle, then the navigation pane (content keeps >= 300). Zoom
+  (Ctrl+= / Ctrl+- / Ctrl+0) scales fonts and every size given in 100 %-pixels (`ui_px` / D's `theme_*` metrics).
 
 ### 6.7 Toolbar, repositories, branches, sync, GitHub (workstream H)
 
-Files: `toolbar.cpp` (pickers, sync button, sync dialogs), `dialogs_repo.cpp` (welcome / missing views, add, create,
-remove, alias, dropped folders), `dialog_clone.cpp`, `dialog_publish.cpp`, `dialog_repo_settings.cpp`,
-`dialogs_branch.cpp`, `github_ui.cpp` (checks, pull request, banners, sign-in, fork prompt); `toolbar_ui.h` is their
-shared header. Everything that runs git / gh is in `toolbar_logic.*` / `github_logic.*` (no ImGui, compiled into
-`lw-gh-tests` by `cmake/tests_toolbar.cmake`); requests copy every string (paths, refs, the credential helper from
-`repo_cred_for_url`) so workers never point into a snapshot.
+Files: `toolbar.cpp` (sync engine, sync dialogs; the pickers are gone, §6.6), `actionbar.cpp` (toolbar row),
+`nav_sections.cpp` (repository / branch / remote / tag / stash sections), `dialogs_repo.cpp` (welcome / missing views,
+add, create, remove, alias, dropped folders), `dialog_clone.cpp`, `dialog_publish.cpp`, `dialog_repo_settings.cpp`,
+`dialogs_branch.cpp`, `github_ui.cpp` (checks + account chips, pull request, banners, sign-in, fork prompt);
+`toolbar_ui.h` is their shared header. Everything that runs git / gh is in `toolbar_logic.*` / `github_logic.*` /
+`nav_logic.*` (no ImGui, compiled into `lw-gh-tests` by `cmake/tests_toolbar.cmake` / `tests_nav.cmake`); requests
+copy every string (paths, refs, the credential helper from `repo_cred_for_url`) so workers never point into a
+snapshot.
 
-- **Repository picker**: rows grouped by origin's owner when origin is on github.com or a gh host, "Other" last
-  (`tb_repo_order`). Origins of all listed repositories are read once on a read task (`git config --local
-  remote.origin.url`), again after add / clone / remove; the selected repository uses its live snapshot. "Add" menu
+- **Repositories** (navigation pane): rows grouped by origin's owner when origin is on github.com or a gh host,
+  "Other" last (`tb_repo_order`). Origins of all listed repositories are read once on a read task (`git config
+  --local remote.origin.url`), again after add / clone / remove; the selected repository uses its live snapshot. "+"
   (clone / create / add), right-click: alias, Explorer / terminal / editor, copy path, remove (confirmed; never
   deletes files). Add checks the folder on a task (`git_repo_check`): a subfolder adds its toplevel, a non-repository
   offers "create a repository here". Dropped folders go the same way.
-- **Branch picker**: default branch, recent (`git_recent_branches`, 5, in the snapshot), other local branches,
-  remote-only branches (no local branch tracks / shares the name; picking one runs `switch -c --track`). Right-click:
-  switch, rename, delete, new branch from here, merge / squash / rebase. Switching with uncommitted changes asks
-  "leave on <current>" (stash marked for the branch, F's banner restores it) or "bring to <target>".
-- **Sync button** (`tb_sync_state`): no remote -> Publish repository; detached / unborn -> Fetch; no upstream or
-  upstream gone -> Publish branch (`push --set-upstream origin`); behind -> Pull (diverged: "↓N ↑M" + a dropdown
-  with Force push); ahead -> Push; else Fetch. Fetch also fetches `upstream` when present (forks), with `--prune`.
+- **Branches** (navigation pane): local branches, remote branches under their remote (checking one out switches to
+  the local branch tracking it / named like it, else runs `switch -c --track`, `nav_local_for_remote`). Switching with
+  uncommitted changes asks "leave on <current>" (stash marked for the branch, F's banner restores it) or "bring to
+  <target>". Push / publish of a branch that isn't checked out pushes `<branch>:<its upstream branch>` (or
+  `--set-upstream origin <branch>`) through the same sync slot. Ahead / behind is shown for HEAD only (the snapshot
+  has no per-branch track counts, §12).
+- **Sync buttons** (`tb_sync_state`): no remote -> Push reads "Publish" (the publish dialog); detached / unborn ->
+  Fetch only; no upstream or upstream gone -> "Publish" (`push --set-upstream origin`); behind -> Pull ↓N; ahead ->
+  Push ↑N; diverged -> both counts + force push (▾ / right-click). Fetch also fetches `upstream` when present (forks),
+  with `--prune`; a remote's menu in the navigation fetches just that remote.
   Pull runs without a mode first (the user's pull.rebase / pull.ff decide); git's "divergent branches" refusal
   (GF_DIVERGED) opens Merge / Rebase. GF_REJECTED / GF_STALE_LEASE open "pull first" / "fetch first" guidance,
   GF_AUTH on an https GitHub URL the sign-in suggestion. Force push = `--force-with-lease` with the snapshot's sha of
-  the upstream tracking ref, confirmed unless `confirm_force_push` is off. While running, the button shows the task's
-  label + git's progress line, a bar, and a cancel x. One sync per repository (a small slot table keyed by path): a
-  running sync of one repository doesn't block another's button.
+  the upstream tracking ref, confirmed unless `confirm_force_push` is off. While running, the toolbar shows a progress
+  strip and a cancel x, the status bar the task's label + git's progress line. One sync per repository (a small slot
+  table keyed by path): a running sync of one repository doesn't block another's buttons.
 - **Auto fetch**: every `auto_fetch_minutes` since FETCH_HEAD's time (or the last attempt) for the selected
   repository, silent (an auth failure is shown once per session). Opening a repository that wasn't fetched for that
   long fetches right away (as Desktop).
@@ -342,14 +388,15 @@ shared header. Everything that runs git / gh is in `toolbar_logic.*` / `github_l
   login state is refreshed after.
 - **Repository settings**: origin / upstream URLs (empty upstream removes it), fork behaviour, `.gitignore` as text
   (up to 64 KB), a local user.name / user.email override; loaded and applied on tasks (`tb_settings_*`).
-- Dev: `--open <name>` opens a dialog / popup once the repository is ready (names in views.h); `run-*` /
-  `clone-run:<url>` names start the real operations for live checks on scratch repositories.
+- Dev: `--open <name>` opens a dialog / popup once the repository is ready (names in views.h; `repo-list` /
+  `branch-list` focus the navigation filter, `nav-menu:<section>/<key>` opens a row's menu, `nav-stash:<n>` shows a
+  stash); `run-*` / `clone-run:<url>` names start the real operations for live checks on scratch repositories.
 
 ## 7. Feature map (GitHub Desktop -> here)
 
 | Desktop | Here (phase) |
 |---|---|
-| Add / create / clone repository, repository list with filter | toolbar repo picker, dialogs (P2) |
+| Add / create / clone repository, repository list with filter | navigation pane (L), dialogs (P2) |
 | Clone from "GitHub.com" list | gh repo list (P2) |
 | Publish repository | gh create + push (P2) |
 | Changes: per-file and per-line selection, discard, ignore | P2 |
@@ -396,7 +443,8 @@ shared header. Everything that runs git / gh is in `toolbar_logic.*` / `github_l
     banners' / empty states' actions, file list and filter list rows). `##id` labels match bare ids, `prefix*` a prefix.
   - Named actions (`dev_script_actions.cpp`, `DEV_ACTION(fn, "name")` self-registration) cover what isn't a labelled
     item: selecting a changed file / diff lines by text, including / excluding files, discard-lines, commands by menu
-    text, switching branches. A pending action is retried every frame until the script timeout.
+    text, switching branches, navigation rows (`nav.activate` = double-click, `nav.click`, `nav.menu` by
+    `<section>/<key>` or `<section>/#N`). A pending action is retried every frame until the script timeout.
   - `wait:idle` = no task (refreshes, diffs, network) and no repository opening for 3 frames and 400 ms (the watcher's
     300 ms debounce after a write). The state (`dev_script_state.cpp`) is one flat key table: repository, branch, head,
     ahead / behind, op, conflicts, changed files with their selection (`file:<path>` = all / none / partial), banners,
@@ -409,8 +457,9 @@ shared header. Everything that runs git / gh is in `toolbar_logic.*` / `github_l
   and the final state JSON; a watcher thread fails the test if a GUI window becomes the foreground window. Flows: partial
   commit, amend + undo, discard lines, stash + restore, new branch leaving changes + switching back + restoring, merge
   conflict resolved with "use <branch> version" + continue, revert from History, fetch / pull / push / publish against a
-  local bare origin, clone from a local path in the clone dialog, new branch bringing changes, and the harness's own
-  exit codes. Run the debug preset too: ImGui's asserts there caught two unbalanced Begin/EndDisabled and a cursor
+  local bare origin, clone from a local path in the clone dialog, new branch bringing changes, the navigation pane
+  (Ctrl+B + filter + Enter, switch by double-click and by context menu, remote branch checkout, stash shown + popped
+  from its menu, tag checkout), and the harness's own exit codes. Run the debug preset too: ImGui's asserts there caught two unbalanced Begin/EndDisabled and a cursor
   boundary bug the release build hid.
 - `odr: unique type names` scans `src/` and `tests/` (path from `LW_SOURCE_DIR`, `cmake/odr.cmake`) and fails on a
   struct / enum / union / class name defined at namespace scope in two files outside anonymous namespaces.
@@ -647,6 +696,15 @@ shared header. Everything that runs git / gh is in `toolbar_logic.*` / `github_l
   the commit detail header two lines plus a foldable body, the commit box summary / 3-line description (grows while
   focused) / one toggle row / slim button, conflicts one row per file, empty states small, dialogs ~12 % narrower with
   tighter padding and no reserved blank areas.
+- 2026-12-04 - Layout (L, supersedes "fixed Desktop-like layout"): Desktop's three dropdown buttons (repository
+  picker, branch picker, sync button) are replaced by one always-visible toolbar row of icon + label commands, a
+  navigation pane (repositories, branches, remotes, tags, stashes; filterable, context menus, "+" per section), a
+  middle list pane and a status bar (§6.6). Reasons: the user asked for a busier, more compact client with fewer
+  popups; a picker costs a click and hides the state (ahead / behind, other branches, stashes, tags) that the pane
+  shows all the time. Ctrl+T / Ctrl+B now focus the navigation filter on that section (Enter switches / opens), so
+  the keyboard flow stays. The toolbar row and status bar draw from plain state structs and the navigation from
+  section callbacks, so `--demo` renders the same widgets. Default window 1100 x 680, minimum 760 x 480. Toolbar
+  groups drop their labels instead of wrapping when the window is narrow.
 
 ## 11. Open questions
 

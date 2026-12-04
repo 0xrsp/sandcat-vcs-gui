@@ -113,7 +113,7 @@ void branch_switch(const char* name, bool remote_only) {
 }
 
 static void switch_dialog() {
-    if (!ui_modal_begin("##switch", "Switch branch", &s_switch_open, ui_px(520))) return;
+    if (!ui_modal_begin("##switch", "Switch branch", &s_switch_open, ui_px(450))) return;
     const RepoSnap* s = repo_snap();
     const char* cur = s ? repo_branch_name(s) : "";
     const char* target = s_switch_remote && strchr(s_switch_name, '/') ? strchr(s_switch_name, '/') + 1 : s_switch_name;
@@ -177,7 +177,7 @@ void branch_new_open(const char* start) {
 }
 
 static void new_dialog() {
-    if (!ui_modal_begin("##new_branch", "Create a branch", &s_new_open, ui_px(520))) return;
+    if (!ui_modal_begin("##new_branch", "Create a branch", &s_new_open, ui_px(450))) return;
     const RepoSnap* s = repo_snap();
     if (!s) {
         s_new_open = false;
@@ -255,7 +255,7 @@ static const GitBranch* local_branch(const RepoSnap* s, const char* name) {
 }
 
 static void rename_dialog() {
-    if (!ui_modal_begin("##rename_branch", "Rename branch", &s_rename_open, ui_px(520))) return;
+    if (!ui_modal_begin("##rename_branch", "Rename branch", &s_rename_open, ui_px(450))) return;
     const RepoSnap* s = repo_snap();
     const GitBranch* b = local_branch(s, s_rename_from);
     char clean[256];
@@ -310,7 +310,7 @@ static bool remote_of(const RepoSnap* s, const GitBranch* b, char* remote, u32 r
 }
 
 static void delete_dialog() {
-    if (!ui_modal_begin("##delete_branch", "Delete branch", &s_delete_open, ui_px(520))) return;
+    if (!ui_modal_begin("##delete_branch", "Delete branch", &s_delete_open, ui_px(450))) return;
     const RepoSnap* s = repo_snap();
     const GitBranch* b = local_branch(s, s_delete_name);
     char remote[256], rbranch[256];
@@ -354,7 +354,7 @@ static void delete_dialog() {
 }
 
 static void force_delete_dialog() {
-    if (!ui_modal_begin("##force_delete", "Delete unmerged branch?", &s_force_open, ui_px(520))) return;
+    if (!ui_modal_begin("##force_delete", "Delete unmerged branch?", &s_force_open, ui_px(450))) return;
     const RepoSnap* s = repo_snap();
     ImGui::PushTextWrapPos(0.0f);
     ImGui::Text("%s has commits that aren't merged into %s. Delete it anyway?", s_force_req.name, s ? repo_branch_name(s) : "the current branch");
@@ -432,7 +432,7 @@ static void merge_dialog() {
     const char* cur = s ? repo_branch_name(s) : "";
     char title[400], esc[300];
     snprintf(title, sizeof(title), "%s %s##merge", titles[kind], ui_label_esc(cur, esc, sizeof(esc)));
-    if (!ui_modal_begin("##merge", title, &s_merge_open, ui_px(560))) return;
+    if (!ui_modal_begin("##merge", title, &s_merge_open, ui_px(480))) return;
     if (!s) {
         s_merge_open = false;
         ui_modal_end();
@@ -516,7 +516,7 @@ void branch_dialogs() {
     delete_dialog();
     force_delete_dialog();
     merge_dialog();
-    if (ui_modal_begin("##notice", s_notice_title, &s_notice_open, ui_px(460))) {
+    if (ui_modal_begin("##notice", s_notice_title, &s_notice_open, ui_px(400))) {
         ImGui::PushTextWrapPos(0.0f);
         ImGui::TextUnformatted(s_notice_text);
         ImGui::PopTextWrapPos();

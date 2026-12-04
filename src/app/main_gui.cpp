@@ -8,7 +8,8 @@
 // --split (split diffs for this run), --shot-after <ms> (the shot no earlier than this), --view <steps> (History tab
 // dev hooks: "history,row:3,menu", "compare:main,compare-ahead", ... see view_history.cpp), --script "<steps>" /
 // --script-file <path> + --script-timeout <ms> (scripted input for end-to-end tests, app/dev_script.h; the exit code
-// is the script's).
+// is the script's), --size <w>x<h> (window size in 100 % pixels instead of the saved / default 1100 x 680; the
+// minimum 760 x 480 still applies).
 #include "app/dev_script.h"
 #include "app/image_view.h"
 #include "app/settings.h"
@@ -272,6 +273,12 @@ static LRESULT WINAPI wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_ACTIVATEAPP:
             if (wp) s_activated = true;
             break;
+        case WM_GETMINMAXINFO: {        // below this the three panes no longer fit
+            MINMAXINFO* mm = (MINMAXINFO*)lp;
+            mm->ptMinTrackSize.x = (LONG)(760 * s_dpi_scale);
+            mm->ptMinTrackSize.y = (LONG)(480 * s_dpi_scale);
+            return 0;
+        }
         case WM_SETTINGCHANGE:
             if (lp && wcscmp((const wchar_t*)lp, L"ImmersiveColorSet") == 0) theme_system_changed();
             break;
@@ -323,10 +330,12 @@ static bool script_append_file(Vec<char>* s, const wchar_t* path) {
     return ok;
 }
 
+static i32 s_size_w, s_size_h;     // --size <w>x<h> (logical px, dev): this window size, no saved placement
+
 // The saved placement, if it is still on a monitor; else a default size on the primary work area.
 static bool initial_rect(RECT* r, bool* maximized) {
     *maximized = false;
-    if (g_settings.has_placement) {
+    if (g_settings.has_placement && !s_size_w) {
         const RECT s = { g_settings.x, g_settings.y, g_settings.x + g_settings.w, g_settings.y + g_settings.h };
         if (MonitorFromRect(&s, MONITOR_DEFAULTTONULL)) {
             *r = s;
@@ -336,7 +345,7 @@ static bool initial_rect(RECT* r, bool* maximized) {
     }
     RECT work = {};
     SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
-    int w = (int)(1280 * s_dpi_scale), h = (int)(820 * s_dpi_scale);
+    int w = (int)((s_size_w ? s_size_w : 1100) * s_dpi_scale), h = (int)((s_size_h ? s_size_h : 680) * s_dpi_scale);
     if (w > (work.right - work.left) * 9 / 10) w = (work.right - work.left) * 9 / 10;
     if (h > (work.bottom - work.top) * 9 / 10) h = (work.bottom - work.top) * 9 / 10;
     r->left = work.left + (work.right - work.left - w) / 2;
@@ -378,6 +387,13 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
             else if (!wcscmp(argv[i], L"--script") && i + 1 < argc) script_bad |= !script_append_arg(&script, argv[++i]);
             else if (!wcscmp(argv[i], L"--script-file") && i + 1 < argc) script_bad |= !script_append_file(&script, argv[++i]);
             else if (!wcscmp(argv[i], L"--script-timeout") && i + 1 < argc) script_timeout = (u32)_wtoi(argv[++i]);
+            else if (!wcscmp(argv[i], L"--size") && i + 1 < argc) {
+                const wchar_t* v = argv[++i];
+                const wchar_t* x = wcschr(v, L'x');
+                s_size_w = _wtoi(v);
+                s_size_h = x ? _wtoi(x + 1) : 0;
+                if (s_size_w < 200 || s_size_h < 200) s_size_w = s_size_h = 0;
+            }
         }
         LocalFree(argv);
     }
