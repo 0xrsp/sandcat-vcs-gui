@@ -103,7 +103,7 @@ Owns `src/gh/{auth,user,repos,remote_url,checks,pulls}.{h,cpp}`, `src/cli/cmd_gh
   repositories unless `--yes` is given).
 - Tests: canned JSON parsing, URL parsing; live read-only tests only with `LWGH_ONLINE=1`.
 
-### E `gui-foundation` - layout, tasks, widgets, options
+### E `gui-foundation` - layout, tasks, widgets, options (done, merged 2026-12-04)
 
 Owns `src/app/*` except `main_gui.cpp` (may add flags there), `src/core/proc.*` additions for detached launch
 (`proc_spawn` for editors / terminals: no wait, no capture).
@@ -115,6 +115,12 @@ external launches, `--demo` / `--demo-dialog <name>` / `--split` / `--shot-after
 read-only diff and the state / stash / identity / gh banners.
 
 ## Phase 2 - features (3 workstreams in parallel, after Phase 1 is merged)
+
+Shared GUI files have one owner each; the others make only small additive edits there (new functions / fields,
+listed in their report) and the orchestrator resolves merges: `file_list.*`, `diff_view.*`, `commit_box` -> F;
+a commit-list widget (new) -> G; `repo.*`, `repo_logic.*`, `tasks.*`, `hotkeys.cpp` handlers, `layout.*`, `app.h`,
+`views.h`, `widgets.*`, `filter_list.*`, `modal.*` -> H. Logic that runs git (the task bodies) goes in `*_logic.cpp`
+files without ImGui so `cmake/tests_app.cmake` can compile them into `lw-gh-tests` for tests.
 
 ### F `changes` - owns `view_changes.cpp`, `view_conflicts.cpp`, `commit_box.cpp` (+ new files of its own)
 
