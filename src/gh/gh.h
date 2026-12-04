@@ -24,11 +24,14 @@ struct GhRun {
     const u8* stdin_data;               // e.g. `gh api --input -`
     u64 stdin_size;
     std::atomic<bool>* cancel;
-    u32 timeout_ms;                     // 0 = default (60 s)
+    u32 timeout_ms;                     // 0 = default (60 s; none with new_console)
     const char* host;                   // GH_HOST for Enterprise hosts; null = github.com
+    // Interactive run (gh auth login) in its own visible console: no capture, prompts enabled, no default timeout.
+    bool new_console;
 };
 
-// Runs gh with GH_PROMPT_DISABLED=1, GH_NO_UPDATE_NOTIFIER=1, NO_COLOR=1, GH_PAGER=cat, CLICOLOR=0.
+// Runs gh with GH_PROMPT_DISABLED=1 (not with new_console), GH_NO_UPDATE_NOTIFIER=1, NO_COLOR=1, GH_PAGER=cat,
+// CLICOLOR=0.
 bool gh_run(const GhRun* g, ProcResult* r);
 
 // The git credential helper string that makes git ask gh for `host`'s token: `!"C:/.../gh.exe" auth git-credential`.
@@ -38,3 +41,35 @@ bool gh_git_credential(char* out, u32 cap);
 // The message of a failed gh run (stderr trimmed, or r->error).
 void gh_error_text(const ProcResult* r, char* out, u32 cap);
 void gh_err(Err* err, const ProcResult* r);     // err->msg = gh_error_text(r); no-op when err is null
+
+// ---- `gh api` helpers shared by gh/auth, user, repos, checks, pulls ----
+
+struct GhApiCall {
+    const char* host;                   // null / "" = github.com (passed as --hostname and GH_HOST)
+    const char* method;                 // null = GET
+    const char* path;                   // "repos/o/r/..." with every user-supplied part validated / URL-encoded
+    bool paginate;                      // --paginate: pages come back to back (gh_json_next_value)
+    const u8* body;                     // JSON request body (--input -), null = none
+    u64 body_size;
+    std::atomic<bool>* cancel;
+    u32 timeout_ms;                     // 0 = 60 s (180 s with paginate)
+};
+
+// Runs `gh api [--hostname H] [--method M] [--paginate] [--input -] <path>`. True on exit code 0. *http_status
+// (optional) = the status gh printed on failure ("... (HTTP 404)"), 0 when unknown / success.
+bool gh_api(const GhApiCall* c, ProcResult* r, u32* http_status);
+// "gh: Not Found (HTTP 404)" -> 404 (last "(HTTP nnn)" in stderr); 0 when absent.
+u32 gh_http_status(const ProcResult* r);
+
+// Iterates the top-level JSON values of a buffer: `--paginate` prints pages back to back (`{...}{...}`; older gh
+// versions also `[...][...]`; gh 2.103 merges arrays into one). From *pos: returns false at the end, else the
+// value's [start, end) (an unterminated value runs to len; json_parse then reports it). Always advances.
+bool gh_json_next_value(const char* text, u32 len, u32* pos, u32* start, u32* end);
+
+// String table of flat results: offset 0 is "" (the first call seeds the leading NUL). Returns the offset of a
+// copy of s (null -> 0).
+u32 gh_text_add(Vec<char>* text, const char* s);
+// Copies s into a fixed buffer, truncated at a UTF-8 character boundary; always NUL-terminated.
+void gh_copy(char* dst, u32 cap, const char* src);
+// "2026-01-02T03:04:05Z" (or with +hh:mm / fraction) -> Unix seconds; 0 when malformed / empty.
+i64 gh_parse_time(const char* iso);

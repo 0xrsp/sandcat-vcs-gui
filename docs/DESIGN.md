@@ -238,6 +238,20 @@ branch, undo of the last commit, gh not signed in, git / gh missing.
 - Progress comes on stderr with `\r` updates; only with `--progress` when stderr isn't a terminal.
 - A git that waits for credentials on a console would hang forever without `GIT_TERMINAL_PROMPT=0`.
 - The `gh` credential helper string is run by git's shell: forward slashes and quotes keep `C:\Program Files\...` intact.
+- gh 2.103: `gh auth status --json hosts` -> `{"hosts":{"<host>":[{state success|error|timeout, active, host, login,
+  tokenSource, scopes "a, b", gitProtocol, error}]}}`, always exit 0 with `--json` (unknown `--hostname`: `{"hosts":{}}`
+  plus a stderr note). Without `--json` (older gh) the text goes to stdout / stderr and exits 1 on any problem or when
+  nothing is signed in; `gh/auth.cpp` falls back to parsing it when `--json` is an unknown flag.
+- `gh api --paginate`: gh 2.103 merges array pages into one valid array, but object responses (check-runs) come back
+  as pages back to back (`}{`); older gh also printed `][`. `gh_json_next_value` splits top-level values. A failed
+  call exits 1 with GitHub's error body on stdout and `gh: <message> (HTTP nnn)` on stderr (`gh_http_status`).
+- Check runs / combined status of an unknown or unpushed sha: HTTP 422 / 404 -> "no checks". The combined status
+  says `"state":"pending"` even with zero statuses: only the entries count.
+- `gh api` replaces `{owner}` / `{repo}` / `{branch}` in the path from the current directory's repository: every
+  user-supplied path part is validated (owner / name / sha) or percent-encoded (branch: braces become `%7B` / `%7D`).
+- `gh auth login --web` with `GH_PROMPT_DISABLED=1` only prints the URL (no browser), so sign-in runs with prompts in
+  its own console. Interactive gh may also ask "Authenticate Git with your GitHub credentials?" (answering yes runs
+  `gh auth setup-git` on the user's config - their choice; the app doesn't need it).
 
 ## 10. Decision log
 
