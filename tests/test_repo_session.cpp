@@ -65,7 +65,7 @@ TEST(test_repo_watch_parts, "repo session: watcher paths -> snapshot parts") {
     CHECK(repo_watch_parts("src/main.cpp") == RP_STATUS);
     CHECK(repo_watch_parts(".gitignore") == RP_STATUS);
     CHECK(repo_watch_parts(".git/index") == RP_STATUS);
-    CHECK(repo_watch_parts(".git/HEAD") == (refs | RP_RECENT));
+    CHECK(repo_watch_parts(".git/HEAD") == (refs | RP_RECENT | RP_WORKTREES));
     CHECK(repo_watch_parts(".git\\refs\\heads\\feature\\x") == refs);
     CHECK(repo_watch_parts(".git/refs/remotes/origin/main") == refs);
     CHECK(repo_watch_parts(".git/refs/heads") == 0);
@@ -83,6 +83,71 @@ TEST(test_repo_watch_parts, "repo session: watcher paths -> snapshot parts") {
     CHECK(repo_watch_parts(".git/logs/refs/heads/main") == 0);
     CHECK(repo_watch_parts(".git/config.lock") == 0);
     CHECK(repo_watch_parts("sub/.git/HEAD") == 0);
+    // The main worktree sees its linked worktrees come and go and switch branches; their indexes don't matter.
+    CHECK(repo_watch_parts(".git/worktrees") == RP_WORKTREES);
+    CHECK(repo_watch_parts(".git/worktrees/topic") == RP_WORKTREES);
+    CHECK(repo_watch_parts(".git/worktrees/topic/HEAD") == (RP_BRANCHES | RP_WORKTREES));
+    CHECK(repo_watch_parts(".git/worktrees/topic/locked") == RP_WORKTREES);
+    CHECK(repo_watch_parts(".git/worktrees/topic/index") == 0);
+    CHECK(repo_watch_parts(".git/worktrees/topic/logs/HEAD") == 0);
+}
+
+TEST(test_repo_watch_parts_git, "repo session: shared git dir paths of a linked worktree -> snapshot parts") {
+    const u32 refs = RP_STATUS | RP_BRANCHES | RP_UNPUSHED;
+    // Ours: under worktrees/topic/.
+    CHECK(repo_watch_parts_git("worktrees/topic/HEAD", "topic") == (refs | RP_RECENT | RP_WORKTREES));
+    CHECK(repo_watch_parts_git("worktrees\\Topic\\index", "topic") == RP_STATUS);
+    CHECK(repo_watch_parts_git("worktrees/topic/FETCH_HEAD", "topic") == RP_FILES);
+    CHECK(repo_watch_parts_git("worktrees/topic/MERGE_HEAD", "topic") == (RP_FILES | RP_STATUS));
+    CHECK(repo_watch_parts_git("worktrees/topic/rebase-merge/done", "topic") == (RP_FILES | RP_STATUS));
+    CHECK(repo_watch_parts_git("worktrees/topic/index.lock", "topic") == 0);
+    CHECK(repo_watch_parts_git("worktrees/topic/commondir", "topic") == 0);
+    CHECK(repo_watch_parts_git("worktrees/topic", "topic") == 0);
+    // Shared.
+    CHECK(repo_watch_parts_git("refs/heads/main", "topic") == refs);
+    CHECK(repo_watch_parts_git("packed-refs", "topic") == (refs | RP_TAGS));
+    CHECK(repo_watch_parts_git("config", "topic") == (refs | RP_REMOTES | RP_IDENTITY));
+    CHECK(repo_watch_parts_git("refs/stash", "topic") == RP_STASH);
+    CHECK(repo_watch_parts_git("info/exclude", "topic") == RP_STATUS);
+    CHECK(repo_watch_parts_git("objects/ab/cdef", "topic") == 0);
+    // The main worktree's own files: only its HEAD (a branch checked out there) matters to us.
+    CHECK(repo_watch_parts_git("HEAD", "topic") == (RP_BRANCHES | RP_WORKTREES));
+    CHECK(repo_watch_parts_git("index", "topic") == 0);
+    CHECK(repo_watch_parts_git("FETCH_HEAD", "topic") == 0);
+    CHECK(repo_watch_parts_git("MERGE_HEAD", "topic") == 0);
+    CHECK(repo_watch_parts_git("rebase-merge/done", "topic") == 0);
+    CHECK(repo_watch_parts_git("logs/HEAD", "topic") == 0);
+    // Other linked worktrees.
+    CHECK(repo_watch_parts_git("worktrees/other", "topic") == RP_WORKTREES);
+    CHECK(repo_watch_parts_git("worktrees/other/HEAD", "topic") == (RP_BRANCHES | RP_WORKTREES));
+    CHECK(repo_watch_parts_git("worktrees/other/gitdir", "topic") == RP_WORKTREES);
+    CHECK(repo_watch_parts_git("worktrees/other/index", "topic") == 0);
+    CHECK(repo_watch_parts_git("worktrees/topical/HEAD", "topic") == (RP_BRANCHES | RP_WORKTREES));
+    CHECK(repo_watch_parts_git("worktreesx/HEAD", "topic") == 0);
+    // A separate git dir of the main worktree (own = ""): its top-level files are ours.
+    CHECK(repo_watch_parts_git("index", "") == RP_STATUS);
+    CHECK(repo_watch_parts_git("FETCH_HEAD", nullptr) == RP_FILES);
+    CHECK(repo_watch_parts_git("", "topic") == 0);
+    CHECK(repo_watch_parts_git(nullptr, "topic") == 0);
+}
+
+TEST(test_repo_worktree_own, "repo session: this worktree's folder in the shared git dir") {
+    char own[64];
+    CHECK(repo_worktree_own("C:/r/.git/worktrees/topic", "C:/r/.git", own, sizeof(own)) && !strcmp(own, "topic"));
+    CHECK(repo_worktree_own("c:\\R\\.git\\worktrees\\topic\\", "C:/r/.git/", own, sizeof(own)) && !strcmp(own, "topic"));
+    CHECK(repo_worktree_own("C:/r/.git", "C:/r/.git", own, sizeof(own)) && !own[0]);
+    CHECK(repo_worktree_own("C:/r/.git/worktrees", "C:/r/.git", own, sizeof(own)) && !own[0]);
+    CHECK(repo_worktree_own("C:/r/.git/worktrees/a/b", "C:/r/.git", own, sizeof(own)) && !own[0]);
+    CHECK(repo_worktree_own("C:/other/.git/worktrees/a", "C:/r/.git", own, sizeof(own)) && !own[0]);
+    CHECK(repo_worktree_own("C:/r/.gitx/worktrees/a", "C:/r/.git", own, sizeof(own)) && !own[0]);
+    CHECK(repo_worktree_own("C:/r/.git/worktrees/a", "", own, sizeof(own)) && !own[0]);
+    char tiny[4];
+    CHECK(!repo_worktree_own("C:/r/.git/worktrees/long-name", "C:/r/.git", tiny, sizeof(tiny)));
+    CHECK(repo_path_under("C:/r/.git", "C:/r"));
+    CHECK(repo_path_under("C:\\R", "c:/r/"));
+    CHECK(!repo_path_under("C:/rx/.git", "C:/r"));
+    CHECK(!repo_path_under("C:/", "C:/r"));
+    CHECK(!repo_path_under("C:/r", ""));
 }
 
 TEST(test_repo_gate_parts, "repo session: pending refreshes collect their parts") {

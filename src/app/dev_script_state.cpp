@@ -114,6 +114,7 @@ static void collect(DevState* s) {
         put_b(s, "our_stash", snap->our_stash >= 0);
         put_u(s, "remotes", snap->remotes.remotes.count);
         put_u(s, "branches", snap->refs.branches.count);
+        put_u(s, "worktrees", snap->worktrees.items.count);
     }
     put_s(s, "last_commit", commit_last_sha());
     put_b(s, "stash_view", stash_view_active());

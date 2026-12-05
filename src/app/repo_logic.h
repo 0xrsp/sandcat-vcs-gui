@@ -9,6 +9,7 @@
 #include "git/repo.h"
 #include "git/stash.h"
 #include "git/status.h"
+#include "git/worktree.h"
 #include <atomic>
 
 // Paths git ignores (from the snapshot's status): the watcher drops events under them. "dir/" entries cover
@@ -43,6 +44,7 @@ struct RepoSnap {
     GitStrList recent;          // recently checked-out local branches, newest first (at most 5; branch picker)
     u32 parts;                  // RepoPart bits run for this snapshot (the others were copied from the previous one)
     GitStrList ignored;         // ignored paths ('!' entries of status, "dir/" for whole folders; not in status)
+    GitWtList worktrees;        // main first; empty when listing failed (partial_error)
     RepoIgnoreSet ignore;       // the same as a lookup set (watcher filter)
 };
 
@@ -56,16 +58,16 @@ enum RepoPart : u32 {
     RP_REMOTES = 1u << 5,
     RP_UNPUSHED = 1u << 6,
     RP_IDENTITY = 1u << 7,
-    RP_ALL = 0xFFu,
-    RP_FILES = 1u << 8,         // watcher result only: state files / FETCH_HEAD changed (no git part needed)
+    RP_WORKTREES = 1u << 8,     // git worktree list
+    RP_ALL = 0x1FFu,
+    RP_FILES = 1u << 9,         // watcher result only: state files / FETCH_HEAD changed (no git part needed)
 };
 
 constexpr u32 REPO_SNAP_THREADS = 4;    // git processes at once per snapshot
 
 struct RepoSnapReq {
     const char* repo;
-    const char* git_dir;        // ignored with `open`
-    const char* common_dir;     // FETCH_HEAD lives here ("" / null = git_dir)
+    const char* git_dir;        // ignored with `open` (state files and FETCH_HEAD: both per worktree)
     // Opening: git_repo_open into *open as one more concurrent job (its 3 calls overlap the snapshot's); the git dirs
     // then come from it. Failing to open fails the build with its message and leaves *open zeroed.
     GitRepoInfo* open;
@@ -107,6 +109,17 @@ f64 repo_debounce_wait(const RepoDebounce* d, f64 now, f64 quiet);  // seconds u
 // status, branches, unpushed; refs/tags -> tags; refs/stash, logs/refs/stash -> stash; packed-refs -> all of those;
 // config -> remotes, identity, branches (upstreams), status, unpushed; info/exclude -> status; MERGE_HEAD /
 // CHERRY_PICK_HEAD / REVERT_HEAD / REBASE_HEAD / rebase-merge / rebase-apply / sequencer -> files + status;
-// FETCH_HEAD -> files. Never *.lock files, other .git internals or nested repositories' .git internals.
+// FETCH_HEAD -> files; worktrees/<name> added / removed / locked -> worktrees, another worktree's HEAD -> branches +
+// worktrees. Never *.lock files, other .git internals or nested repositories' .git internals.
 u32 repo_watch_parts(const char* rel);
+// The same for a change at `rel` relative to the shared git dir (GitRepoInfo.common_dir), watched on its own when the
+// git dir isn't inside the working tree (a linked worktree). own = this worktree's folder under worktrees/ ("" = the
+// main worktree: HEAD, index, FETCH_HEAD, ... at the top are ours; else they are the main worktree's and only its
+// HEAD matters, for the branches checked out elsewhere).
+u32 repo_watch_parts_git(const char* rel, const char* own);
+// own for repo_watch_parts_git: the folder name of git_dir under <common_dir>/worktrees/, "" when git_dir is not
+// there (main worktree, separate git dir). False when it doesn't fit.
+bool repo_worktree_own(const char* git_dir, const char* common_dir, char* out, u32 cap);
+// `path` is `dir` or below it ('/' = '\\', ASCII case-insensitive).
+bool repo_path_under(const char* path, const char* dir);
 inline bool repo_watch_relevant(const char* rel) { return repo_watch_parts(rel) != 0; }

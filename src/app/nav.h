@@ -1,14 +1,15 @@
 #pragma once
 // Left navigation column (docs/DESIGN.md §6.6): two panels stacked with a draggable line between them, each with a
 // header strip (title, count, "+"), its own filter and scrolling: REPOSITORIES on top, then BRANCHES & REFS with
-// collapsible sections (branches, remotes, tags, stashes) that have counts and a "+" in their header. The widget is
+// collapsible sections (branches, remotes, tags, stashes, worktrees) that have counts and a "+" in their header. The widget is
 // generic: sections come from a table of callbacks (nav_sections.cpp: the real repository; demo.cpp: sample data), so
 // the demo draws the same widget. Rows: click = select (repositories: open; stashes: show in the right pane),
 // double-click / Enter = the section's main action (branches: switch), right-click = the section's context menu.
 #include "zc/types.h"
 #include "imgui.h"
 
-enum NavSection : u8 { NAV_REPOS, NAV_BRANCHES, NAV_REMOTES, NAV_TAGS, NAV_STASHES, NAV_SECTION_COUNT };
+// Values index the collapse bits saved in the settings: new sections go last.
+enum NavSection : u8 { NAV_REPOS, NAV_BRANCHES, NAV_REMOTES, NAV_TAGS, NAV_STASHES, NAV_WORKTREES, NAV_SECTION_COUNT };
 
 struct NavItem {
     const char* label;          // matched by the filter (case-insensitive substring)
@@ -21,6 +22,7 @@ struct NavItem {
     bool group;                 // collapsible group (a remote); the depth-1 rows after it are its children
     bool dim;
     u8 tone;                    // NavTone of the badge
+    const char* tip;            // hover tooltip (may be null: the label when it is cut)
 };
 enum NavTone : u8 { NAV_TONE_ACCENT, NAV_TONE_WARN, NAV_TONE_DIM };
 
@@ -63,7 +65,8 @@ bool nav_can_pop_stash();
 void nav_dialogs();                         // its confirmations, once per frame
 
 // ---- dev (dev_script_actions.cpp): rows by "section/key" ("branches/main", "remotes/origin/x", "stashes/0") ----
-// key = NavItem.key or label; section names: repos, branches, remotes, tags, stashes. -1 when not listed.
+// key = NavItem.key or label (worktrees: the path as git prints it); section names: repos, branches, remotes, tags,
+// stashes, worktrees. -1 when not listed.
 bool nav_dev_find(const char* spec, u32* section, u32* row);
 bool nav_dev_activate(const char* spec);    // double-click
 bool nav_dev_click(const char* spec);

@@ -93,6 +93,7 @@ void repo_snap_free(RepoSnap* s) {
     git_str_list_free(&s->recent);
     git_str_list_free(&s->ignored);
     repo_ignore_free(&s->ignore);
+    git_wt_list_free(&s->worktrees);
     free(s);
 }
 
@@ -142,13 +143,16 @@ bool repo_snap_copy(const RepoSnap* from, u32 parts, RepoSnap* to) {
         to->has_upstream = from->has_upstream;
     }
     if (parts & RP_IDENTITY) to->identity = from->identity;
+    if (parts & RP_WORKTREES) ok &= vec_copy(&to->worktrees.items, from->worktrees.items) && vec_copy(&to->worktrees.text, from->worktrees.text);
     return ok;
 }
 
 namespace {
 
 // One job = one or two dependent git calls writing only their own fields of the snapshot.
-enum SnapJob : u8 { SJ_OPEN, SJ_STATUS, SJ_BRANCHES, SJ_TAGS, SJ_STASH, SJ_REMOTES, SJ_IDENTITY, SJ_RECENT, SJ_UNPUSHED, SJ_COUNT };
+enum SnapJob : u8 {
+    SJ_OPEN, SJ_STATUS, SJ_BRANCHES, SJ_TAGS, SJ_STASH, SJ_REMOTES, SJ_IDENTITY, SJ_RECENT, SJ_UNPUSHED, SJ_WORKTREES, SJ_COUNT
+};
 
 struct SnapRun {
     const RepoSnapReq* q;
@@ -214,6 +218,7 @@ void run_job(SnapRun* r, u8 job) {
     case SJ_IDENTITY: ok = git_identity(q->repo, &s->identity, e); break;
     case SJ_RECENT: ok = git_recent_branches_of(q->repo, &s->refs, 5, &s->recent, e); break;     // refs copied
     case SJ_UNPUSHED: ok = git_unpushed(q->repo, 1000, &s->unpushed, &s->has_upstream, e); break;
+    case SJ_WORKTREES: ok = git_wt_list(q->repo, &s->worktrees, e); break;
     default: break;
     }
     r->ok[job] = ok;
@@ -254,6 +259,7 @@ bool repo_snap_build(const RepoSnapReq* q, RepoSnap* s, Err* err) {
     if (p & RP_STASH) r->jobs[r->job_count++] = SJ_STASH;
     if (p & RP_REMOTES) r->jobs[r->job_count++] = SJ_REMOTES;
     if (p & RP_IDENTITY) r->jobs[r->job_count++] = SJ_IDENTITY;
+    if (p & RP_WORKTREES) r->jobs[r->job_count++] = SJ_WORKTREES;
     if ((p & RP_RECENT) && !(p & RP_BRANCHES)) r->jobs[r->job_count++] = SJ_RECENT;
     for (u32 i = 0; i < SJ_COUNT; ++i) r->ok[i] = true;
 
@@ -287,7 +293,6 @@ bool repo_snap_build(const RepoSnapReq* q, RepoSnap* s, Err* err) {
     if (!ok) return false;
 
     const char* git_dir = q->open ? git_repo_str(q->open, q->open->git_dir) : q->git_dir;
-    const char* common_dir = q->open ? git_repo_str(q->open, q->open->common_dir) : q->common_dir;
     Err e = {};
     if (!git_repo_state_read(git_dir, &s->state, &e) && !s->partial_error[0])
         snprintf(s->partial_error, sizeof(s->partial_error), "%s", e.msg);
@@ -299,7 +304,7 @@ bool repo_snap_build(const RepoSnapReq* q, RepoSnap* s, Err* err) {
         b.behind = s->status.has_ab ? s->status.behind : 0;
     }
     char fetch_head[1100];
-    snprintf(fetch_head, sizeof(fetch_head), "%s/FETCH_HEAD", common_dir && common_dir[0] ? common_dir : git_dir);
+    snprintf(fetch_head, sizeof(fetch_head), "%s/FETCH_HEAD", git_dir);
     s->last_fetched = file_time_unix(fetch_head);
     s->built_at = timer_now();
     return true;
@@ -367,13 +372,27 @@ static bool path_prefix(const char* s, const char* prefix, const char** rest) {
     return true;
 }
 
+// A file / folder of one worktree's own (at the top of the git dir for the main worktree, under worktrees/<name>/
+// for a linked one); everything else in the git dir is shared.
+static bool per_worktree(const char* r) {
+    static const char* const names[] = { "HEAD", "index", "FETCH_HEAD", "ORIG_HEAD", "MERGE_HEAD", "CHERRY_PICK_HEAD",
+                                         "REVERT_HEAD", "REBASE_HEAD", "AUTO_MERGE", "logs/HEAD" };
+    const char* rest;
+    for (const char* n : names)
+        if (path_prefix(r, n, &rest) && !rest[0]) return true;
+    static const char* const dirs[] = { "rebase-merge", "rebase-apply", "sequencer", "refs/bisect", "refs/worktree" };
+    for (const char* d : dirs)
+        if (path_prefix(r, d, &rest) && (!rest[0] || rest[0] == '/' || rest[0] == '\\')) return true;
+    return false;
+}
+
 static u32 git_dir_parts(const char* r) {
     const u32 refs = RP_STATUS | RP_BRANCHES | RP_UNPUSHED;
     static const struct {
         const char* name;
         u32 parts;
     } files[] = {
-        { "HEAD", refs | RP_RECENT },
+        { "HEAD", refs | RP_RECENT | RP_WORKTREES },
         { "index", RP_STATUS },
         { "packed-refs", refs | RP_TAGS },
         { "config", refs | RP_REMOTES | RP_IDENTITY },
@@ -396,6 +415,70 @@ static u32 git_dir_parts(const char* r) {
     return 0;
 }
 
+// The part after the first path segment of s ("" when there is none); *seg_len = the segment's length.
+static const char* after_seg(const char* s, u32* seg_len) {
+    u32 i = 0;
+    while (s[i] && s[i] != '/' && s[i] != '\\') ++i;
+    *seg_len = i;
+    return s[i] ? s + i + 1 : s + i;
+}
+
+u32 repo_watch_parts_git(const char* rel, const char* own) {
+    if (!rel || !rel[0]) return 0;
+    if (!own) own = "";
+    const size_t n = strlen(rel);
+    if (n >= 5 && !_stricmp(rel + n - 5, ".lock")) return 0;
+    const char* rest;
+    if (path_prefix(rel, "worktrees", &rest)) {
+        if (!rest[0]) return RP_WORKTREES;                  // the folder itself (first linked worktree / all gone)
+        if (rest[0] != '/' && rest[0] != '\\') return git_dir_parts(rel);
+        const char* name = rest + 1;
+        u32 len;
+        const char* in = after_seg(name, &len);
+        if (!len) return 0;
+        const bool ours = own[0] && strlen(own) == len && !_strnicmp(name, own, len);
+        if (ours) return in[0] && per_worktree(in) ? git_dir_parts(in) : 0;
+        // Another linked worktree: added / removed / moved / locked, or it switched branches.
+        if (!in[0]) return RP_WORKTREES;
+        if (!_stricmp(in, "HEAD")) return RP_BRANCHES | RP_WORKTREES;
+        if (!_stricmp(in, "locked") || !_stricmp(in, "gitdir")) return RP_WORKTREES;
+        return 0;
+    }
+    if (own[0] && per_worktree(rel)) return !_stricmp(rel, "HEAD") ? RP_BRANCHES | RP_WORKTREES : 0;  // the main one's
+    return git_dir_parts(rel);
+}
+
+bool repo_path_under(const char* path, const char* dir) {
+    if (!path || !dir || !dir[0]) return false;
+    u32 n = (u32)strlen(dir);
+    while (n && (dir[n - 1] == '/' || dir[n - 1] == '\\')) --n;
+    for (u32 i = 0; i < n; ++i) {
+        const char a = path[i], b = dir[i];
+        if (!a) return false;
+        const bool sa = a == '/' || a == '\\', sb = b == '/' || b == '\\';
+        if (sa != sb || (!sa && tolower((unsigned char)a) != tolower((unsigned char)b))) return false;
+    }
+    return !path[n] || path[n] == '/' || path[n] == '\\';
+}
+
+bool repo_worktree_own(const char* git_dir, const char* common_dir, char* out, u32 cap) {
+    if (!cap) return false;
+    out[0] = 0;
+    if (!repo_path_under(git_dir, common_dir)) return true;
+    u32 cn = (u32)strlen(common_dir);
+    while (cn && (common_dir[cn - 1] == '/' || common_dir[cn - 1] == '\\')) --cn;
+    const char* rest;
+    if (!path_prefix(git_dir + cn, "/worktrees/", &rest)) return true;
+    u32 len;
+    const char* tail = after_seg(rest, &len);
+    while (*tail == '/' || *tail == '\\') ++tail;
+    if (!len || tail[0]) return true;                       // not exactly worktrees/<name>
+    if (len >= cap) return false;
+    memcpy(out, rest, len);
+    out[len] = 0;
+    return true;
+}
+
 u32 repo_watch_parts(const char* rel) {
     if (!rel || !rel[0]) return 0;
     const size_t n = strlen(rel);
@@ -407,7 +490,7 @@ u32 repo_watch_parts(const char* rel) {
         if (p != rel) return 0;
         const char* r = p[4] ? p + 5 : p + 4;      // after ".git/"
         if (!r[0]) return 0;                        // the .git directory itself
-        return git_dir_parts(r);
+        return repo_watch_parts_git(r, "");
     }
     return RP_STATUS;
 }

@@ -4,8 +4,9 @@
 // the pointer stays valid until the next ui_poll (an older snapshot is freed when a newer one is adopted).
 //
 // Refresh triggers: completed write tasks on this repository (task observer), window activation, F5 (all parts), and
-// file-system changes (ReadDirectoryChangesW watcher, 300 ms debounce): only the parts the changed paths can affect
-// (working files -> status; refs -> branches ...; repo_watch_parts), events under ignored paths dropped. The other
+// file-system changes (ReadDirectoryChangesW watcher, 300 ms debounce; a second one on the shared git dir when it is
+// outside the working tree, as in linked worktrees): only the parts the changed paths can affect (working files ->
+// status; refs -> branches ...; repo_watch_parts / repo_watch_parts_git), events under ignored paths dropped. The other
 // parts are copied from the previous snapshot. At most one refresh in flight plus one pending. Switching repositories
 // drops the old one's tasks / results and opens the new one.
 //
