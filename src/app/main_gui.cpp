@@ -12,6 +12,7 @@
 // minimum 760 x 480 still applies).
 #include "app/dev_script.h"
 #include "app/image_view.h"
+#include "app/modal.h"
 #include "app/settings.h"
 #include "app/theme.h"
 #include "app/ui.h"
@@ -289,6 +290,16 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     theme_load_fonts();
     ImGui::GetIO().FontDefault = g_fonts.regular;
     ui_init(s_hwnd);
+    if (settings_ignored_why()[0]) {
+        char msg[512];
+        if (settings_path()[0])
+            snprintf(msg, sizeof(msg), "lw-gh-gui.ini next to the program was not used: %s. Settings are read from and "
+                     "saved to %s instead.", settings_ignored_why(), settings_path());
+        else
+            snprintf(msg, sizeof(msg), "lw-gh-gui.ini next to the program was not used: %s. Settings are not saved.",
+                     settings_ignored_why());
+        ui_error_show("Settings file ignored", msg, nullptr);
+    }
     dev_script_start();
     set_title();
 
