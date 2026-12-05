@@ -1,4 +1,5 @@
 #include "app/changes_logic.h"
+#include "core/hashkey.h"
 #include "zc/str.h"
 #include "git/config.h"
 #include "git/log.h"
@@ -27,7 +28,7 @@ void chg_free(ChgSet* s) {
 
 i32 chg_find(const ChgSet* s, const char* path) {
     u32 i;
-    if (!path || !hm_get(&s->index, hash64_str(path), &i) || i >= s->files.count) return -1;
+    if (!path || !hm_get(&s->index, key64_str(path), &i) || i >= s->files.count) return -1;
     return strcmp(chg_path(s, i), path) == 0 ? (i32)i : -1;
 }
 
@@ -79,7 +80,7 @@ void chg_sync(ChgSet* s, const GitStatus* st) {
             file_release(&f);
             continue;
         }
-        hm_put(&n.index, hash64_str(path), n.files.count - 1);
+        hm_put(&n.index, key64_str(path), n.files.count - 1);
     }
     chg_free(s);
     *s = n;
@@ -114,7 +115,7 @@ static const char* line_bytes(const DiffFile* f, u32 i, u32* len) {
 static u64 line_key(const DiffFile* f, u32 i, HashMap* occ) {
     u32 len;
     const char* s = line_bytes(f, i, &len);
-    const u64 th = hash64(s, len);
+    const u64 th = key64(s, len);
     u64 k;
     if (f->lines.data[i].kind == DL_DEL) {
         k = mix(th, 0xD1B54A32D192ED03ull ^ f->lines.data[i].old_no);

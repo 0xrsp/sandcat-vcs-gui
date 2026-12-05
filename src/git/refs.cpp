@@ -1,4 +1,5 @@
 #include "git/refs.h"
+#include "core/hashkey.h"
 #include "zc/hashmap.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -168,7 +169,7 @@ bool git_branches(const char* repo, GitRefs* out, Err* err) { return git_branche
 
 void git_refs_mark_gone(GitRefs* r) {
     HashMap names = {};
-    for (u32 i = 0; i < r->branches.count; ++i) hm_put(&names, hash64_str(git_refs_str(r, r->branches.data[i].refname)), i);
+    for (u32 i = 0; i < r->branches.count; ++i) hm_put(&names, key64_str(git_refs_str(r, r->branches.data[i].refname)), i);
     for (u32 i = 0; i < r->branches.count; ++i) {
         GitBranch& b = r->branches.data[i];
         const char* up = git_refs_str(r, b.upstream);
@@ -176,7 +177,7 @@ void git_refs_mark_gone(GitRefs* r) {
         // Only refs we listed can be checked; an upstream elsewhere (refs/other/...) is taken as present.
         if (strncmp(up, "refs/heads/", 11) != 0 && strncmp(up, "refs/remotes/", 13) != 0) continue;
         u32 k;
-        b.upstream_gone = !(hm_get(&names, hash64_str(up), &k) && !strcmp(git_refs_str(r, r->branches.data[k].refname), up));
+        b.upstream_gone = !(hm_get(&names, key64_str(up), &k) && !strcmp(git_refs_str(r, r->branches.data[k].refname), up));
     }
     hm_free(&names);
 }

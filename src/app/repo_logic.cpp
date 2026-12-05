@@ -1,4 +1,5 @@
 #include "app/repo_logic.h"
+#include "core/hashkey.h"
 #include "zc/str.h"
 #include "zc/timer.h"
 #include "git/log.h"
@@ -26,7 +27,7 @@ bool ign_norm(const char* in, u32 len, char* out, u32 cap) {
 // Index of the normalised path p[0..len) in the set, or ~0u.
 u32 ign_find(const RepoIgnoreSet* s, const char* p, u32 len) {
     u32 i;
-    if (!hm_get(&s->map, hash64(p, len), &i) || i >= s->paths.count) return ~0u;
+    if (!hm_get(&s->map, key64(p, len), &i) || i >= s->paths.count) return ~0u;
     const char* e = text_get(&s->text, s->paths.data[i]);
     return strlen(e) == len && !memcmp(e, p, len) ? i : ~0u;
 }
@@ -45,7 +46,7 @@ void repo_ignore_build(RepoIgnoreSet* s, const GitStrList* ignored) {
         if (ign_find(s, buf, nl) != ~0u) continue;
         const u32 off = text_add(&s->text, buf, nl);
         if (!off || !vec_push(&s->paths, off) || !vec_push(&s->is_dir, (u8)(p[len - 1] == '/'))) break;
-        hm_put(&s->map, hash64(buf, nl), s->paths.count - 1);
+        hm_put(&s->map, key64(buf, nl), s->paths.count - 1);
     }
 }
 

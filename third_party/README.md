@@ -12,7 +12,7 @@ Update:
 
 - ImGui: copy the same files from a newer `vX.Y.Z-docking` tag.
 - Bump the table, rebuild both presets warning-free.
-- libzcomms: `git -C third_party/libzcomms fetch` + `checkout <commit>`, commit the new submodule pointer; rebuild both
+- libzcomms: `git -C third_party/libzcomms fetch` + `checkout <commit>` (a commit on GitHub, never a local one), commit the new submodule pointer; rebuild both
   presets warning-free and run the tests. Its `docs/MIGRATION.md` lists behaviour settings per app.
 
 Not vendored, required at run time: Git for Windows (`git.exe`, ≥ 2.35) and the GitHub CLI (`gh.exe`), found on

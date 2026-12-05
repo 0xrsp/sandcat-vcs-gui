@@ -2,7 +2,7 @@
 #include "app/settings.h"
 #include "zc/str.h"
 #include "zc/appdirs.h"
-#include "zc/pathsafe.h"
+#include "core/opencheck.h"
 #include "zc/proc.h"
 #include <windows.h>
 #include <shellapi.h>
@@ -95,7 +95,7 @@ bool ext_open_default(const char* path, Err* err) {
         err_set(err, "Explorer could not open \"%s\".", path);
         return false;
     }
-    if (path_opens_as_program(path)) {
+    if (path_would_run(path)) {
         err_set(err, "\"%s\" is a program, script or shortcut type: opening it would run it, so it is not opened with its "
                      "default program. Use \"Show in Explorer\" or set an editor in Options.", path);
         return false;

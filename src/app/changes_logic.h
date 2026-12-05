@@ -33,7 +33,7 @@ struct ChgFile {
 struct ChgSet {
     Vec<ChgFile> files;         // one per status entry, in status order
     Vec<char> text;
-    HashMap index;              // hash64(path) -> index into files
+    HashMap index;              // key64(path) -> index into files
 };
 
 inline const char* chg_str(const ChgSet* s, u32 off) { return off < s->text.count ? s->text.data + off : ""; }

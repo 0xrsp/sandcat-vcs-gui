@@ -744,9 +744,12 @@ snapshot.
   the settings-file and known-folder lookups, and the GUI shell pieces (D3D11 device, title bar, placement, PNG
   capture, file dialogs, fonts, colours, key chord names) are the library's. Our behaviour is kept through its
   options: `proc_run` with `PROC_BREAKAWAY_OK | PROC_JOB_OPTIONAL` (git / gh), `DPI_TRUST_PARAMS`, Alt+Space
-  suppressed, `PLACEMENT_SHOW_BOTTOM` for scripted runs, `QUIET_ABORT`. This app's newer hardening (seeded hashmap
-  slots, `path_opens_as_program` list, `path_plain_document`, `path_ok_for_program`) went into the library first.
-  `src/core` keeps `Err` and the text tables; the test harness stays ours (the parallel runner walks the registry).
+  suppressed, `PLACEMENT_SHOW_BOTTOM` for scripted runs, `QUIET_ABORT`. libzcomms stays at its published `dev`: the
+  hardening of the second security review that it doesn't have lives in `src/core` on top of it - `core/hashkey.h`
+  (`key64` / `key64_str`: hash map keys from untrusted text mixed with a per-process seed, since zc's slot function
+  is fixed) and `core/opencheck.h` (`path_would_run` = zc's `path_opens_as_program` + the extra types and
+  `.{CLSID}`, `path_plain_document`, `path_ok_for_program`). `src/core` also keeps `Err` and the text tables; the
+  test harness stays ours (the parallel runner walks the registry).
 
 ## 11. Open questions
 

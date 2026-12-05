@@ -39,9 +39,9 @@ Conventions follow `K:\source\peregrine-decomp` (and its origin `K:\source\ez-pc
   SDK, and the external `git` / `gh` executables without discussing first.
 - Shared code comes from libzcomms (`third_party/libzcomms`, `#include "zc/<name>.h"`: types, vec, arena, json,
   hashmap, strpool, str, proc, shellopen, pathsafe, appdirs, gfx, win_style, placement, fonts, colors, chord, ...).
-  Don't copy its code back into `src/`; a fix or a missing piece that isn't app-specific goes into libzcomms (its own
-  repository and rules), then the submodule is bumped. `src/core/` keeps only what is this app's own (`Err`, text
-  tables).
+  Don't copy its code back into `src/`; libzcomms itself is not changed from here (the submodule stays on its published
+  `dev`). What this app needs beyond it lives in `src/core/`: `Err`, text tables, `hashkey.h` (`key64` / `key64_str`
+  for every HashMap key from untrusted text) and `opencheck.h` (stricter open / launch checks over `zc/pathsafe.h`).
 - Code should be clean and readable: short files per area, clear names, comments only where intent isn't obvious.
 
 ## Build
@@ -74,5 +74,5 @@ Conventions follow `K:\source\peregrine-decomp` (and its origin `K:\source\ez-pc
   throwaway repository only with the user's explicit OK.
 - Don't rewrite source files through PowerShell `Get-Content`/`Set-Content` (garbles UTF-8). Use the Edit tool
   or `[IO.File]::ReadAllText/WriteAllText`.
-- Vendored code in `third_party/` is never edited by hand (libzcomms: change it in its repository, then bump the
-  submodule); update procedure in `third_party/README.md`. Fresh clones need `git submodule update --init`.
+- Vendored code in `third_party/` is never edited by hand (libzcomms: only bump the submodule to a published
+  commit); update procedure in `third_party/README.md`. Fresh clones need `git submodule update --init`.
