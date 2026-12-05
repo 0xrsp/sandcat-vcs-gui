@@ -1,5 +1,4 @@
 #include "git/log.h"
-#include "core/hashkey.h"
 #include "zc/hashmap.h"
 #include "zc/sort.h"
 #include <stdio.h>
@@ -386,7 +385,7 @@ bool git_log_search(const char* repo, const char* rev, const char* query, u32 ma
     u32 kept = 0;
     for (u32 i = 0; i < out->commits.count; ++i) {
         const char* sha = git_log_str(out, out->commits.data[i].sha);
-        const u64 h = key64_str(sha);
+        const u64 h = hash64_str(sha);
         u32 prev;
         if (hm_get(&seen, h, &prev) && !strcmp(git_log_str(out, out->commits.data[prev].sha), sha)) continue;
         out->commits.data[kept] = out->commits.data[i];
