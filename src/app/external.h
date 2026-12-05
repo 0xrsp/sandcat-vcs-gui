@@ -5,10 +5,10 @@
 #include "core/err.h"
 
 // Settings editor command ("{path}" = the file / folder; appended when absent), else VS Code when installed (`code`
-// on PATH -> its Code.exe), else the default program for folders and plain documents / images (core/opencheck.h
+// on PATH -> its Code.exe), else the default program for folders and plain documents / images (zc/pathsafe.h
 // path_plain_document) and System32 Notepad for anything else.
 // Templates whose program re-parses its command line (cmd, powershell, wt, bash, ...) are refused for paths with
-// characters it would act on (core/opencheck.h path_ok_for_program).
+// characters it would act on (zc/pathsafe.h path_ok_for_program).
 bool ext_open_in_editor(const char* path, Err* err);
 // Settings shell command ("{path}" = the folder), else Windows Terminal (`wt -d .` in the folder: wt splits arguments
 // on ';'), else cmd.exe in a new console with NoDefaultCurrentDirectoryInExePath=1 (no programs from the folder).
@@ -16,7 +16,7 @@ bool ext_open_shell(const char* dir, Err* err);
 // Explorer with the file selected (a folder: opened).
 bool ext_show_in_explorer(const char* path, Err* err);
 // The shell's default program for a file (a folder: Explorer). Refuses types that would run (programs, scripts,
-// shortcuts: core/opencheck.h path_would_run).
+// shortcuts: zc/pathsafe.h path_opens_as_program).
 bool ext_open_default(const char* path, Err* err);
 // http(s) URLs only (zc/pathsafe.h url_web_safe).
 bool ext_open_url(const char* url, Err* err);

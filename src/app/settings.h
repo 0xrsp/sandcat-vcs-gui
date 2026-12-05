@@ -1,7 +1,8 @@
 #pragma once
 // GUI settings in one ini file together with ImGui's own window state: a custom ImGui settings handler adds
 // [LwGh][Settings] (theme, tools, view options, window placement) and [LwGh][Repos] (the repository list).
-// File: lw-gh-gui.ini next to the exe when that file exists (portable), else %APPDATA%\lw-gh-gui\lw-gh-gui.ini.
+// File: lw-gh-gui.ini next to the exe when that file exists and passes zc/filetrust.h (portable), else
+// %APPDATA%\lw-gh-gui\lw-gh-gui.ini.
 // Dev runs (--ini <path>) use that file; --no-ini uses none, so scripted tests never touch the user's settings.
 #include "zc/types.h"
 
@@ -46,6 +47,7 @@ extern Settings g_settings;
 // `disabled` = no file at all. Sets io.IniFilename so ImGui saves state + settings (periodically and on exit).
 void settings_init(const wchar_t* path, bool disabled);
 const char* settings_path();                // UTF-8, empty when disabled
+const char* settings_ignored_why();         // why the portable ini next to the exe was refused ("" = it wasn't)
 i32 settings_add_repo(const char* path8);   // returns its index (existing entry if the path is already listed)
 void settings_remove_repo(u32 index);
 void settings_dirty();                      // something in g_settings changed: save soon

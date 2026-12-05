@@ -6,6 +6,7 @@
 #include "gh/gh.h"
 #include "gh/remote_url.h"
 #include "git/git.h"
+#include "zc/str.h"
 #include <windows.h>
 #include <stdio.h>
 #include <string.h>
@@ -151,11 +152,11 @@ CLI_CMD(cmd_clone, "clone", "<url> <dir> [--branch <name>] [--recurse-submodules
     const char* dir = cli_positional(argc, argv, 1, k_valued);
     if (!url || !dir) return cli_fail("usage: clone <url> <dir> [--branch <name>] [--recurse-submodules]");
     if (!cli_need_tools(false)) return 1;
-    char full[MAX_PATH * 3];
-    wchar_t w[MAX_PATH], fw[MAX_PATH];
-    MultiByteToWideChar(CP_UTF8, 0, dir, -1, w, MAX_PATH);
-    if (!GetFullPathNameW(w, MAX_PATH, fw, nullptr)) return cli_fail("bad directory '%s'", dir);
-    WideCharToMultiByte(CP_UTF8, 0, fw, -1, full, sizeof(full), nullptr, nullptr);
+    // Never act on a truncated name: a path that doesn't convert or fit fails.
+    char full[PATH_CAP];
+    wchar_t w[PATH_CAP], fw[PATH_CAP];
+    const DWORD n = wide_from_utf8(w, ARRAY_COUNT(w), dir) ? GetFullPathNameW(w, ARRAY_COUNT(fw), fw, nullptr) : 0;
+    if (!n || n >= ARRAY_COUNT(fw) || !utf8_from_wide(full, sizeof(full), fw)) return cli_fail("bad directory '%s'", dir);
     GitCloneOpts o = {};
     o.url = url;
     o.dir = full;

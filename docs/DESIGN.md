@@ -750,6 +750,12 @@ snapshot.
   is fixed) and `core/opencheck.h` (`path_would_run` = zc's `path_opens_as_program` + the extra types and
   `.{CLSID}`, `path_plain_document`, `path_ok_for_program`). `src/core` also keeps `Err` and the text tables; the
   test harness stays ours (the parallel runner walks the registry).
+- 2026-12-05 - libzcomms 9ef6e97 (its security review + our hardening merged in): seeded HashMap slots and the stricter
+  open checks (`path_opens_as_program` with the extra types and `.{CLSID}`, `path_plain_document`,
+  `path_ok_for_program`) are the library's, so `core/hashkey` and `core/opencheck` are gone and keys are plain
+  `hash64`. The portable ini must pass `filetrust_portable_check`; WM_DPICHANGED uses the hardened default (no
+  `DPI_TRUST_PARAMS`: the system's own message gives the same result); default-program opens go through
+  `shell_open_ex`.
 
 ## 11. Open questions
 

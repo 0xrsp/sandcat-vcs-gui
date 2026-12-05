@@ -1,6 +1,7 @@
 #include "app/settings.h"
 #include "zc/appdirs.h"
 #include "zc/fileio.h"
+#include "zc/filetrust.h"
 #include "zc/str.h"
 #include "imgui.h"
 #include "imgui_internal.h"
@@ -12,6 +13,7 @@
 Settings g_settings;
 static char s_path[PATH_CAP];
 static bool s_disabled;
+static char s_ignored_why[256];   // why a portable ini was refused ("" = none)
 
 static void defaults() {
     g_settings = {};
@@ -32,16 +34,21 @@ static void defaults() {
         snprintf(g_settings.clone_dir, sizeof(g_settings.clone_dir), "%s\\GitHub", docs);
 }
 
-// Portable when lw-gh-gui.ini sits next to the exe, else the roaming app data folder (next to the exe when that is
-// unknown).
+// Portable when lw-gh-gui.ini sits next to the exe and can be trusted (no Mark of the Web, only its owner /
+// administrators can change it or its folder: it chooses the git / gh / editor programs), else the roaming app data
+// folder (next to the exe when that is unknown, unless the one there was refused: then no file).
 static void find_path(const wchar_t* override_path) {
     s_path[0] = 0;
+    s_ignored_why[0] = 0;
     if (override_path) {
         utf8_from_wide(s_path, sizeof(s_path), override_path);
         return;
     }
     AppIni ini;
-    if (app_ini_path("lw-gh-gui", "lw-gh-gui.ini", APPINI_PORTABLE_ANY | APPINI_CREATE_DIR, nullptr, nullptr, &ini)) {
+    const bool found = app_ini_path("lw-gh-gui", "lw-gh-gui.ini", APPINI_PORTABLE_ANY | APPINI_CREATE_DIR,
+                                    filetrust_portable_check, nullptr, &ini);
+    if (ini.rejected) str_copy(s_ignored_why, sizeof(s_ignored_why), ini.why);
+    if (found || ini.rejected) {
         str_copy(s_path, sizeof(s_path), ini.path);
         return;
     }
@@ -180,6 +187,7 @@ void settings_init(const wchar_t* path, bool disabled) {
 }
 
 const char* settings_path() { return s_path; }
+const char* settings_ignored_why() { return s_ignored_why; }
 
 void settings_dirty() {
     if (ImGui::GetCurrentContext()) ImGui::MarkIniSettingsDirty();

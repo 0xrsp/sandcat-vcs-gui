@@ -1,5 +1,4 @@
 #include "app/history_logic.h"
-#include "core/hashkey.h"
 #include "git/branch.h"
 #include "git/merge.h"
 #include "git/stash.h"
@@ -41,7 +40,7 @@ const char* hist_list_sha(const HistList* l, u32 row) {
 
 i32 hist_list_find(const HistList* l, const char* sha) {
     u32 row;
-    if (!sha || !sha[0] || !hm_get(&l->by_sha, key64_str(sha), &row) || row >= l->rows.count) return -1;
+    if (!sha || !sha[0] || !hm_get(&l->by_sha, hash64_str(sha), &row) || row >= l->rows.count) return -1;
     return strcmp(hist_list_sha(l, row), sha) == 0 ? (i32)row : -1;
 }
 
@@ -62,7 +61,7 @@ void hist_list_append(HistList* l, GitLog* page, u32 requested) {
         const char* sha = git_log_str(p, p->commits.data[i].sha);
         if (hist_list_find(l, sha) >= 0) continue;
         if (!vec_push(&l->rows, HistRow{ pi, i })) break;
-        hm_put(&l->by_sha, key64_str(sha), l->rows.count - 1);
+        hm_put(&l->by_sha, hash64_str(sha), l->rows.count - 1);
     }
     // New frontier: the old one minus what got listed, plus the unlisted parents of the new rows (unique).
     Vec<char> nf = {};
@@ -73,7 +72,7 @@ void hist_list_append(HistList* l, GitLog* page, u32 requested) {
         if (!len || len >= sizeof(buf)) return;
         memcpy(buf, sha, len);
         buf[len] = 0;
-        const u64 h = key64(buf, len);
+        const u64 h = hash64(buf, len);
         u32 dummy;
         if (hist_list_find(l, buf) >= 0 || hm_get(&seen, h, &dummy)) return;
         if (!vec_reserve(&nf, nf.count + len + 2)) {
@@ -107,12 +106,12 @@ void hist_list_append(HistList* l, GitLog* page, u32 requested) {
 void hist_sha_set_build(HistShaSet* s, const GitStrList* list) {
     hm_clear(&s->map);
     s->list = list;
-    for (u32 i = 0; list && i < list->items.count; ++i) hm_put(&s->map, key64_str(git_str_list_get(list, i)), i);
+    for (u32 i = 0; list && i < list->items.count; ++i) hm_put(&s->map, hash64_str(git_str_list_get(list, i)), i);
 }
 
 bool hist_sha_set_has(const HistShaSet* s, const char* sha) {
     u32 i;
-    return s->list && sha && sha[0] && hm_get(&s->map, key64_str(sha), &i) && !strcmp(git_str_list_get(s->list, i), sha);
+    return s->list && sha && sha[0] && hm_get(&s->map, hash64_str(sha), &i) && !strcmp(git_str_list_get(s->list, i), sha);
 }
 
 void hist_sha_set_free(HistShaSet* s) {

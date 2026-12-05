@@ -28,7 +28,7 @@ struct HistRow {
 struct HistList {
     Vec<GitLog> pages;
     Vec<HistRow> rows;                      // display order
-    HashMap by_sha;                         // key64(sha) -> row
+    HashMap by_sha;                         // hash64(sha) -> row
     bool complete;                          // the last page came back short: nothing more to load
     Vec<char> frontier;                     // "sha\n" lines: parents of listed commits that aren't listed yet
     u32 frontier_count;

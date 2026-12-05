@@ -39,9 +39,10 @@ Conventions follow `K:\source\peregrine-decomp` (and its origin `K:\source\ez-pc
   SDK, and the external `git` / `gh` executables without discussing first.
 - Shared code comes from libzcomms (`third_party/libzcomms`, `#include "zc/<name>.h"`: types, vec, arena, json,
   hashmap, strpool, str, proc, shellopen, pathsafe, appdirs, gfx, win_style, placement, fonts, colors, chord, ...).
-  Don't copy its code back into `src/`; libzcomms itself is not changed from here (the submodule stays on its published
-  `dev`). What this app needs beyond it lives in `src/core/`: `Err`, text tables, `hashkey.h` (`key64` / `key64_str`
-  for every HashMap key from untrusted text) and `opencheck.h` (stricter open / launch checks over `zc/pathsafe.h`).
+  Don't copy its code back into `src/`; libzcomms itself is not changed from here (the submodule is only bumped).
+  HashMap slots are seeded inside the library (plain `hash64` keys are fine); open / launch checks are
+  `zc/pathsafe.h` (`path_opens_as_program`, `path_plain_document`, `path_ok_for_program`). What this app needs beyond
+  it lives in `src/core/`: `Err` and the text tables.
 - Code should be clean and readable: short files per area, clear names, comments only where intent isn't obvious.
 
 ## Build
