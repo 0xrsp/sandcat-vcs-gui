@@ -1,0 +1,11 @@
+# libextupdate: consumer build manifest for third_party/libextupdate (no tests / examples).
+# Imported with `import sb/libextupdate.sb base third_party/libextupdate`: relative paths here
+# resolve against third_party/libextupdate. Reuses the importer's libzcomms targets.
+
+lib extupdate
+    src src/*.cpp
+    public include include
+    include src
+    public use zc_core zc_text zc_fs zc_os zc_net
+    public syslibs version
+    use zc_flags zc_warnings

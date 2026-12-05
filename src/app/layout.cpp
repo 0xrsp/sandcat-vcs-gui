@@ -7,6 +7,7 @@
 #include "app/repo.h"
 #include "app/settings.h"
 #include "app/toolbar_ui.h"
+#include "app/update.h"
 #include "app/views.h"
 #include "app/widgets.h"
 #include "git/git.h"
@@ -16,6 +17,7 @@
 #include <string.h>
 
 static void real_banners() {
+    update_banners();
     if (!g_git.ok) {
         static const char* const actions[] = { "Download Git", "Options" };
         const i32 r = ui_banner("##git_missing", BANNER_ERROR, g_git.error[0] ? g_git.error : "git was not found.", actions, 2, false);
@@ -262,6 +264,7 @@ void layout_draw(const ViewTable* v) {
     const f32 x1 = a.x + nav_w + 1.0f;
     if (!app_has_repo() || v->unavailable()) {
         if (begin_pane("##empty", ImVec2(x1, body_y), ImVec2(fmaxf(a.x + w - x1, 1.0f), body_h), g_pal.card)) {
+            if (!g_app.demo) update_banners();
             if (!app_has_repo()) v->welcome();
             else v->unavailable_view();
         }

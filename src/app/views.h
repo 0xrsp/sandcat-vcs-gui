@@ -115,6 +115,7 @@ void cmd_open_shell();
 void cmd_show_in_explorer();
 void cmd_open_editor();
 void cmd_shortcuts();
+void cmd_check_updates();
 void cmd_about();
 
 // ---- options_ui.cpp ----

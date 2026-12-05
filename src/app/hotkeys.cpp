@@ -55,6 +55,7 @@ const CmdDesc g_cmds[CMD_COUNT] = {
     { "Commit", CG_CHANGES, NEEDS_REPO, cmd_commit },
 
     { "Keyboard shortcuts", CG_HELP, NEEDS_NONE, cmd_shortcuts },
+    { "Check for updates...", CG_HELP, NEEDS_NONE, cmd_check_updates },
     { "About Sandcat", CG_HELP, NEEDS_NONE, cmd_about },
 };
 

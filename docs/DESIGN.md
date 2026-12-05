@@ -25,7 +25,7 @@ multiple windows, macOS / Linux.
 | Tool | Version |
 |---|---|
 | clang-cl / lld-link / llvm-rc | 23.1.5 (standalone LLVM on PATH) |
-| simpbuild | native build driver (`simpbuild.sb` + `sb/libzcomms.sb`) |
+| simpbuild | native build driver (`simpbuild.sb` + `sb/libzcomms.sb`, `sb/libextupdate.sb`) |
 | MSVC STL + CRT, Windows SDK | VS 2026 (14.52), SDK 10.0.26100 - found by clang-cl, no vcvars |
 | git (run time) | Git for Windows 2.56.1 (`C:\Program Files\Git\cmd\git.exe`); minimum 2.35 |
 | gh (run time) | 2.103.3 (`C:\Program Files\GitHub CLI\gh.exe`) |
@@ -41,6 +41,7 @@ Targets: `imgui` (static), `lw_core` (static: `src/core`, `src/git`, `src/gh`), 
 | Dear ImGui 1.93.1-docking (MIT) | vendored | GUI |
 | Inter 4.1 (OFL) | vendored, embedded RCDATA | UI font (Cascadia Mono / Consolas from the system for diffs) |
 | libzcomms | git submodule `third_party/libzcomms` | shared C-style code of our Win32 / ImGui apps: core containers, JSON, process runner, shell open, path checks, app folders, D3D11 / window / font / colour helpers (decision §10) |
+| libextupdate | git submodule `third_party/libextupdate` | self-update from GitHub releases (`0xrsp/sandcat-vcs-gui`, GUI only; reuses libzcomms) |
 | Windows SDK | system | Win32, D3D11, DXGI, DWM, WIC (screenshots, later image diffs), shell (Recycle Bin, folder picker) |
 | git.exe | external, run time | every git operation (decision §10) |
 | gh.exe | external, run time | GitHub login + every GitHub API call (decision §10) |
@@ -805,8 +806,18 @@ snapshot.
   shared git dir gets its own watcher when it is outside the working tree (refs, config, stash and the worktree's own
   index / HEAD changed elsewhere were otherwise only seen on activation); FETCH_HEAD is read per worktree. The
   repository list derives "worktree of" from `.git` / `commondir` files instead of a git call per listed folder.
-- 2026-12-05 - Switched the build system from CMake + Ninja to simpbuild (`simpbuild.sb` + `sb/libzcomms.sb`): removes
-  `CMakeLists.txt`, `CMakePresets.json`, and `cmake/*.cmake`; builds into `build/sb-debug/` and `build/sb-release/`.
+- 2026-12-05 - Self-update via `libextupdate` (git submodule `third_party/libextupdate`, GUI only, reusing libzcomms):
+  checks `0xrsp/sandcat-vcs-gui` releases with unauthenticated HTTPS requests (`LW_VERSION_STR`, single-exe asset
+  digests) on `libextupdate`'s own background worker thread, waking the loop with `PostMessageW(hwnd, WM_NULL, 0, 0)`
+  so startup checks keep idle CPU at 0 % and never run in scripted or `--demo` runs. `extup_init` runs after
+  `settings_init` (for `skip_tag`) and before window creation, `extup_check(0)` at the end of `ui_init` when enabled,
+  and `extup_shutdown()` as the last call in `wWinMain`. Prompt is a `ui_modal` (`src/app/update.*`); silent startup
+  errors / up-to-date / disabled states never pop up a dialog. Settings ("Check for updates on startup", `skip_tag`,
+  manual "Check for updates") live in Options > Advanced and Help > Check for updates; `updated_to` surfaces as a
+  dismissible success banner.
+- 2026-12-05 - Switched the build system from CMake + Ninja to simpbuild (`simpbuild.sb` + `sb/libzcomms.sb`,
+  `sb/libextupdate.sb`): removes `CMakeLists.txt`, `CMakePresets.json`, and `cmake/*.cmake`; builds into
+  `build/sb-debug/` and `build/sb-release/`.
 
 ## 11. Open questions
 

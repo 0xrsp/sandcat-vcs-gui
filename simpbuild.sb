@@ -28,6 +28,9 @@ lib imgui
 # libzcomms (git submodule): zc_ui builds against our imgui (no IMGUI_USE_WCHAR32).
 import sb/libzcomms.sb base third_party/libzcomms
 
+# libextupdate (git submodule): self-update from GitHub releases (GUI only; reuses libzcomms).
+import sb/libextupdate.sb base third_party/libextupdate
+
 # Core: everything that isn't UI (shared by GUI, CLI and tests), one directory per area.
 lib lw_core
     src src/core/**/*.cpp src/git/**/*.cpp src/gh/**/*.cpp
@@ -49,7 +52,7 @@ lib lw_cli_cmds
 exe lw-gh-gui windows
     name sandcat
     src src/app/*.cpp src/app/gui.rc
-    use lw_core zc_ui zc_net imgui lw_flags lw_warnings
+    use lw_core zc_ui zc_net extupdate imgui lw_flags lw_warnings
     syslibs d3d11 dxgi dwmapi comdlg32 shell32 ole32 uuid
     ldflags /MANIFEST:NO
     rcdeps src/app/app.manifest third_party/inter/Inter-Regular.ttf third_party/inter/Inter-Medium.ttf
