@@ -17,6 +17,7 @@
 #include "app/settings.h"
 #include "app/theme.h"
 #include "app/ui.h"
+#include "app/update.h"
 #include "zc/capture.h"
 #include "zc/dialogs.h"
 #include "zc/file.h"
@@ -242,11 +243,18 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     }
     s_shot_run = shot_arg[0] != 0;
     s_scripted = s_shot_run || have_script;
+    dev.scripted = s_scripted;
     if (s_scripted) quiet_errors(QUIET_ABORT);      // a failed assert in a test run: stderr + exit, no message box
 
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
     settings_init(ini_arg[0] ? ini_arg : nullptr, no_ini || ((s_scripted || dev.demo) && !ini_arg[0]));
+    if (!s_scripted && update_init()) {
+        ImGui::GetIO().IniFilename = nullptr;
+        ImGui::DestroyContext();
+        CoUninitialize();
+        return 0;
+    }
     ui_dev_flags(&dev);
     if (repo_arg[0]) {
         const i32 idx = settings_add_repo(repo_arg);
@@ -277,6 +285,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     DragAcceptFiles(s_hwnd, TRUE);
     if (!create_device(&s_gfx, s_hwnd, 0)) {
         MessageBoxW(nullptr, L"Failed to create a Direct3D 11 device.", L"Sandcat", MB_ICONERROR);
+        update_shutdown();
         return 1;
     }
     // Scripted runs (tests, screenshots) show up behind every other window, never activated: they don't cover what the
@@ -389,5 +398,6 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     DestroyWindow(s_hwnd);
     UnregisterClassW(wc.lpszClassName, inst);
     CoUninitialize();
+    update_shutdown();
     return dev_script_exit_code();
 }

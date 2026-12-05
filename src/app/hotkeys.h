@@ -23,7 +23,7 @@ enum Cmd : u8 {
     // Changes
     CMD_COMMIT,
     // Help
-    CMD_SHORTCUTS, CMD_ABOUT,
+    CMD_SHORTCUTS, CMD_CHECK_UPDATES, CMD_ABOUT,
     CMD_COUNT
 };
 

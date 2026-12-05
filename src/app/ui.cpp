@@ -11,6 +11,7 @@
 #include "app/settings.h"
 #include "app/tasks.h"
 #include "app/theme.h"
+#include "app/update.h"
 #include "app/version.h"
 #include "app/views.h"
 #include "app/widgets.h"
@@ -177,6 +178,7 @@ void cmd_open_editor() {
     if (const char* p = app_repo_path()) app_open_in_editor(p);
 }
 void cmd_shortcuts() { g_app.show_shortcuts = true; }
+void cmd_check_updates() { update_check_now(); }
 void cmd_about() { g_app.show_about = true; }
 
 // ---- ui.h ---------------------------------------------------------------------------------------------
@@ -197,9 +199,11 @@ void ui_init(void* hwnd) {
     } else if (s_dev.view[0]) {
         history_dev_view(s_dev.view);
     }
+    update_ui_init(hwnd, !s_dev.demo && !s_dev.scripted);
 }
 
 void ui_shutdown() {
+    update_ui_shutdown();
     repo_shutdown();
     tasks_shutdown(2000);
     demo_free();
@@ -208,12 +212,13 @@ void ui_shutdown() {
 bool ui_poll() {
     const bool done = tasks_poll();
     const bool repo = !g_app.demo && repo_poll();
-    return done || repo;
+    const bool upd = update_poll();
+    return done || repo || upd;
 }
 // Also while a modal's background dimming fades in (a dialog opened by a finished task while idle).
 bool ui_busy() {
     const bool dimming = ImGui::GetTopMostPopupModal() && GImGui->DimBgRatio < 1.0f;
-    return tasks_busy() || diff_view_busy() || dimming;
+    return tasks_busy() || diff_view_busy() || update_busy() || dimming;
 }
 const char* ui_title() { return app_repo_name(); }
 
@@ -343,6 +348,7 @@ static void draw_menu() {
     if (ImGui::BeginMenu("Help")) {
         menu_item(CMD_SHORTCUTS);
         ImGui::Separator();
+        menu_item(CMD_CHECK_UPDATES);
         menu_item(CMD_ABOUT);
         ImGui::EndMenu();
     }
@@ -476,6 +482,7 @@ void ui_draw(bool* quit) {
     shortcuts_dialog();
     about_dialog();
     todo_dialog();
+    update_draw_dialog();
     ui_errors_draw();
     if (g_app.quit) *quit = true;
 }

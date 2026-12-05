@@ -22,6 +22,7 @@ const wchar_t* ui_take_shot();
 // options, error, confirm, todo, shortcuts, about, repo-list), --split (split diffs for this run).
 struct UiDevFlags {
     bool demo;
+    bool scripted;
     char demo_dialog[32];
     bool split;
     char view[256];             // --view <steps>: History tab dev hooks (history_dev_view)
