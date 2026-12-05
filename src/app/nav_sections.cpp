@@ -38,6 +38,7 @@ namespace {
 struct NavRepoMeta {
     char path[1024];
     char owner[128];
+    char web[600];          // https://host/owner/name, "" when origin isn't on GitHub
 };
 struct NavMetaReq {
     u32 count;
@@ -52,14 +53,34 @@ static bool s_meta_dirty = true, s_meta_loading;
 
 void toolbar_repo_meta_reload() { s_meta_dirty = true; }
 
-static bool owner_of_url(const char* url, char* owner, u32 cap) {
+// GitHub owner and web page of a remote URL (github.com or a host gh is signed in to); false otherwise.
+static bool github_of_url(const char* url, char* owner, u32 owner_cap, char* web, u32 web_cap) {
     GhRemoteUrl u;
-    owner[0] = 0;
+    if (owner_cap) owner[0] = 0;
+    if (web_cap) web[0] = 0;
     if (!url || !gh_remote_url_parse(url, &u)) return false;
     const GhAuthStatus* auth = repo_gh_auth();
-    const bool gh = !_stricmp(u.host, "github.com") || (auth && gh_auth_knows_host(auth, u.host));
-    if (gh) snprintf(owner, cap, "%s", u.owner);
-    return gh;
+    if (_stricmp(u.host, "github.com") && !(auth && gh_auth_knows_host(auth, u.host))) return false;
+    if (owner_cap) snprintf(owner, owner_cap, "%s", u.owner);
+    if (web_cap && !gh_url_html(u.host, u.owner, u.name, web, web_cap)) web[0] = 0;
+    return true;
+}
+
+static bool owner_of_url(const char* url, char* owner, u32 cap) { return github_of_url(url, owner, cap, nullptr, 0); }
+
+// https://host/owner/name/tree/<branch> for `branch` on `remote` of the current repository; false when that remote
+// isn't on GitHub.
+static bool github_branch_url(const RepoSnap* s, const char* remote, const char* branch, char* out, u32 cap) {
+    char web[600], eb[600];
+    if (!s || !remote[0] || !branch[0] || !github_of_url(repo_remote_url(s, remote), nullptr, 0, web, sizeof(web)) || !web[0]) return false;
+    return gh_url_encode(branch, true, eb, sizeof(eb)) && snprintf(out, cap, "%s/tree/%s", web, eb) < (int)cap;
+}
+
+// "View on GitHub" menu entry: shown only when the remote is on GitHub, disabled with a reason when `why` is set.
+static void view_on_github_item(const char* url, const char* why) {
+    ImGui::Separator();
+    if (ImGui::MenuItem("View on GitHub", nullptr, false, !why)) app_open_url(url);
+    if (why && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) theme_tooltip("%s", why);
 }
 
 static void meta_work(TaskCtx* t) {
@@ -75,7 +96,7 @@ static void meta_done(TaskCtx* t) {
         s_meta_count = r->count;
         for (u32 i = 0; i < r->count; ++i) {
             snprintf(s_meta[i].path, sizeof(s_meta[i].path), "%s", r->paths[i]);
-            owner_of_url(r->urls[i], s_meta[i].owner, sizeof(s_meta[i].owner));
+            github_of_url(r->urls[i], s_meta[i].owner, sizeof(s_meta[i].owner), s_meta[i].web, sizeof(s_meta[i].web));
         }
     }
     free(r);
@@ -104,6 +125,18 @@ static const char* repo_owner(u32 i) {
     }
     for (u32 k = 0; k < s_meta_count; ++k)
         if (!_stricmp(s_meta[k].path, e.path)) return s_meta[k].owner;
+    return "";
+}
+
+// Web page of repository i on GitHub ("" when its origin isn't on GitHub).
+static const char* repo_web(u32 i) {
+    const RepoEntry& e = g_settings.repos[i];
+    if ((i32)i == g_settings.selected_repo && repo_snap() && repo_state() == REPO_READY) {
+        static char live[600];
+        return github_of_url(repo_remote_url(repo_snap(), "origin"), nullptr, 0, live, sizeof(live)) ? live : "";
+    }
+    for (u32 k = 0; k < s_meta_count; ++k)
+        if (!_stricmp(s_meta[k].path, e.path)) return s_meta[k].web;
     return "";
 }
 
@@ -159,6 +192,8 @@ static void repo_menu(u32 row) {
     if (ImGui::MenuItem("Open in terminal")) app_open_shell(r.path);
     if (ImGui::MenuItem("Open in editor")) app_open_in_editor(r.path);
     if (ImGui::MenuItem("Copy path")) ImGui::SetClipboardText(r.path);
+    const char* web = repo_web(i);
+    if (web[0]) view_on_github_item(web, nullptr);
     ImGui::Separator();
     if (ImGui::MenuItem("Remove from the list...")) remove_dialog_open(i);
 }
@@ -257,6 +292,15 @@ static void branch_menu(u32 row) {
     if (ImGui::MenuItem("Delete...")) branch_delete_open(name);
     ImGui::Separator();
     if (ImGui::MenuItem("Copy branch name")) ImGui::SetClipboardText(name);
+    // The upstream's page; an unpublished branch shows the entry disabled when its would-be remote is on GitHub.
+    char url[1300];
+    const char* remote = git_refs_str(&s->refs, b->remote);
+    const char* up = git_refs_str(&s->refs, b->upstream_name);
+    const size_t n = strlen(remote);
+    const bool tracked = b->upstream && !b->upstream_gone && n && !strncmp(up, remote, n) && up[n] == '/';
+    if (tracked && github_branch_url(s, remote, up + n + 1, url, sizeof(url))) view_on_github_item(url, nullptr);
+    else if (!tracked && github_branch_url(s, tbui_main_remote(s), name, url, sizeof(url)))
+        view_on_github_item(url, b->upstream_gone ? "This branch is gone on the remote." : "This branch isn't published yet.");
 }
 
 static void branch_add() { branch_new_open(nullptr); }
@@ -355,6 +399,10 @@ static void remote_menu(u32 row) {
     merge_items(s, full);
     ImGui::Separator();
     if (ImGui::MenuItem("Copy branch name")) ImGui::SetClipboardText(full);
+    const char* rm = git_refs_str(&s->refs, s->refs.branches.data[r.index].remote);
+    const size_t n = strlen(rm);
+    char url[1300];
+    if (n && !strncmp(full, rm, n) && full[n] == '/' && github_branch_url(s, rm, full + n + 1, url, sizeof(url))) view_on_github_item(url, nullptr);
 }
 
 static void remote_add() { repo_settings_open(RSP_REMOTE); }
