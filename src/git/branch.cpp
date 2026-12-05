@@ -1,5 +1,6 @@
 #include "git/branch.h"
 #include "git/git.h"
+#include "git/refs.h"
 #include "git/repo.h"
 #include "git/stash.h"
 #include <stdio.h>
@@ -87,6 +88,12 @@ bool git_switch(const char* repo, const GitSwitchOpts* o, GitOpResult* out, Err*
         if (!git_arg_ok(n) || strlen(n) >= sizeof(new_name)) return git_op_bad_arg("branch name", n, out, err);
         strcpy_s(new_name, n);
     }
+    char target[600];
+    const char* tgt = o->target;
+    if (o->kind == GSW_TRACK) {     // a fetched tag "origin/x" must not stand in for the remote branch
+        tgt = git_branch_ref(repo, o->target, target, sizeof(target));
+        if (!tgt[0]) return git_op_bad_arg("switch target", o->target, out, err);
+    }
 
     bool stashed = false;
     char stash_sha[80] = {};
@@ -130,7 +137,7 @@ bool git_switch(const char* repo, const GitSwitchOpts* o, GitOpResult* out, Err*
         args[n++] = "--no-guess";
     }
     args[n++] = "--";
-    args[n++] = o->target;
+    args[n++] = tgt;
     ProcResult r;
     if (!git_simple(repo, args, n, &r)) {
         git_op_fail(&r, out, err);

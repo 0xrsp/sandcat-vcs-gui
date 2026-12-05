@@ -1,5 +1,6 @@
 #include "git/merge.h"
 #include "git/git.h"
+#include "git/refs.h"
 #include "git/repo.h"
 #include <stdio.h>
 #include <string.h>
@@ -72,6 +73,9 @@ bool git_has_unmerged(const char* repo) {
 
 bool git_merge(const char* repo, const char* rev, GitOpResult* out, Err* err) {
     if (!git_arg_ok(rev)) return git_op_bad_arg("revision", rev, out, err);
+    char full[600];
+    rev = git_branch_ref(repo, rev, full, sizeof(full));     // a fetched tag "main" must not stand in for the branch
+    if (!rev[0]) return git_op_bad_arg("revision", "", out, err);
     const char* args[] = { "merge", "--no-edit", "--", rev };
     ProcResult r;
     if (!run(repo, args, ARRAY_COUNT(args), &r)) return finish_failed(repo, &r, out, err);
@@ -83,6 +87,9 @@ bool git_merge(const char* repo, const char* rev, GitOpResult* out, Err* err) {
 
 bool git_merge_squash(const char* repo, const char* rev, GitOpResult* out, Err* err) {
     if (!git_arg_ok(rev)) return git_op_bad_arg("revision", rev, out, err);
+    char full[600];
+    rev = git_branch_ref(repo, rev, full, sizeof(full));     // a fetched tag "main" must not stand in for the branch
+    if (!rev[0]) return git_op_bad_arg("revision", "", out, err);
     const char* args[] = { "merge", "--squash", "--", rev };
     ProcResult r;
     if (!run(repo, args, ARRAY_COUNT(args), &r)) return finish_failed(repo, &r, out, err);
@@ -104,6 +111,9 @@ bool git_merge_update_from_default(const char* repo, const char* remote, const c
 
 bool git_rebase(const char* repo, const char* onto, GitOpResult* out, Err* err) {
     if (!git_arg_ok(onto)) return git_op_bad_arg("revision", onto, out, err);
+    char full[600];
+    onto = git_branch_ref(repo, onto, full, sizeof(full));     // a fetched tag "main" must not stand in for the branch
+    if (!onto[0]) return git_op_bad_arg("revision", "", out, err);
     const char* args[] = { "rebase", "--", onto };
     ProcResult r;
     if (!run(repo, args, ARRAY_COUNT(args), &r)) return finish_failed(repo, &r, out, err);

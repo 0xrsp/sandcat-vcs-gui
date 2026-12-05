@@ -602,7 +602,7 @@ void github_banners() {
             ForkReq* q = (ForkReq*)calloc(1, sizeof(ForkReq));
             if (q) {
                 snprintf(q->repo, sizeof(q->repo), "%s", path);
-                snprintf(q->upstream_url, sizeof(q->upstream_url), "%s", ghl_parent_url(repo_remote_url(s, "origin"), &gh->info.parent));
+                ghl_parent_url(repo_remote_url(s, "origin"), &gh->info.parent, q->upstream_url, sizeof(q->upstream_url));
                 tbui_net_for_url(q->upstream_url, &q->net);
                 fork_start(q, "Adding the upstream remote");
             }

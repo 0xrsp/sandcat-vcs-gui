@@ -156,7 +156,7 @@ static void page_remote() {
         char label[400];
         snprintf(label, sizeof(label), "Use %s", gh->info.parent.full_name);
         if (ImGui::Button(label))
-            snprintf(s_edit.upstream_url, sizeof(s_edit.upstream_url), "%s", ghl_parent_url(s_edit.origin_url, &gh->info.parent));
+            ghl_parent_url(s_edit.origin_url, &gh->info.parent, s_edit.upstream_url, sizeof(s_edit.upstream_url));
     }
 }
 

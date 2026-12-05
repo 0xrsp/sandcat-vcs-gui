@@ -73,7 +73,15 @@ bool git_tags(const char* repo, GitTags* out, Err* err);
 bool git_tags_parse(const char* data, u32 len, GitTags* out, Err* err);
 void git_tags_free(GitTags* t);
 
-// Commits reachable from a but not b (*ahead) and from b but not a (*behind).
+// The full refname of a short branch name: "main" -> "refs/heads/main", "origin/main" -> "refs/remotes/origin/main"
+// (a local branch wins). git itself resolves a short name as a tag first, so a tag "main" / "origin/main" fetched from
+// a remote would otherwise replace the branch the user picked. Only qualified when such a ref (refs/<n>,
+// refs/tags/<n>) exists, so merge messages keep the short name; names starting with "refs/", full shas and names
+// that are no branch come back unchanged. One git run (skipped for those). Returns out ("" when it doesn't fit).
+const char* git_branch_ref(const char* repo, const char* name, char* out, u32 cap);
+
+// Commits reachable from a but not b (*ahead) and from b but not a (*behind). Branch names are qualified
+// (git_branch_ref).
 bool git_ahead_behind(const char* repo, const char* a, const char* b, u32* ahead, u32* behind, Err* err);
 
 // Local branches most recently checked out (newest first, unique, only existing ones, at most limit). Includes the

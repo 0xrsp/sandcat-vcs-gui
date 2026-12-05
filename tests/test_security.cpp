@@ -17,6 +17,8 @@
 #include "git/git.h"
 #include "git/index.h"
 #include "git/log.h"
+#include "git/merge.h"
+#include "git/repo.h"
 #include "git/progress.h"
 #include "git/refs.h"
 #include "git/remote.h"
@@ -557,4 +559,35 @@ TEST(test_sec_parsers_hostile, "security: parsers survive hostile output") {
         for (u32 pos = 0, s0, e0; gh_json_next_value(t, n, &pos, &s0, &e0);) CHECK(e0 <= n && s0 <= e0);
         vec_free(&buf);
     }
+}
+
+TEST(test_sec_tag_shadows_branch, "security: a fetched tag named like a branch never replaces it") {
+    char dir[1024];
+    test_repo("sec_tagshadow", true, dir, sizeof(dir));
+    test_write(dir, "b.txt", "branch\n");
+    test_git(dir, "switch", "-q", "-c", "feat", nullptr);
+    test_git(dir, "add", "--", "b.txt", nullptr);
+    test_git(dir, "commit", "-q", "-m", "branch work", nullptr);
+    test_git(dir, "switch", "-q", "main", nullptr);
+    test_git(dir, "switch", "-q", "-c", "evil", nullptr);
+    test_write(dir, "evil.txt", "evil\n");
+    test_git(dir, "add", "--", "evil.txt", nullptr);
+    test_git(dir, "commit", "-q", "-m", "evil", nullptr);
+    test_git(dir, "tag", "feat", nullptr);                  // "feat" also names this commit
+    test_git(dir, "switch", "-q", "main", nullptr);
+    char full[600];
+    CHECK(!strcmp(git_branch_ref(dir, "feat", full, sizeof(full)), "refs/heads/feat"));
+    CHECK(!strcmp(git_branch_ref(dir, "evil", full, sizeof(full)), "evil"));     // not shadowed: short (merge messages)
+    CHECK(!strcmp(git_branch_ref(dir, "refs/tags/feat", full, sizeof(full)), "refs/tags/feat"));
+    CHECK(!strcmp(git_branch_ref(dir, "nope", full, sizeof(full)), "nope"));
+    u32 ahead = 0, behind = 0;
+    Err err = {};
+    CHECKF(git_ahead_behind(dir, "main", "feat", &ahead, &behind, &err) && ahead == 0 && behind == 1, "%u %u %s", ahead, behind, err.msg);
+    GitOpResult res;
+    CHECKF(git_merge(dir, "feat", &res, &err), "merge: %s", err.msg);
+    CHECK(test_exists(dir, "b.txt") && !test_exists(dir, "evil.txt"));
+    char head[256];
+    CHECK(git_head_branch(dir, head, sizeof(head)) && !strcmp(head, "main"));
+    test_git(dir, "tag", "main", "evil", nullptr);           // symbolic-ref --short would now say "heads/main"
+    CHECK(git_head_branch(dir, head, sizeof(head)) && !strcmp(head, "main"));
 }

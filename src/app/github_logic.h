@@ -41,8 +41,9 @@ const char* ghl_repo_name_sanitize(const char* in, char* out, u32 cap);
 
 // ---- forks ----------------------------------------------------------------------------------------------------------------
 
-// The parent's clone URL in origin's protocol: an ssh / scp-like origin gets ssh_url, everything else clone_url.
-const char* ghl_parent_url(const char* origin_url, const GhRepoRef* parent);
+// The parent's clone URL in origin's protocol and on origin's host, built from the parent's validated owner / name
+// (never the API's clone_url / ssh_url: a hostile server could name a UNC path or a local transport). "" when invalid.
+const char* ghl_parent_url(const char* origin_url, const GhRepoRef* parent, char* out, u32 cap);
 
 // ---- checks ---------------------------------------------------------------------------------------------------------------
 
@@ -65,7 +66,7 @@ struct GhlCloneFork {
     bool upstream_added;
     char error[512];            // the info / upstream step failed (the clone itself succeeded)
 };
-// After a clone: when url is a GitHub URL of a fork, adds + fetches the "upstream" remote of its parent.
+// After a clone: when url is a GitHub URL (github.com or a host gh has an account on) of a fork, adds + fetches the "upstream" remote of its parent.
 void ghl_after_clone(const char* dir, const char* url, const TbNet* net, std::atomic<bool>* cancel, GhlCloneFork* out);
 
 struct GhlPublishReq {

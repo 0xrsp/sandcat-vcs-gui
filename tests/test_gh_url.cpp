@@ -73,6 +73,9 @@ TEST(test_gh_url_parse_invalid, "gh url parse rejects non-repo urls") {
         "https://github.com:99999/o/r",
         "https://github.com:0/o/r",
         "https://github.com:/o/r",
+        "https://evil.example#@github.com/o/r",      // git / curl: host evil.example
+        "https://evil.example?@github.com/o/r",
+        "ssh://evil.example#@github.com/o/r",
         "https://github.com:ab/o/r",
         "https://[::1]/o/r",
         "https://evil@/o/r",

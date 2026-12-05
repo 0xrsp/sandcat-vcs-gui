@@ -31,9 +31,19 @@ const char* tbui_main_remote(const RepoSnap* s) {
     return git_remotes_str(&s->remotes, s->remotes.remotes.data[0].name);
 }
 
+// Sign-in is only offered for GitHub hosts: github.com, GitHub Enterprise Cloud (*.ghe.com) or a host gh already has an
+// account on. Any other remote (a repository's own config) could otherwise steer the user into `gh auth login` on a
+// look-alike server.
+static bool tbui_sign_in_host(const char* host) {
+    const u32 n = (u32)strlen(host);
+    if (!strcmp(host, "github.com") || (n > 8 && !strcmp(host + n - 8, ".ghe.com"))) return true;
+    const GhAuthStatus* st = repo_gh_auth();
+    return st && gh_auth_knows_host(st, host);
+}
+
 void tbui_show_failure(const char* title, u8 fail, const char* message, const char* url, const char* command) {
     GhRemoteUrl u;
-    if (fail == GF_AUTH && g_gh.ok && url && gh_remote_url_parse(url, &u) && gh_url_is_https(&u)) {
+    if (fail == GF_AUTH && g_gh.ok && url && gh_remote_url_parse(url, &u) && gh_url_is_https(&u) && tbui_sign_in_host(u.host)) {
         github_auth_failed(u.host, message);
         return;
     }

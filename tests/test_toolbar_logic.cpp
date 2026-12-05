@@ -725,9 +725,17 @@ TEST(test_ghl_helpers, "github logic: PR target, parent URL, checks texts and po
     CHECK(!strcmp(ghl_repo_name_sanitize("ok_name-1.2", nm, sizeof(nm)), "ok_name-1.2"));
     CHECK(!strcmp(ghl_repo_name_sanitize("caf\xC3\xA9 bar", nm, sizeof(nm)), "caf-bar"));
     CHECK(!ghl_repo_name_sanitize("..", nm, sizeof(nm))[0]);
-    CHECK(!strcmp(ghl_parent_url("https://github.com/me/proj.git", &info.parent), "https://github.com/up/project.git"));
-    CHECK(!strcmp(ghl_parent_url("git@github.com:me/proj.git", &info.parent), "git@github.com:up/project.git"));
-    CHECK(!strcmp(ghl_parent_url("ssh://git@github.com/me/proj.git", &info.parent), "git@github.com:up/project.git"));
+    char pu[600];
+    CHECK(!strcmp(ghl_parent_url("https://github.com/me/proj.git", &info.parent, pu, sizeof(pu)), "https://github.com/up/project.git"));
+    CHECK(!strcmp(ghl_parent_url("git@github.com:me/proj.git", &info.parent, pu, sizeof(pu)), "git@github.com:up/project.git"));
+    CHECK(!strcmp(ghl_parent_url("ssh://git@github.com/me/proj.git", &info.parent, pu, sizeof(pu)), "git@github.com:up/project.git"));
+    // The API's URLs are never used: a hostile server's UNC path / transport can't become "upstream".
+    GhRepoRef evil = info.parent;
+    snprintf(evil.clone_url, sizeof(evil.clone_url), "\\\\evil@80\\share\\r.git");
+    snprintf(evil.ssh_url, sizeof(evil.ssh_url), "file:///C:/x");
+    CHECK(!strcmp(ghl_parent_url("https://ghe.corp/me/proj.git", &evil, pu, sizeof(pu)), "https://ghe.corp/up/project.git"));
+    snprintf(evil.owner, sizeof(evil.owner), "..");
+    CHECK(!ghl_parent_url("https://github.com/me/proj.git", &evil, pu, sizeof(pu))[0]);
 
     CHECK(ghl_checks_due(false, GH_OUT_NONE, false, false, 0, 0, 45));
     CHECK(!ghl_checks_due(false, GH_OUT_NONE, true, true, 0, 0, 45));

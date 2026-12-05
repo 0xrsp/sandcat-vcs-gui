@@ -117,8 +117,15 @@ bool read_head(const char* path, GitRepoInfo* out, Err* err) {
 } // namespace
 
 bool git_head_branch(const char* repo, char* out, u32 cap) {
-    const char* args[] = { "symbolic-ref", "-q", "--short", "HEAD" };
-    return git_out_line(repo, args, ARRAY_COUNT(args), out, cap, nullptr);
+    if (cap) out[0] = 0;
+    // Not --short: with a tag of the same name it would say "heads/main".
+    const char* args[] = { "symbolic-ref", "-q", "HEAD" };
+    char full[1024];
+    if (!git_out_line(repo, args, ARRAY_COUNT(args), full, sizeof(full), nullptr)) return false;
+    const char* name = !strncmp(full, "refs/heads/", 11) ? full + 11 : full;
+    if (!cap || strlen(name) >= cap) return false;
+    strcpy_s(out, cap, name);
+    return true;
 }
 
 bool git_head_commit(const char* repo, char* out, u32 cap, bool* unborn, Err* err) {

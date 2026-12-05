@@ -103,8 +103,11 @@ bool gh_remote_url_parse(const char* url, GhRemoteUrl* out) {
         else if (starts_with_ci(url, "git://")) out->kind = GH_URL_GIT;
         else return false;
         const char* end = url + len;
-        const char* path = (const char*)memchr(rest, '/', (size_t)(end - rest));
-        if (!path) return false;
+        // The authority ends at the first '/', '?' or '#' (as git / curl read it): "https://evil#@github.com/o/r"
+        // goes to evil, so it must not parse as github.com.
+        const char* path = rest;
+        while (path < end && *path != '/' && *path != '?' && *path != '#') ++path;
+        if (path == end || *path != '/') return false;
         // userinfo: everything up to the last '@' of the authority (passwords are dropped here, never kept).
         const char* host = rest;
         for (const char* a = rest; a < path; ++a)

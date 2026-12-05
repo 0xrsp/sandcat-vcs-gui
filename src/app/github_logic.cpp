@@ -62,11 +62,16 @@ const char* ghl_repo_name_sanitize(const char* in, char* out, u32 cap) {
 
 // ---- forks ----------------------------------------------------------------------------------------------------------------
 
-const char* ghl_parent_url(const char* origin_url, const GhRepoRef* parent) {
+const char* ghl_parent_url(const char* origin_url, const GhRepoRef* parent, char* out, u32 cap) {
+    if (!cap) return "";
+    out[0] = 0;
     GhRemoteUrl u;
-    const bool ssh = gh_remote_url_parse(origin_url, &u) && (u.kind == GH_URL_SSH || u.kind == GH_URL_SCP);
-    if (ssh && parent->ssh_url[0]) return parent->ssh_url;
-    return parent->clone_url[0] ? parent->clone_url : parent->ssh_url;
+    if (!gh_remote_url_parse(origin_url, &u)) return out;
+    const bool ssh = u.kind == GH_URL_SSH || u.kind == GH_URL_SCP;
+    const bool ok = ssh ? gh_url_ssh_clone(u.host, parent->owner, parent->name, out, cap)
+                        : gh_url_https_clone(u.host, parent->owner, parent->name, out, cap);
+    if (!ok) out[0] = 0;
+    return out;
 }
 
 // ---- checks ---------------------------------------------------------------------------------------------------------------
@@ -131,6 +136,12 @@ void ghl_after_clone(const char* dir, const char* url, const TbNet* net, std::at
     *out = {};
     GhRemoteUrl u;
     if (!g_gh.ok || !gh_remote_url_parse(url, &u)) return;
+    if (strcmp(u.host, "github.com")) {     // never query (or take an upstream URL from) a host gh doesn't know
+        GhAuthStatus st = {};
+        const bool known = gh_auth_status(u.host, cancel, &st, nullptr) && gh_auth_knows_host(&st, u.host);
+        gh_auth_free(&st);
+        if (!known) return;
+    }
     GhRepoInfo info = {};
     Err e = {};
     if (!gh_repo_info(u.host, u.owner, u.name, cancel, &info, &e)) {
@@ -144,8 +155,8 @@ void ghl_after_clone(const char* dir, const char* url, const TbNet* net, std::at
     GitRemoteAuth auth;
     GitNetOpts opts;
     tb_net_opts(net, &auth, &opts, nullptr, nullptr, cancel);
-    const char* purl = ghl_parent_url(url, &info.parent);
-    if (!purl[0]) {
+    char purl[600];
+    if (!ghl_parent_url(url, &info.parent, purl, sizeof(purl))[0]) {
         snprintf(out->error, sizeof(out->error), "GitHub didn't say where the parent repository is.");
         return;
     }

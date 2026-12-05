@@ -297,9 +297,60 @@ void git_tags_free(GitTags* t) {
 
 // ---- ahead / behind ----
 
+static bool full_sha(const char* s) {
+    u32 n = 0;
+    for (; s[n]; ++n)
+        if (!((s[n] >= '0' && s[n] <= '9') || (s[n] >= 'a' && s[n] <= 'f'))) return false;
+    return n == 40 || n == 64;
+}
+
+const char* git_branch_ref(const char* repo, const char* name, char* out, u32 cap) {
+    if (!cap) return out;
+    out[0] = 0;
+    if (!name || strlen(name) >= cap) return out;
+    strcpy_s(out, cap, name);
+    if (!name[0] || name[0] == '-' || !strncmp(name, "refs/", 5) || full_sha(name)) return out;
+    // git's lookup order: refs/<n>, refs/tags/<n>, refs/heads/<n>, refs/remotes/<n>. Only when one of the first two
+    // exists does the branch need its full name (which also shows in git's merge message, so not always).
+    char cand[4][600];
+    static const char* const pre[4] = { "refs/", "refs/tags/", "refs/heads/", "refs/remotes/" };
+    u32 len[4];
+    for (u32 i = 0; i < 4; ++i) {
+        const int n = snprintf(cand[i], sizeof(cand[i]), "%s%s", pre[i], name);
+        if (n <= 0 || (u32)n >= sizeof(cand[i])) return out;
+        len[i] = (u32)n;
+    }
+    // Patterns match whole refs or prefixes up to a '/': only an exact line counts.
+    const char* args[] = { "for-each-ref", "--format=%(refname)", "--end-of-options", cand[0], cand[1], cand[2], cand[3] };
+    ProcResult r;
+    if (git_simple(repo, args, ARRAY_COUNT(args), &r)) {
+        bool found[4] = {};
+        const char* p = r.out.data;
+        const char* end = p + r.out.count;
+        while (p && p < end) {
+            const char* nl = (const char*)memchr(p, '\n', (size_t)(end - p));
+            const size_t l = (size_t)((nl ? nl : end) - p);
+            for (u32 i = 0; i < 4; ++i)
+                if (l == len[i] && !memcmp(p, cand[i], l)) found[i] = true;
+            p = nl ? nl + 1 : end;
+        }
+        const char* full = found[2] ? cand[2] : found[3] ? cand[3] : nullptr;
+        if (full && (found[0] || found[1]) && strlen(full) < cap) strcpy_s(out, cap, full);
+    }
+    proc_result_free(&r);
+    return out;
+}
+
 bool git_ahead_behind(const char* repo, const char* a, const char* b, u32* ahead, u32* behind, Err* err) {
     *ahead = *behind = 0;
     if (!a || !b || !a[0] || !b[0] || a[0] == '-' || b[0] == '-') {
+        err_set(err, "invalid revisions");
+        return false;
+    }
+    char fa[600], fb[600];
+    a = git_branch_ref(repo, a, fa, sizeof(fa));
+    b = git_branch_ref(repo, b, fb, sizeof(fb));
+    if (!a[0] || !b[0]) {
         err_set(err, "invalid revisions");
         return false;
     }
