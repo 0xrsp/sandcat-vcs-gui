@@ -20,6 +20,8 @@ bool update_busy();
 
 // Opens the update modal and starts a check ignoring skip_tag (or shows an in-progress download / ready update).
 void update_check_now();
+// Sets or clears (null / "") the skipped release tag in settings and libextupdate.
+void update_set_skip_tag(const char* tag);
 // Draws the update modal dialog when open (ui_draw).
 void update_draw_dialog();
 // Draws a dismissible banner when this run was launched by an update (updated_to).

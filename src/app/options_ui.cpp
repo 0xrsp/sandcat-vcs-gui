@@ -195,6 +195,11 @@ static void page_advanced() {
     char upd_info[256];
     update_status_summary(upd_info, sizeof(upd_info));
     if (upd_info[0]) hint_text(upd_info);
+    if (g_settings.update_skip_tag[0]) {
+        ImGui::TextColored(g_pal.on_surface_variant, "Skipped version: %s", g_settings.update_skip_tag);
+        ImGui::SameLine();
+        if (ImGui::TextLink("Clear")) update_set_skip_tag(nullptr);
+    }
     section_gap();
     label("Default folder for new and cloned repositories");
     bool browse = false;

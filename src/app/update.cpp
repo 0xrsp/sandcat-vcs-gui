@@ -231,6 +231,15 @@ void update_check_now() {
     extup_status(&s_st);
 }
 
+void update_set_skip_tag(const char* tag) {
+    strncpy_s(g_settings.update_skip_tag, tag ? tag : "", _TRUNCATE);
+    settings_dirty();
+    if (s_inited) {
+        extup_set_skip_tag(g_settings.update_skip_tag[0] ? g_settings.update_skip_tag : nullptr);
+        extup_status(&s_st);
+    }
+}
+
 void update_banners() {
     if (!s_updated_banner || !s_st.updated_to[0]) return;
     char text[160];
@@ -260,8 +269,6 @@ void update_status_summary(char* buf, u32 cap) {
         snprintf(buf, cap, "Update %s is available.", s_st.tag);
     else if (s_st.state == EXTUP_DISABLED && s_st.error[0])
         snprintf(buf, cap, "%s", s_st.error);
-    else if (g_settings.update_skip_tag[0])
-        snprintf(buf, cap, "Skipped version: %s", g_settings.update_skip_tag);
 }
 
 void update_draw_dialog() {
@@ -321,14 +328,11 @@ void update_draw_dialog() {
             static const char* const buttons[] = { "Later", "Skip version", "Update" };
             const i32 b = ui_modal_buttons(buttons, 3, 2, 0, true, false, 1u << 2);
             if (b == 1) {
-                strncpy_s(g_settings.update_skip_tag, s_st.tag, _TRUNCATE);
-                settings_dirty();
                 s_manual = false;
+                update_set_skip_tag(s_st.tag);
             } else if (b == 2) {
-                if (g_settings.update_skip_tag[0] && strcmp(g_settings.update_skip_tag, s_st.tag) == 0) {
-                    g_settings.update_skip_tag[0] = 0;
-                    settings_dirty();
-                }
+                if (g_settings.update_skip_tag[0] && strcmp(g_settings.update_skip_tag, s_st.tag) == 0)
+                    update_set_skip_tag(nullptr);
                 s_download_started = true;
                 s_cancelled_by_user = false;
                 extup_download();
