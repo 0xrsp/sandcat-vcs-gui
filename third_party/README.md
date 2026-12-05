@@ -3,7 +3,7 @@
 | Library | Version | Source | Files kept |
 |---|---|---|---|
 | Dear ImGui (MIT) | v1.93.1-docking (`144727f`) | https://github.com/ocornut/imgui | core sources + headers (no `imgui_demo.cpp`), `backends/imgui_impl_win32.*`, `backends/imgui_impl_dx11.*`, LICENSE.txt |
-| libzcomms | submodule (`dev`) | https://github.com/0xrsp/libzcomms | the whole repository (`add_subdirectory`, areas zc_core / zc_text / zc_fs / zc_os / zc_ui); its vendored ImGui is not used (ours is defined first) |
+| libzcomms | submodule (`9ef6e97`, branch `security-sync`: push it before this pin reaches `dev`) | https://github.com/0xrsp/libzcomms | the whole repository (`add_subdirectory`, areas zc_core / zc_text / zc_fs / zc_os / zc_ui); its vendored ImGui is not used (ours is defined first) |
 | Inter (font, SIL OFL 1.1) | 4.1 | https://github.com/rsms/inter/releases/tag/v4.1 | `Inter-Regular.ttf`, `Inter-Medium.ttf`, LICENSE.txt — embedded in the GUI exe via `src/app/gui.rc` |
 
 Both copied from `K:\source\peregrine-decomp\third_party` (same versions).
