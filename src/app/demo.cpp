@@ -290,7 +290,7 @@ static f32 demo_chips(f32 h, bool measure) {
     char checks[128];
     ghl_checks_summary(demo_checks(), checks, sizeof(checks));
     const char* account = "octocat";
-    const f32 gap = ui_px(6), total = chrome_chip_width(checks) + gap + chrome_chip_width(account);
+    const f32 gap = ui_px(11), total = chrome_chip_width(checks) + gap + chrome_chip_width(account);
     if (measure || s_no_repo) return s_no_repo ? chrome_chip_width(account) : total;
     const ImVec2 p = ImGui::GetCursorScreenPos();
     const bool open = ImGui::IsPopupOpen("##checks_pop");
@@ -299,8 +299,10 @@ static f32 demo_chips(f32 h, bool measure) {
         ImGui::OpenPopup("##checks_pop");
     }
     github_checks_popover(ImVec2(p.x + chrome_chip_width(checks), p.y + h + ui_px(4)), demo_checks(), "", false);
+    ImGui::SetCursorScreenPos(ImVec2(p.x + chrome_chip_width(checks) + floorf(gap * 0.5f), p.y));
+    chrome_chip_divider(h);
     ImGui::SetCursorScreenPos(ImVec2(p.x + chrome_chip_width(checks) + gap, p.y));
-    chrome_chip("##account", ICONX_USER, ui_col(g_pal.on_surface_variant), account, ui_col(g_pal.on_surface), h, false);
+    chrome_chip("##account", ICONX_USER, ui_col(g_pal.on_surface_variant), account, ui_col(g_pal.on_surface_variant), h, false);
     return total;
 }
 

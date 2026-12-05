@@ -2,6 +2,7 @@
 // a popover list, the branch's open pull request, create / view pull request, view on GitHub, the gh banners (missing,
 // not signed in, fork without upstream, fork behaviour) and the sign-in flow (gh auth login in its own console).
 #include "app/app.h"
+#include "app/avatar.h"
 #include "app/chrome.h"
 #include "app/github_logic.h"
 #include "app/icons.h"
@@ -271,11 +272,6 @@ void github_poll_frame() { s_pushed = github_poll(repo_snap(), gh_repo_ready());
 
 u64 github_pr_number() { return gh_repo_ready() && s_pull.found && s_pull_key[0] ? s_pull.number : 0; }
 
-static f32 chip_width(const char* text) { return chrome_chip_width(text); }
-static bool chip(const char* id, u8 icon, ImU32 icon_col, const char* text, ImU32 text_col, f32 h, bool open) {
-    return chrome_chip(id, icon, icon_col, text, text_col, h, open);
-}
-
 f32 github_checks_chip(f32 h, bool measure) {
     const RepoGitHub* gh = gh_repo_ready();
     if (!gh || !s_pushed || (!s_checks_have && !s_checks_loading)) return 0.0f;
@@ -284,15 +280,15 @@ f32 github_checks_chip(f32 h, bool measure) {
     if (!s_checks_have) snprintf(text, sizeof(text), "Checks...");
     else if (s_checks_error[0] && !s_checks.checks.count) snprintf(text, sizeof(text), "Checks unavailable");
     else ghl_checks_summary(&s_checks, text, sizeof(text));
-    if (measure) return chip_width(text);
+    const f32 w = chrome_chip_width(text);
+    if (measure) return w;
     const ImVec2 a = ImGui::GetCursorScreenPos();
     const u8 agg = s_checks_have ? s_checks.aggregate : GH_OUT_PENDING;
     const bool open = ImGui::IsPopupOpen("##checks_pop");
-    if (chip("##checks", ICON_CI, ui_col(outcome_color(agg)), text, ui_col(g_pal.on_surface_variant), h, open) || s_dev_checks_popup) {
+    if (chrome_chip("##checks", ICON_CI, ui_col(outcome_color(agg)), text, ui_col(g_pal.on_surface_variant), h, open) || s_dev_checks_popup) {
         s_dev_checks_popup = false;
         ImGui::OpenPopup("##checks_pop");
     }
-    const f32 w = chip_width(text);
     if (github_checks_popover(ImVec2(a.x + w, a.y + h + ui_px(4)), &s_checks, s_checks_error, s_checks_loading)) s_checks_key[0] = 0;
     return w;
 }
@@ -320,8 +316,10 @@ f32 github_account_chip(f32 h, bool measure) {
         snprintf(text, sizeof(text), "Sign in");
         col = g_pal.primary;
     }
-    if (measure) return chip_width(text);
-    if (chip("##account", ICONX_USER, ui_col(col), text, ui_col(acc ? g_pal.on_surface : col), h, false)) {
+    const ImTextureID pic = acc ? avatar_texture(host, text, chrome_avatar_px()) : ImTextureID_Invalid;
+    const f32 w = chrome_chip_width(text, pic != ImTextureID_Invalid);
+    if (measure) return w;
+    if (chrome_chip("##account", ICONX_USER, ui_col(col), text, ui_col(col), h, false, pic)) {
         if (!g_gh.ok) app_open_url("https://cli.github.com/");
         else if (auth && !acc) github_sign_in_open(host);
     }
@@ -330,7 +328,7 @@ f32 github_account_chip(f32 h, bool measure) {
         else if (acc) theme_tooltip("Signed in to %s as %s (GitHub CLI)", host, gh_auth_str(auth, acc->login));
         else if (auth) theme_tooltip("Not signed in to %s: click to sign in with the GitHub CLI", host);
     }
-    return chip_width(text);
+    return w;
 }
 
 const char* github_status_text(char* buf, u32 cap, bool* attention) {
