@@ -1,11 +1,11 @@
 #include "app/external.h"
 #include "app/settings.h"
 #include "zc/str.h"
-#include "core/pathsafe.h"
+#include "zc/appdirs.h"
+#include "zc/pathsafe.h"
 #include "zc/proc.h"
 #include <windows.h>
 #include <shellapi.h>
-#include <shlobj.h>
 #include <stdio.h>
 #include <string.h>
 #include <wchar.h>
@@ -63,21 +63,18 @@ static bool find_vscode(char* out, u32 cap) {
             }
         }
     }
-    const KNOWNFOLDERID* roots[] = { &FOLDERID_UserProgramFiles, &FOLDERID_ProgramFiles };
-    for (const KNOWNFOLDERID* id : roots) {
-        PWSTR root = nullptr;
-        if (SUCCEEDED(SHGetKnownFolderPath(*id, 0, nullptr, &root))) {
-            wchar_t exe[MAX_PATH * 2];
-            swprintf(exe, ARRAY_COUNT(exe), L"%s\\Microsoft VS Code\\Code.exe", root);
-            CoTaskMemFree(root);
-            if (GetFileAttributesW(exe) != INVALID_FILE_ATTRIBUTES) return utf8_from_wide(out, cap, exe) > 0;
-        }
+    const u8 roots[] = { KNOWN_USER_PROGRAM_FILES, KNOWN_PROGRAM_FILES };
+    for (u8 id : roots) {
+        char root[PATH_CAP], exe[PATH_CAP];
+        if (!known_folder(id, root, sizeof(root))) continue;
+        snprintf(exe, sizeof(exe), "%s\\Microsoft VS Code\\Code.exe", root);
+        if (path_is_file(exe)) return str_copy(out, cap, exe) + 1 < cap;
     }
     return false;
 }
 
 // Paths reaching an editor / Explorer / the shell come from repositories (file names, history entries): absolute,
-// no "..", streams or device names (core/pathsafe.h), so "repo\..\..\x" or "repo\a:evil.exe" never leave the tree.
+// no "..", streams or device names (zc/pathsafe.h), so "repo\..\..\x" or "repo\a:evil.exe" never leave the tree.
 static bool check_path(const char* path, Err* err) {
     if (path && path_abs_safe(path)) return true;
     err_set(err, "Refusing to open \"%s\": not a plain path inside a folder.", path ? path : "");

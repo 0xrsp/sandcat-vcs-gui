@@ -1,15 +1,16 @@
 #include "app/settings.h"
+#include "zc/appdirs.h"
+#include "zc/fileio.h"
 #include "zc/str.h"
 #include "imgui.h"
 #include "imgui_internal.h"
 #include <windows.h>
-#include <shlobj.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 Settings g_settings;
-static char s_path[MAX_PATH * 3];
+static char s_path[PATH_CAP];
 static bool s_disabled;
 
 static void defaults() {
@@ -26,35 +27,26 @@ static void defaults() {
     g_settings.auto_fetch_minutes = 30;
     g_settings.selected_repo = -1;
     // Default clone folder: %USERPROFILE%\Documents\GitHub (as GitHub Desktop).
-    PWSTR docs = nullptr;
-    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Documents, 0, nullptr, &docs))) {
-        char d8[MAX_PATH * 3];
-        utf8_from_wide(d8, sizeof(d8), docs);
-        snprintf(g_settings.clone_dir, sizeof(g_settings.clone_dir), "%s\\GitHub", d8);
-    }
-    CoTaskMemFree(docs);
+    char docs[PATH_CAP];
+    if (known_folder(KNOWN_DOCUMENTS, docs, sizeof(docs)))
+        snprintf(g_settings.clone_dir, sizeof(g_settings.clone_dir), "%s\\GitHub", docs);
 }
 
-// Portable when lw-gh-gui.ini sits next to the exe, else the roaming app data folder.
+// Portable when lw-gh-gui.ini sits next to the exe, else the roaming app data folder (next to the exe when that is
+// unknown).
 static void find_path(const wchar_t* override_path) {
-    wchar_t path[MAX_PATH];
+    s_path[0] = 0;
     if (override_path) {
-        wcsncpy_s(path, override_path, _TRUNCATE);
-    } else {
-        GetModuleFileNameW(nullptr, path, MAX_PATH);
-        wchar_t* slash = wcsrchr(path, L'\\');
-        if (slash) wcscpy_s(slash + 1, MAX_PATH - (slash + 1 - path), L"lw-gh-gui.ini");
-        if (GetFileAttributesW(path) == INVALID_FILE_ATTRIBUTES) {
-            PWSTR appdata = nullptr;
-            if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_RoamingAppData, 0, nullptr, &appdata))) {
-                swprintf(path, MAX_PATH, L"%s\\lw-gh-gui", appdata);
-                CreateDirectoryW(path, nullptr);
-                wcscat_s(path, L"\\lw-gh-gui.ini");
-            }
-            CoTaskMemFree(appdata);
-        }
+        utf8_from_wide(s_path, sizeof(s_path), override_path);
+        return;
     }
-    utf8_from_wide(s_path, sizeof(s_path), path);
+    AppIni ini;
+    if (app_ini_path("lw-gh-gui", "lw-gh-gui.ini", APPINI_PORTABLE_ANY | APPINI_CREATE_DIR, nullptr, nullptr, &ini)) {
+        str_copy(s_path, sizeof(s_path), ini.path);
+        return;
+    }
+    char dir[PATH_CAP];
+    if (!exe_dir(dir, sizeof(dir)) || !path_join(s_path, sizeof(s_path), dir, "lw-gh-gui.ini")) s_path[0] = 0;
 }
 
 // ---- ImGui settings handler: [LwGh][Settings], [LwGh][Repos] ----

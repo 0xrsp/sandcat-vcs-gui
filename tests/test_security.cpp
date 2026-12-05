@@ -3,7 +3,6 @@
 #include "app/changes_logic.h"
 #include "zc/str.h"
 #include "zc/json.h"
-#include "core/pathsafe.h"
 #include "zc/proc.h"
 #include "gh/auth.h"
 #include "gh/checks.h"
@@ -72,56 +71,6 @@ u32 rnd() {
 }
 
 }  // namespace
-
-TEST(test_sec_rel_paths, "security: repository-relative path rules") {
-    const char* good[] = { "a.txt", "dir/a.txt", "dir/sub/", "x y/z.md", "\xC3\xA4.txt", "[x].txt", "-rf", "a..b",
-                           ".gitignore", ".github/workflows/ci.yml", "console/x", "com10", "nul_file", "lpt" };
-    for (const char* p : good) CHECKF(path_rel_safe(p), "should accept %s", p);
-    const char* bad[] = { "", "/abs", "..", "../x", "a/../../x", "a/./b", ".", "a//b", "C:/x", "C:x", "a:stream",
-                          "file.txt:evil.exe", "a\\b", "..\\x", "con", "CON.txt", "nul", "Nul .txt", "dir/aux.c", "COM1",
-                          "lpt9.log", "com\xC2\xB9", "conin$", "CONOUT$", "con.d/x", "a.", "a ", "dir./x", "dir /x", ("a\x01" "b"),
-                          "a\tb", "a<b", "a>b", "a\"b", "a|b", "a?b", "a*b", ".git", ".git/config", "sub/.GIT/hooks/x",
-                          "GIT~1/config", "x/git~12" };
-    for (const char* p : bad) CHECKF(!path_rel_safe(p), "should refuse %s", p);
-    CHECK(!path_rel_safe(nullptr));
-}
-
-TEST(test_sec_abs_paths, "security: absolute path rules for Explorer / editor") {
-    const char* good[] = { "C:\\repo\\a.txt", "c:/repo/dir/", "C:\\", "\\\\server\\share\\repo\\x.txt", "D:\\a b\\c",
-                           "C:\\repo\\\\a.txt", "C:\\repo\\.git" };
-    for (const char* p : good) CHECKF(path_abs_safe(p), "should accept %s", p);
-    const char* bad[] = { "", "a.txt", "repo\\a.txt", "\\repo", "C:repo", "C:\\repo\\..\\..\\Windows\\notepad.exe",
-                          "C:\\repo\\.\\x", "C:\\repo\\a:evil.exe", "C:\\repo\\file.txt::$DATA", "\\\\?\\C:\\x",
-                          "\\\\.\\PhysicalDrive0", "\\\\.\\pipe\\x", "\\\\\\x", "C:\\repo\\con", "C:\\repo\\nul.txt",
-                          "C:\\repo\\a.exe.", "C:\\repo\\a.exe ", ("C:\\repo\\a\x01" "b"), "-r", "C:\\repo\\a|b" };
-    for (const char* p : bad) CHECKF(!path_abs_safe(p), "should refuse %s", p);
-    CHECK(!path_abs_safe(nullptr));
-}
-
-TEST(test_sec_open_types, "security: default-program types that would run") {
-    const char* runs[] = { "C:\\r\\a.exe", "C:\\r\\a.EXE", "C:\\r\\a.bat", "C:\\r\\a.cmd", "C:\\r\\a.js", "C:\\r\\a.vbs",
-                           "C:\\r\\a.ps1", "C:\\r\\a.lnk", "C:\\r\\a.url", "C:\\r\\a.hta", "C:\\r\\a.msi", "C:\\r\\a.scr",
-                           "C:\\r\\a.jar", "C:\\r\\a.py", "C:\\r\\a.reg", "C:\\r\\a.cpl", "C:\\r\\a.library-ms",
-                           "C:\\r\\a.settingcontent-ms", "C:\\r\\a.docm", "C:\\r\\a.iso", "C:\\r\\Makefile",
-                           "C:\\r\\noext", "C:\\r\\a.txt.", "C:\\r\\a.txt ", "C:\\r\\dir\\", "", "C:\\r\\a.png:x.exe" };
-    for (const char* p : runs) CHECKF(path_opens_as_program(p), "should refuse %s", p);
-    const char* opens[] = { "C:\\r\\a.txt", "C:\\r\\a.png", "C:\\r\\a.pdf", "C:\\r\\README.md", "C:\\r\\a.tar.gz",
-                            "C:\\r\\photo.JPG" };
-    for (const char* p : opens) CHECKF(!path_opens_as_program(p), "should open %s", p);
-}
-
-TEST(test_sec_urls, "security: URLs handed to the browser") {
-    const char* good[] = { "https://github.com/o/r", "http://example.com", "https://github.com/o/r/compare/main...o:a%22b?expand=1",
-                           "https://ghe.corp:8443/o/r/pull/1#x", "HTTPS://GitHub.com/o" };
-    for (const char* u : good) CHECKF(url_web_safe(u), "should accept %s", u);
-    const char* bad[] = { "", "file:///C:/Windows/System32/calc.exe", "javascript:alert(1)", "ms-settings:", "C:\\x.exe",
-                          "\\\\server\\share\\x.exe", "https://", "https:///x", "https://a.com/\" --flag", "https://a b.com",
-                          "https://a.com/\tx", "https://a.com/\nx", "https://a.com/<x>", "https://a.com/x|y", "https://a.com/`x`",
-                          "https://a.com/^x", "https://a.com/{x}", "https://a.com/\\..\\x", "https://a.com/\xC3\xA4",
-                          "ftp://a.com/x", "http:/a.com", "https://-flag", "search-ms:query=x", "https://@evil" };
-    for (const char* u : bad) CHECKF(!url_web_safe(u), "should refuse %s", u);
-    CHECK(!url_web_safe(nullptr));
-}
 
 TEST(test_sec_git_args, "security: git URL / argument / credential host checks") {
     CHECK(git_url_ok("https://github.com/o/r.git"));

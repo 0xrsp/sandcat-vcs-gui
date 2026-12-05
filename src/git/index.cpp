@@ -1,6 +1,6 @@
 #include "git/index.h"
 #include "zc/str.h"
-#include "core/pathsafe.h"
+#include "zc/pathsafe.h"
 #include "git/git.h"
 #include <windows.h>
 #include <shellapi.h>

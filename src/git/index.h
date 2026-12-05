@@ -55,7 +55,7 @@ bool git_recycle_paths(const char* repo, const char* const* paths, u32 count, Er
 bool git_recycle_paths_ex(const char* repo, const char* const* paths, u32 count, void* owner_hwnd, Vec<u32>* not_recycled,
                           Err* err);
 // repo\rel as a UTF-16 path for deleting / writing / opening a working-tree entry, or false (err says why) when rel
-// isn't a safe working-tree path (core/pathsafe.h path_rel_safe: no "..", drives, streams, device names, .git, ...),
+// isn't a safe working-tree path (zc/pathsafe.h path_rel_safe: no "..", drives, streams, device names, .git, ...),
 // doesn't fit, or a folder between the repository root and the entry is a junction / symlink / file. The entry
 // itself may be a link. A trailing '/' (folder entry) is dropped. "Link" = a name-surrogate reparse point (symlink,
 // junction, WSL symlink, ...); OneDrive placeholders and compressed / deduplicated entries are ordinary.
