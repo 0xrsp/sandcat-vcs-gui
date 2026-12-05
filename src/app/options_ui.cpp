@@ -6,6 +6,8 @@
 #include "app/modal.h"
 #include "app/settings.h"
 #include "app/ui.h"
+#include "app/update.h"
+#include "app/version.h"
 #include "app/views.h"
 #include "app/widgets.h"
 #include "gh/gh.h"
@@ -181,6 +183,24 @@ static void page_advanced() {
     ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted(g_settings.auto_fetch_minutes ? "minutes" : "minutes (off)");
     section_gap();
+    label("Updates");
+    if (ImGui::Checkbox("Check for updates on startup", &g_settings.check_updates)) settings_dirty();
+    if (ImGui::Button("Check for updates")) {
+        s_open = false;
+        update_check_now();
+    }
+    ImGui::SameLine();
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextColored(g_pal.on_surface_variant, "Version " LW_VERSION_STR);
+    char upd_info[256];
+    update_status_summary(upd_info, sizeof(upd_info));
+    if (upd_info[0]) hint_text(upd_info);
+    if (g_settings.update_skip_tag[0]) {
+        ImGui::TextColored(g_pal.on_surface_variant, "Skipped version: %s", g_settings.update_skip_tag);
+        ImGui::SameLine();
+        if (ImGui::TextLink("Clear")) update_set_skip_tag(nullptr);
+    }
+    section_gap();
     label("Default folder for new and cloned repositories");
     bool browse = false;
     if (path_field("clone", "Folder", g_settings.clone_dir, sizeof(g_settings.clone_dir), &browse)) settings_dirty();
@@ -194,7 +214,7 @@ static void page_advanced() {
 void options_draw() {
     if (!ui_modal_begin("##options", "Options", &s_open, ui_px(620))) return;
     static const char* const pages[] = { "Integrations", "Git", "Appearance", "Diffs", "Prompts", "Advanced" };
-    const f32 h = ui_px(270), nav_w = ui_px(130);
+    const f32 h = ui_px(310), nav_w = ui_px(130);
     ImGui::BeginChild("##nav", ImVec2(nav_w, h));
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const f32 rh = theme_row_height() + ui_px(2);

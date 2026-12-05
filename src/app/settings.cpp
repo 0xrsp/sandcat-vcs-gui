@@ -27,6 +27,7 @@ static void defaults() {
     g_settings.confirm_discard = true;
     g_settings.confirm_force_push = true;
     g_settings.auto_fetch_minutes = 30;
+    g_settings.check_updates = true;
     g_settings.selected_repo = -1;
     // Default clone folder: %USERPROFILE%\Documents\GitHub (as GitHub Desktop).
     char docs[PATH_CAP];
@@ -119,7 +120,9 @@ static void read_line(ImGuiContext*, ImGuiSettingsHandler*, void* entry, const c
     else if (key("AutoFetchMinutes")) {
         const int t = atoi(v);
         g_settings.auto_fetch_minutes = t >= 0 && t <= 24 * 60 ? (u32)t : 30;
-    } else if (key("SelectedRepo")) g_settings.selected_repo = atoi(v);
+    } else if (key("CheckUpdates")) g_settings.check_updates = atoi(v) != 0;
+    else if (key("UpdateSkipTag")) strncpy_s(g_settings.update_skip_tag, v, _TRUNCATE);
+    else if (key("SelectedRepo")) g_settings.selected_repo = atoi(v);
     else if (key("CloneDir")) strncpy_s(g_settings.clone_dir, v, _TRUNCATE);
 }
 
@@ -155,6 +158,7 @@ static void write_all(ImGuiContext*, ImGuiSettingsHandler* h, ImGuiTextBuffer* o
                  s.diff_tab_size);
     out->appendf("ConfirmDiscard=%d\nConfirmForcePush=%d\n", s.confirm_discard ? 1 : 0, s.confirm_force_push ? 1 : 0);
     out->appendf("AutoFetchMinutes=%u\n", s.auto_fetch_minutes);
+    out->appendf("CheckUpdates=%d\nUpdateSkipTag=%s\n", s.check_updates ? 1 : 0, ini_value(s.update_skip_tag));
     out->appendf("SelectedRepo=%d\n", s.selected_repo);
     out->appendf("CloneDir=%s\n", ini_value(s.clone_dir));
     out->append("\n");

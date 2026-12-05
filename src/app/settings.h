@@ -35,6 +35,8 @@ struct Settings {
     bool confirm_discard;       // ask before discarding changes
     bool confirm_force_push;
     u32 auto_fetch_minutes;     // background fetch interval, 0 = off
+    bool check_updates;         // check for updates on startup (libextupdate)
+    char update_skip_tag[64];   // release tag the user chose to skip ("" = none)
     // Repositories
     RepoEntry repos[REPOS_MAX];
     u32 repo_count;

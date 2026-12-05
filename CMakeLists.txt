@@ -41,6 +41,9 @@ target_link_libraries(imgui PRIVATE lw_flags)
 # `imgui` target so zc_ui builds against it (same defines, no IMGUI_USE_WCHAR32).
 add_subdirectory(third_party/libzcomms EXCLUDE_FROM_ALL)
 
+# libextupdate (git submodule third_party/libextupdate): self-update from GitHub releases (GUI only; reuses libzcomms).
+add_subdirectory(third_party/libextupdate EXCLUDE_FROM_ALL)
+
 # Core: everything that isn't UI (shared by GUI, CLI and tests). Each area is one directory under src/, picked up by
 # glob so parallel work on different areas never touches this file (docs/DESIGN.md §5).
 set(LW_CORE_DIRS core git gh)
@@ -72,7 +75,7 @@ set_source_files_properties(src/cli/app.rc PROPERTIES OBJECT_DEPENDS "${CMAKE_SO
 # GUI: every src/app/*.cpp.
 file(GLOB LW_GUI_SRC CONFIGURE_DEPENDS src/app/*.cpp)
 add_executable(lw-gh-gui WIN32 ${LW_GUI_SRC} src/app/gui.rc)
-target_link_libraries(lw-gh-gui PRIVATE lw_core zc_ui zc_net imgui lw_flags lw_warnings d3d11 dxgi dwmapi comdlg32 shell32 ole32 uuid)
+target_link_libraries(lw-gh-gui PRIVATE lw_core zc_ui zc_net extupdate imgui lw_flags lw_warnings d3d11 dxgi dwmapi comdlg32 shell32 ole32 uuid)
 target_link_options(lw-gh-gui PRIVATE /MANIFEST:NO)
 set_target_properties(lw-gh-gui PROPERTIES OUTPUT_NAME sandcat)    # the app is called Sandcat (window, About, exe)
 
