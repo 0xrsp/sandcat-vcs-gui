@@ -2,7 +2,7 @@
 // End-to-end GUI tests (tests/test_e2e*.cpp): start build/<preset>/lw-gh-gui.exe on a temp repository with a --script
 // (app/dev_script.h), wait for it to exit, then check the repository with git and the final state JSON.
 #include "test.h"
-#include "core/json.h"
+#include "zc/json.h"
 
 struct E2eRun {
     int exit_code;

@@ -3,7 +3,7 @@
 // (unprivileged symlinks); without it those cases are skipped and only the junction cases run.
 #include "test.h"
 #include "app/toolbar_logic.h"
-#include "core/file.h"
+#include "zc/str.h"
 #include "git/diff.h"
 #include "git/index.h"
 #include "git/status.h"

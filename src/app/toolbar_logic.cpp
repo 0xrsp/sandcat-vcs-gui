@@ -1,5 +1,5 @@
 #include "app/toolbar_logic.h"
-#include "core/file.h"
+#include "zc/str.h"
 #include "git/commit.h"
 #include "git/config.h"
 #include "git/index.h"

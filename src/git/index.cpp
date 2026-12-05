@@ -1,5 +1,5 @@
 #include "git/index.h"
-#include "core/file.h"
+#include "zc/str.h"
 #include "core/pathsafe.h"
 #include "git/git.h"
 #include <windows.h>

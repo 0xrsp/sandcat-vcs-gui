@@ -14,7 +14,7 @@
 #include "app/version.h"
 #include "app/views.h"
 #include "app/widgets.h"
-#include "core/file.h"
+#include "zc/str.h"
 #include "gh/gh.h"
 #include "git/git.h"
 #include "imgui.h"

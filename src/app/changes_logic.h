@@ -7,7 +7,7 @@
 // reloaded with a different content hash, the selection is carried over line by line (removed lines by old line
 // number + text, added lines by text + occurrence), and the commit re-diffs every partially selected file on the
 // worker and refuses (ChgCommitResult.stale) when it no longer matches, so stale line indices never stage wrong lines.
-#include "core/hashmap.h"
+#include "zc/hashmap.h"
 #include "git/commit.h"
 #include "git/index.h"
 #include "git/progress.h"

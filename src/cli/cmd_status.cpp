@@ -1,6 +1,6 @@
 // CLI: status (porcelain v2, with conflict kinds and marker counts).
 #include "cli/cli.h"
-#include "core/json.h"
+#include "zc/json.h"
 #include "git/status.h"
 #include <stdio.h>
 

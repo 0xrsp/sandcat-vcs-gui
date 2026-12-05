@@ -1,5 +1,5 @@
 #include "gh/pulls.h"
-#include "core/json.h"
+#include "zc/json.h"
 #include "gh/gh.h"
 #include "gh/remote_url.h"
 #include <stdio.h>

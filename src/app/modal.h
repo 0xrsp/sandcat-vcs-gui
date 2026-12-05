@@ -8,7 +8,7 @@
 //         if (ui_modal_buttons(buttons, 2, 1, 0, true, true) == 1) discard();
 //         ui_modal_end();
 //     }
-#include "core/types.h"
+#include "zc/types.h"
 
 // Opens the popup while *open is set (and closes it when the caller clears *open). True while visible: draw the
 // body, the buttons, then ui_modal_end. The x button and Esc clear *open.

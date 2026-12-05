@@ -3,7 +3,7 @@
 // navigation (repositories, branches, remotes, tags, stashes) | Changes / History lists | content (banners on top) -
 // and a status bar. The regions are filled through a table of view functions: g_views (views.h, the real views) or
 // the demo's.
-#include "core/types.h"
+#include "zc/types.h"
 #include "imgui.h"
 
 struct ViewTable {

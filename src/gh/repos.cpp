@@ -1,6 +1,6 @@
 #include "gh/repos.h"
-#include "core/json.h"
-#include "core/timer.h"
+#include "zc/json.h"
+#include "zc/timer.h"
 #include "gh/gh.h"
 #include "gh/remote_url.h"
 #include <windows.h>

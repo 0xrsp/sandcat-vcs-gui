@@ -3,7 +3,7 @@
 // Cascadia Mono, 1 px outlined controls, small radii. One static table in theme.cpp; each row maps its colors onto
 // the palette roles below. Diff colors (g_diffc) and file status badge colors (g_badge) are derived from the same
 // rows, so both themes color diffs consistently.
-#include "core/types.h"
+#include "zc/types.h"
 #include "imgui.h"
 
 struct ThemeFonts {

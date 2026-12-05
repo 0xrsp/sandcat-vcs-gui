@@ -4,7 +4,7 @@
 // Each area has its own file + header (status, log, refs, diff, index, commit, branch, merge, stash, remote, ...);
 // they all run git through git_run, which adds the fixed environment and options below.
 #include "core/err.h"
-#include "core/proc.h"
+#include "zc/proc.h"
 
 constexpr u32 GIT_MIN_MAJOR = 2, GIT_MIN_MINOR = 35;    // porcelain v2 + --no-optional-locks + `git switch`
 

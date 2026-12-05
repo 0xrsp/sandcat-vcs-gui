@@ -1,8 +1,8 @@
 #include "app/external.h"
 #include "app/settings.h"
-#include "core/file.h"
+#include "zc/str.h"
 #include "core/pathsafe.h"
-#include "core/proc.h"
+#include "zc/proc.h"
 #include <windows.h>
 #include <shellapi.h>
 #include <shlobj.h>
@@ -10,49 +10,10 @@
 #include <string.h>
 #include <wchar.h>
 
-u32 ext_split_command(const char* cmdline, const char* path, bool append_path, char* buf, u32 buf_cap, const char** out,
-                      u32 out_cap) {
-    static wchar_t wline[4096];
-    if (!cmdline || !cmdline[0] || !wide_from_utf8(wline, ARRAY_COUNT(wline), cmdline)) return 0;
-    int argc = 0;
-    wchar_t** argv = CommandLineToArgvW(wline, &argc);
-    if (!argv) return 0;
-    u32 n = 0, used = 0;
-    bool mentioned = false, overflow = false;
-    auto put = [&](const char* s, u32 len) {
-        if (used + len >= buf_cap) { overflow = true; return; }
-        memcpy(buf + used, s, len);
-        used += len;
-    };
-    for (int i = 0; i < argc && n + 1 < out_cap && !overflow; ++i) {
-        char arg[2048];
-        if (!utf8_from_wide(arg, sizeof(arg), argv[i]) && argv[i][0]) continue;
-        out[n++] = buf + used;
-        for (const char* p = arg; *p && !overflow;) {
-            const char* hit = strstr(p, "{path}");
-            if (!hit) { put(p, (u32)strlen(p)); break; }
-            put(p, (u32)(hit - p));
-            if (path) put(path, (u32)strlen(path));
-            mentioned = true;
-            p = hit + 6;
-        }
-        put("", 1);
-    }
-    LocalFree(argv);
-    if (!overflow && append_path && !mentioned && path && n && n < out_cap) {
-        out[n++] = buf + used;
-        put(path, (u32)strlen(path) + 1);
-    }
-    return overflow ? 0 : n;
-}
-
 // Console programs (vim, a shell) get their own console; GUI programs need none.
 static bool is_console_exe(const char* exe) {
     char full[MAX_PATH * 3];
-    wchar_t w[MAX_PATH * 2];
-    if (!proc_find_exe(exe, full, sizeof(full)) || !wide_from_utf8(w, ARRAY_COUNT(w), full)) return false;
-    const DWORD_PTR r = SHGetFileInfoW(w, 0, nullptr, 0, SHGFI_EXETYPE);
-    return LOWORD(r) == 0x4550 && HIWORD(r) == 0;      // "PE", no subsystem version = console
+    return proc_find_exe(exe, full, sizeof(full)) && shell_exe_is_console(full);
 }
 
 static bool spawn(const char* exe, const char* const* args, u32 n, const char* cwd, bool console, Err* err) {
@@ -130,19 +91,10 @@ static bool is_dir(const char* path) {
     return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_DIRECTORY);
 }
 
-// Explorer on a folder ("explore" only ever browses; "open" on a name could pick a program).
-static bool explore(const char* dir) {
-    wchar_t w[MAX_PATH * 4];
-    if (!wide_from_utf8(w, ARRAY_COUNT(w), dir)) return false;
-    for (wchar_t* p = w; *p; ++p)
-        if (*p == L'/') *p = L'\\';
-    return (INT_PTR)ShellExecuteW(nullptr, L"explore", w, nullptr, nullptr, SW_SHOWNORMAL) > 32;
-}
-
 bool ext_open_default(const char* path, Err* err) {
     if (!check_path(path, err)) return false;
     if (is_dir(path)) {
-        if (explore(path)) return true;
+        if (shell_explore(path)) return true;
         err_set(err, "Explorer could not open \"%s\".", path);
         return false;
     }
@@ -219,26 +171,9 @@ bool ext_open_shell(const char* dir, Err* err) {
 
 bool ext_show_in_explorer(const char* path, Err* err) {
     if (!check_path(path, err)) return false;
-    wchar_t w[MAX_PATH * 2];
-    if (!wide_from_utf8(w, ARRAY_COUNT(w), path)) { err_set(err, "Bad path"); return false; }
-    for (wchar_t* p = w; *p; ++p)
-        if (*p == L'/') *p = L'\\';
-    const DWORD attr = GetFileAttributesW(w);
-    if (attr == INVALID_FILE_ATTRIBUTES) {
-        err_set(err, "\"%s\" does not exist.", path);
-        return false;
-    }
-    if (attr & FILE_ATTRIBUTE_DIRECTORY) {
-        if (explore(path)) return true;
-    } else {
-        PIDLIST_ABSOLUTE pidl = nullptr;
-        if (SUCCEEDED(SHParseDisplayName(w, nullptr, &pidl, 0, nullptr))) {
-            const HRESULT hr = SHOpenFolderAndSelectItems(pidl, 0, nullptr, 0);
-            CoTaskMemFree(pidl);
-            if (SUCCEEDED(hr)) return true;
-        }
-    }
-    err_set(err, "Explorer could not open \"%s\".", path);
+    char e[sizeof(err->msg)];
+    if (shell_select_in_folder(path, e, sizeof(e))) return true;
+    err_set(err, "%s", e);
     return false;
 }
 

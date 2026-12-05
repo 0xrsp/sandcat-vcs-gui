@@ -8,7 +8,7 @@
 // uploaded as D3D11 textures on the UI thread. One image pair is cached: the one on screen.
 // Repository bytes are untrusted: each file goes only to the Windows built-in decoder of the format its extension
 // names (no format sniffing, no installed third-party / Store codecs such as WebP, HEIF or camera RAW).
-#include "core/types.h"
+#include "zc/types.h"
 #include "imgui.h"
 
 // Where the two versions come from. Strings are copied by image_diff_draw when they change.

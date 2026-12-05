@@ -3,7 +3,7 @@
 // [LwGh][Settings] (theme, tools, view options, window placement) and [LwGh][Repos] (the repository list).
 // File: lw-gh-gui.ini next to the exe when that file exists (portable), else %APPDATA%\lw-gh-gui\lw-gh-gui.ini.
 // Dev runs (--ini <path>) use that file; --no-ini uses none, so scripted tests never touch the user's settings.
-#include "core/types.h"
+#include "zc/types.h"
 
 constexpr u32 REPOS_MAX = 512;
 

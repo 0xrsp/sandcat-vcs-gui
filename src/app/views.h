@@ -17,7 +17,7 @@
 //
 // Views draw into the current window region they are given (ImGui::GetContentRegionAvail()); they read the
 // repository snapshot (app/repo.h, Phase 1 E step 10) and their own UI state, and start tasks (app/tasks.h) for work.
-#include "core/types.h"
+#include "zc/types.h"
 #include "imgui.h"
 
 // ---- toolbar.cpp ----

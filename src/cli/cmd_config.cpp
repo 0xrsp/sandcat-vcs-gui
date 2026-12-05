@@ -1,6 +1,6 @@
 // CLI: config (get / set / unset / identity) and remotes.
 #include "cli/cli.h"
-#include "core/json.h"
+#include "zc/json.h"
 #include "git/config.h"
 #include <stdio.h>
 #include <string.h>

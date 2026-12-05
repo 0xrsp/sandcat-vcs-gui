@@ -1,5 +1,5 @@
 #include "app/changes_logic.h"
-#include "core/file.h"
+#include "zc/str.h"
 #include "git/config.h"
 #include "git/log.h"
 #include <windows.h>

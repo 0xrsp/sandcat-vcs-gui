@@ -3,7 +3,7 @@
 // output of `gh auth status`, parsed best-effort), sign-in through `gh auth login --web` in a visible console, and the git
 // credential override for remotes on hosts gh is signed in to. No token is ever requested (no --show-token).
 #include "core/err.h"
-#include "core/vec.h"
+#include "zc/vec.h"
 #include <atomic>
 
 enum GhAuthState : u8 { GH_AUTH_OK, GH_AUTH_ERROR, GH_AUTH_TIMEOUT };

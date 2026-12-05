@@ -4,7 +4,7 @@
 #include "app/dev_script.h"
 #include "app/icons.h"
 #include "app/settings.h"
-#include "core/vec.h"
+#include "zc/vec.h"
 #include "imgui_internal.h"
 #include <math.h>
 #include <stdio.h>

@@ -2,7 +2,7 @@
 // Filterable, grouped list for picker popups (repositories, branches): a text filter on top, section headers
 // ("Recent", "Other branches"), keyboard Up / Down / PageUp / PageDown, Enter picks, Esc closes the popup. Draw it
 // inside an open popup (BeginPopup); items come from a callback and must be ordered by section.
-#include "core/vec.h"
+#include "zc/vec.h"
 #include "imgui.h"
 
 struct FilterListItem {

@@ -11,7 +11,7 @@
 #include "app/tasks.h"
 #include "app/toolbar_ui.h"
 #include "app/widgets.h"
-#include "core/file.h"
+#include "zc/str.h"
 #include "gh/gh.h"
 #include <windows.h>
 #include <math.h>

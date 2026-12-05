@@ -9,9 +9,9 @@
 #include "app/tasks.h"
 #include "app/ui.h"
 #include "app/views.h"
-#include "core/file.h"
-#include "core/timer.h"
-#include "core/vec.h"
+#include "zc/str.h"
+#include "zc/timer.h"
+#include "zc/vec.h"
 #include "imgui.h"
 #include "imgui_internal.h"
 #include <windows.h>

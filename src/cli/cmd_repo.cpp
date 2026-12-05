@@ -1,6 +1,6 @@
 // CLI: repo (open / check a path), init, state (in-progress operation).
 #include "cli/cli.h"
-#include "core/json.h"
+#include "zc/json.h"
 #include "git/repo.h"
 #include <stdio.h>
 

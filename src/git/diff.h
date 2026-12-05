@@ -4,7 +4,7 @@
 // Runners: `git diff --no-ext-diff --no-textconv --patch [-w] [-U<n>] [-M] <revs> -- <paths>` (working tree vs HEAD,
 // untracked via `--no-index -- NUL <path>`, commit vs first parent, any two revs) and `git cat-file blob` for raw bytes.
 #include "core/err.h"
-#include "core/vec.h"
+#include "zc/vec.h"
 
 enum DiffLineKind : u8 {
     DL_CONTEXT,         // " text"

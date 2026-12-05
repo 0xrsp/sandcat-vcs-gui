@@ -7,7 +7,7 @@
 //   fork                                    POST repos/{owner}/{name}/forks  {organization?}, then GET the fork until it exists
 // Every field of GitHub's JSON may be missing / null / of the wrong type: such fields come back empty / false.
 #include "core/err.h"
-#include "core/vec.h"
+#include "zc/vec.h"
 #include <atomic>
 
 // ---- list (flat table) ----

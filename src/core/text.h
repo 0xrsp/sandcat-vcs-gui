@@ -5,7 +5,7 @@
 //  - string lists: a string table plus the offsets of its items;
 //  - byte builders: append to a Vec<char> that stays NUL-terminated (count excludes the NUL);
 //  - bounded copies into fixed buffers that never cut a UTF-8 sequence, and a bounded file read.
-#include "core/vec.h"
+#include "zc/vec.h"
 
 // ---- string tables ----
 

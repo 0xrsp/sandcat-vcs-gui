@@ -1,6 +1,6 @@
 #pragma once
 // App-wide UI state and services shared by the views (ui.cpp owns them).
-#include "core/types.h"
+#include "zc/types.h"
 
 enum AppTab : u8 { TAB_CHANGES, TAB_HISTORY };
 

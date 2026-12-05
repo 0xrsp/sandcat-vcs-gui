@@ -1,5 +1,5 @@
 #include "core/pathsafe.h"
-#include "core/file.h"
+#include "zc/str.h"
 #include <windows.h>
 #include <shlwapi.h>
 #include <string.h>

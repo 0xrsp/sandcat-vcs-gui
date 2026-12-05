@@ -2,7 +2,7 @@
 // History / compare logic without ImGui: the paged commit list model, the git work behind the History tab's task
 // bodies (pages, search, commit / stash details, file diffs) and the commit context-menu operations. Compiled into
 // lw-gh-tests by cmake/tests_history.cmake (tests/test_history_logic.cpp).
-#include "core/hashmap.h"
+#include "zc/hashmap.h"
 #include "git/diff.h"
 #include "git/log.h"
 #include "git/progress.h"

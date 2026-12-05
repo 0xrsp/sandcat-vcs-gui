@@ -6,7 +6,7 @@
 //
 // Isolation: main() points GIT_CONFIG_GLOBAL at an empty file in the test temp dir, sets GIT_CONFIG_NOSYSTEM=1 and a
 // fixed author / committer identity + dates, so the user's git config never affects (or is touched by) a test.
-#include "core/vec.h"
+#include "zc/vec.h"
 #include <atomic>
 
 extern std::atomic<u32> g_checks, g_failures;      // CHECK may run on a test's worker threads

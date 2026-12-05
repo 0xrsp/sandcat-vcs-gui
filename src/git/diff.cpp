@@ -1,5 +1,5 @@
 #include "git/diff.h"
-#include "core/file.h"
+#include "zc/str.h"
 #include "core/text.h"
 #include "git/git.h"
 #include "git/index.h"

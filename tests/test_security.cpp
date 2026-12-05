@@ -1,10 +1,10 @@
 // Regression tests of the security review (docs/SECURITY.md): hostile names, paths, URLs, environments and outputs.
 #include "test.h"
 #include "app/changes_logic.h"
-#include "core/file.h"
-#include "core/json.h"
+#include "zc/str.h"
+#include "zc/json.h"
 #include "core/pathsafe.h"
-#include "core/proc.h"
+#include "zc/proc.h"
 #include "gh/auth.h"
 #include "gh/checks.h"
 #include "gh/gh.h"

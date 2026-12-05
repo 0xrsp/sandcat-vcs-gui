@@ -1,6 +1,6 @@
 // CLI: branches (local + remote, tracking, default, recent), tags, ahead-behind.
 #include "cli/cli.h"
-#include "core/json.h"
+#include "zc/json.h"
 #include "git/refs.h"
 #include <stdio.h>
 #include <stdlib.h>

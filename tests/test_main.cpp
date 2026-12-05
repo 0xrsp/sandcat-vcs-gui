@@ -5,8 +5,8 @@
 //   -v       a line per test (+ the slowest ones); -k keeps the temp repositories; -l lists the labels
 //   --one L  (internal) child of a parallel run: runs the test labelled exactly L
 #include "test.h"
-#include "core/file.h"
-#include "core/timer.h"
+#include "zc/str.h"
+#include "zc/timer.h"
 #include "git/git.h"
 #include <windows.h>
 #include <stdarg.h>

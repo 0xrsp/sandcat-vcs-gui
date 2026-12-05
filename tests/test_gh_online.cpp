@@ -1,7 +1,7 @@
 // Live, read-only GitHub calls through the installed gh (GET requests only; nothing is created, forked, starred or
 // modified). Run only with LWGH_ONLINE=1 and a signed-in gh; otherwise they print a skip note.
 #include "test.h"
-#include "core/json.h"
+#include "zc/json.h"
 #include "gh/auth.h"
 #include "gh/checks.h"
 #include "gh/gh.h"

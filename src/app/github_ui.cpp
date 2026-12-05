@@ -10,7 +10,7 @@
 #include "app/toolbar_ui.h"
 #include "app/views.h"
 #include "app/widgets.h"
-#include "core/timer.h"
+#include "zc/timer.h"
 #include "gh/gh.h"
 #include "gh/pulls.h"
 #include <math.h>

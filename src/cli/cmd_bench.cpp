@@ -3,7 +3,7 @@
 #include "app/history_logic.h"
 #include "app/repo_logic.h"
 #include "cli/cli.h"
-#include "core/timer.h"
+#include "zc/timer.h"
 #include "git/config.h"
 #include "git/diff.h"
 #include "git/log.h"

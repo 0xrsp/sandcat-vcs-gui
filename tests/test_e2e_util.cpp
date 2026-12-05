@@ -1,7 +1,7 @@
 // Helpers of the end-to-end GUI tests (e2e.h).
 #include "e2e.h"
-#include "core/file.h"
-#include "core/proc.h"
+#include "zc/str.h"
+#include "zc/proc.h"
 #include <windows.h>
 #include <atomic>
 #include <stdio.h>

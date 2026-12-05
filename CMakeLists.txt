@@ -37,6 +37,10 @@ target_compile_definitions(imgui PUBLIC IMGUI_DISABLE_OBSOLETE_FUNCTIONS IMGUI_D
 target_compile_options(imgui PRIVATE /W0)
 target_link_libraries(imgui PRIVATE lw_flags)
 
+# libzcomms (git submodule third_party/libzcomms): the shared core / fs / os / ui code (zc/*.h). Added after our
+# `imgui` target so zc_ui builds against it (same defines, no IMGUI_USE_WCHAR32).
+add_subdirectory(third_party/libzcomms EXCLUDE_FROM_ALL)
+
 # Core: everything that isn't UI (shared by GUI, CLI and tests). Each area is one directory under src/, picked up by
 # glob so parallel work on different areas never touches this file (docs/DESIGN.md §5).
 set(LW_CORE_DIRS core git gh)
@@ -47,7 +51,7 @@ endforeach()
 file(GLOB_RECURSE LW_CORE_SRC CONFIGURE_DEPENDS ${LW_CORE_GLOBS})
 add_library(lw_core STATIC ${LW_CORE_SRC})
 target_include_directories(lw_core PUBLIC src)
-target_link_libraries(lw_core PUBLIC lw_flags PRIVATE lw_warnings)
+target_link_libraries(lw_core PUBLIC lw_flags zc_core zc_fs zc_os PRIVATE lw_warnings)
 
 # CLI commands (src/cli/cmd_*.cpp) self-register with CLI_CMD; a static library linked with /WHOLEARCHIVE keeps them.
 file(GLOB LW_CLI_CMD_SRC CONFIGURE_DEPENDS src/cli/cmd_*.cpp src/cli/cli.cpp)

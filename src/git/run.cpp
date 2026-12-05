@@ -117,6 +117,7 @@ bool git_run(const GitRun* g, ProcResult* r) {
     o.cancel = g->cancel;
     o.timeout_ms = g->timeout_ms;
     o.max_stdout = g->max_stdout;
+    o.flags = PROC_BREAKAWAY_OK | PROC_JOB_OPTIONAL;     // git fsmonitor daemons may leave the tree
     const bool ok = proc_run(&o, r);
     free(args);
     free(env);

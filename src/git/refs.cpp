@@ -1,5 +1,5 @@
 #include "git/refs.h"
-#include "core/hashmap.h"
+#include "zc/hashmap.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

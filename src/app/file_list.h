@@ -3,7 +3,7 @@
 // and an "N changed files" header checkbox, dim directory + bright file name, status badge at the right, selection
 // with the mouse and Up / Down / Home / End / PageUp / PageDown, Space toggles the selected row's checkbox, a context
 // menu hook. Rows come from a callback, so the caller's flat tables are read in place (only visible rows are asked).
-#include "core/types.h"
+#include "zc/types.h"
 #include "imgui.h"
 
 struct FileListItem {

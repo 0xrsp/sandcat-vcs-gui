@@ -6,7 +6,7 @@
 //   identity check  `git config --get-regexp` for user / author / committer name + email (+ GIT_AUTHOR_* env)
 // The index content is prepared beforehand (git/index.h git_index_prepare_commit).
 #include "core/err.h"
-#include "core/vec.h"
+#include "zc/vec.h"
 #include "git/config.h"
 
 struct GitCommitOpts {

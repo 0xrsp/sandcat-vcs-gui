@@ -1,6 +1,6 @@
 #include "app/repo_logic.h"
-#include "core/file.h"
-#include "core/timer.h"
+#include "zc/str.h"
+#include "zc/timer.h"
 #include "git/log.h"
 #include <windows.h>
 #include <ctype.h>

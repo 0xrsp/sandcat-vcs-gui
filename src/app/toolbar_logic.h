@@ -5,7 +5,7 @@
 // tests (tests/test_toolbar_logic.cpp) call them directly on temp repositories with local bare remotes.
 //
 // Requests carry copies of every string (paths, refs, credential helper): a worker never points into a snapshot.
-#include "core/vec.h"
+#include "zc/vec.h"
 #include "git/branch.h"
 #include "git/merge.h"
 #include "git/remote.h"

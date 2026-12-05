@@ -1,5 +1,5 @@
 #include "test.h"
-#include "core/file.h"
+#include "zc/str.h"
 #include "git/git.h"
 #include <windows.h>
 #include <shellapi.h>

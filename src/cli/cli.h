@@ -6,7 +6,7 @@
 //     CLI_CMD(cmd_status, "status", "<repo> [--json]", "Working tree status (porcelain v2)") {
 //         ...; return 0;      // process exit code
 //     }
-#include "core/types.h"
+#include "zc/types.h"
 
 struct CliCmd {
     const char* name;

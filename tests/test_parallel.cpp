@@ -3,9 +3,9 @@
 // into one failed test. Children run through core/proc (no console; the job kills a timed-out child's whole tree),
 // each with its own temp root under the runner's; output is captured and printed per test in table order.
 #include "test.h"
-#include "core/file.h"
-#include "core/proc.h"
-#include "core/timer.h"
+#include "zc/str.h"
+#include "zc/proc.h"
+#include "zc/timer.h"
 #include <windows.h>
 #include <crtdbg.h>
 #include <io.h>

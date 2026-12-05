@@ -1,7 +1,7 @@
 #pragma once
 // Checks for untrusted names (from a repository, git / gh output, GitHub's API, the settings file) before they reach
 // the file system, the shell or the browser. docs/SECURITY.md lists where each one is used.
-#include "core/types.h"
+#include "zc/types.h"
 
 // A repository-relative path (git's '/' separators) that names something inside the working tree on Windows: not
 // empty or absolute; no '\', ':' (drives, alternate data streams), control characters or <>"|?*; no empty, "." or

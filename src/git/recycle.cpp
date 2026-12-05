@@ -4,7 +4,7 @@
 // happens: TSF_DELETE_RECYCLE_IF_POSSIBLE is missing when the item would be destroyed instead of recycled, and failing
 // PreDeleteItem stops the operation before that item. The refused item is set aside and the rest runs again.
 #include "git/index.h"
-#include "core/file.h"
+#include "zc/str.h"
 #include <windows.h>
 #include <shellapi.h>
 #include <shobjidl.h>

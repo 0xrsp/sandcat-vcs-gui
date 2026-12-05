@@ -1,5 +1,5 @@
 #include "git/remote.h"
-#include "core/file.h"
+#include "zc/str.h"
 #include "git/git.h"
 #include "git/merge.h"
 #include "git/repo.h"

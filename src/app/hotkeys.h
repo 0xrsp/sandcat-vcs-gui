@@ -2,7 +2,7 @@
 // Commands and keyboard shortcuts: one static table of commands (menu text, menu group, handler from views.h) and
 // one of key chords (GitHub Desktop's keys). ui.cpp dispatches the chords every frame; the menus and the
 // Help > Keyboard shortcuts window print the keys from the same table.
-#include "core/types.h"
+#include "zc/types.h"
 
 enum Cmd : u8 {
     // File

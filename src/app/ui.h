@@ -1,7 +1,7 @@
 #pragma once
 // The window contents (docs/DESIGN.md §6.5). main_gui.cpp owns the Win32 window, D3D11 and the frame loop and calls
 // these once per frame; everything drawn lives behind this interface.
-#include "core/types.h"
+#include "zc/types.h"
 
 void ui_init(void* hwnd);           // after ImGui + fonts are set up
 void ui_shutdown();

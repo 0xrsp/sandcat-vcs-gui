@@ -4,7 +4,7 @@
 // Git network commands against GitHub hosts use gh as their credential helper for that one call (gh_git_credential
 // -> GitRun.cred_host / cred_helper), so pushes use the same account as the API without editing the user's config.
 #include "core/err.h"
-#include "core/proc.h"
+#include "zc/proc.h"
 
 struct GhEnv {
     char exe[1024];         // UTF-8 path of gh.exe

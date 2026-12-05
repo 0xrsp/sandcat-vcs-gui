@@ -9,8 +9,8 @@
 #include "app/nav.h"
 #include "app/tasks.h"
 #include "app/views.h"
-#include "core/file.h"
-#include "core/json.h"
+#include "zc/str.h"
+#include "zc/json.h"
 #include <stdio.h>
 #include <string.h>
 

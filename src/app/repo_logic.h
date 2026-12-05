@@ -3,7 +3,7 @@
 // tests/test_repo_session.cpp and timed by `lw-gh-cli bench`: the snapshot and how it is built (parts, concurrent git
 // calls, unchanged parts copied from the previous one), refresh coalescing, debouncing of file-system events, which
 // changed paths matter for which parts, and the watcher's ignored-path filter (docs/DESIGN.md §6.5, §12).
-#include "core/hashmap.h"
+#include "zc/hashmap.h"
 #include "git/config.h"
 #include "git/refs.h"
 #include "git/repo.h"

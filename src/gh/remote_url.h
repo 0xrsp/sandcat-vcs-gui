@@ -6,7 +6,7 @@
 //     ssh://[user@]host[:port]/owner/name[.git][/]            (also git+ssh:// and ssh+git://)
 //     git://host[:port]/owner/name[.git][/]
 // Anything else (local paths, extra path segments such as /tree/main, bad characters) is rejected.
-#include "core/types.h"
+#include "zc/types.h"
 
 enum GhUrlKind : u8 { GH_URL_HTTPS, GH_URL_HTTP, GH_URL_SSH, GH_URL_SCP, GH_URL_GIT };
 

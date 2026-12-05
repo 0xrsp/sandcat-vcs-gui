@@ -3,8 +3,8 @@
 #include "app/settings.h"
 #include "app/tasks.h"
 #include "app/toolbar_logic.h"
-#include "core/file.h"
-#include "core/timer.h"
+#include "zc/str.h"
+#include "zc/timer.h"
 #include "gh/gh.h"
 #include "git/log.h"
 #include <windows.h>

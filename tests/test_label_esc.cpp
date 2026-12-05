@@ -1,6 +1,6 @@
 // ui_label_esc: user strings inside ImGui labels keep their "##" visible (a zero-width space splits '#' runs).
 #include "test.h"
-#include "core/types.h"
+#include "zc/types.h"
 #include <string.h>
 
 const char* ui_label_esc(const char* s, char* buf, u32 cap);      // app/widgets.cpp (compiled into the tests)

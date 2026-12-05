@@ -7,7 +7,7 @@
 #include "app/modal.h"
 #include "app/settings.h"
 #include "app/widgets.h"
-#include "core/file.h"
+#include "zc/str.h"
 #include "gh/user.h"
 #include "imgui.h"
 #include <windows.h>

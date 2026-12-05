@@ -3,7 +3,7 @@
 // run per name) and legacy commit statuses (`GET repos/{o}/{r}/commits/{sha}/status`, latest per context) merged
 // into one list with an aggregate. An unknown / unpushed sha (HTTP 404 / 422) is "no checks", not an error.
 #include "core/err.h"
-#include "core/vec.h"
+#include "zc/vec.h"
 #include <atomic>
 
 enum GhCheckSource : u8 { GH_CHECK_RUN, GH_CHECK_STATUS };

@@ -1,6 +1,6 @@
 #include "git/log.h"
-#include "core/hashmap.h"
-#include "core/sort.h"
+#include "zc/hashmap.h"
+#include "zc/sort.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

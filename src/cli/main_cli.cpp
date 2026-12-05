@@ -1,6 +1,6 @@
 // lw-gh-cli entry: `lw-gh-cli <command> [args]`, commands from the CLI_CMD registry (cli/cli.h).
 #include "cli/cli.h"
-#include "core/file.h"
+#include "zc/str.h"
 #include <windows.h>
 #include <fcntl.h>
 #include <io.h>

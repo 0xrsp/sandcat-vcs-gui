@@ -5,7 +5,7 @@
 // generic: sections come from a table of callbacks (nav_sections.cpp: the real repository; demo.cpp: sample data), so
 // the demo draws the same widget. Rows: click = select (repositories: open; stashes: show in the right pane),
 // double-click / Enter = the section's main action (branches: switch), right-click = the section's context menu.
-#include "core/types.h"
+#include "zc/types.h"
 #include "imgui.h"
 
 enum NavSection : u8 { NAV_REPOS, NAV_BRANCHES, NAV_REMOTES, NAV_TAGS, NAV_STASHES, NAV_SECTION_COUNT };

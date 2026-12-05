@@ -20,7 +20,7 @@
 //   echo:<text> | exit                      a line on stderr | quit now (exit code 0)
 // Exit codes: 0 ok, 2 a step failed / an expectation was not met, 3 timeout (--script-timeout <ms>, default 60000).
 // Messages go to stderr (a pipe when a test runs the GUI).
-#include "core/types.h"
+#include "zc/types.h"
 
 // ---- shell (main_gui.cpp) ----
 // Parses the steps (after the ImGui context exists). False with a message on a syntax error.

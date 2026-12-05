@@ -1,5 +1,5 @@
 #include "core/text.h"
-#include "core/file.h"
+#include "zc/str.h"
 #include <windows.h>
 #include <string.h>
 

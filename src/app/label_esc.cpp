@@ -1,5 +1,5 @@
 // ui_label_esc (widgets.h): no ImGui here, so the tests link it (cmake/tests_polish.cmake).
-#include "core/types.h"
+#include "zc/types.h"
 #include <string.h>
 
 const char* ui_label_esc(const char* s, char* buf, u32 cap) {

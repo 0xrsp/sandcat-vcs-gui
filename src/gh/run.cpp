@@ -55,6 +55,7 @@ bool gh_run(const GhRun* g, ProcResult* r) {
     o.timeout_ms = g->timeout_ms ? g->timeout_ms : g->new_console ? 0 : 60000;
     o.new_console = g->new_console;
     o.max_stdout = g->new_console ? 0 : g->max_stdout;
+    o.flags = PROC_BREAKAWAY_OK | PROC_JOB_OPTIONAL;     // git fsmonitor daemons may leave the tree
     return proc_run(&o, r);
 }
 

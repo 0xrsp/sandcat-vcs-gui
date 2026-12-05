@@ -1,5 +1,5 @@
 #pragma once
-// Launching other programs for the user (detached, core/proc.h proc_spawn): editor, terminal, Explorer, browser.
+// Launching other programs for the user (detached, zc/proc.h proc_spawn): editor, terminal, Explorer, browser.
 // Command lines from the settings are split into arguments (Windows rules) and "{path}" is substituted inside each
 // argument, so a path is never re-parsed as part of a command string.
 #include "core/err.h"
@@ -21,10 +21,7 @@ bool ext_open_default(const char* path, Err* err);
 // http(s) URLs only (core/pathsafe.h url_web_safe).
 bool ext_open_url(const char* url, Err* err);
 // Every path above must be absolute and plain (core/pathsafe.h path_abs_safe: no "..", streams, device names).
-// Splits `cmdline` into arguments and substitutes {path}; out[0] = the program. `append_path`: add `path` as the last
-// argument when no argument mentions {path}. Returns the count (0 = empty / too long). The strings live in `buf`.
-u32 ext_split_command(const char* cmdline, const char* path, bool append_path, char* buf, u32 buf_cap, const char** out,
-                      u32 out_cap);
+// Settings command lines are split with ext_split_command (zc/shellopen.h).
 // What the editor / shell launch would run (Options dialog): "C:\...\Code.exe", "wt", "(default app)" ...
 void ext_editor_describe(char* out, u32 cap);
 void ext_shell_describe(char* out, u32 cap);

@@ -1,6 +1,6 @@
 // CLI: log (paged history, search, unpushed markers) and show (commit detail with changed files).
 #include "cli/cli.h"
-#include "core/json.h"
+#include "zc/json.h"
 #include "git/log.h"
 #include <stdio.h>
 #include <stdlib.h>

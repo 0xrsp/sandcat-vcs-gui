@@ -1,7 +1,7 @@
 #pragma once
 // Shared by the dev script files: dev_script.cpp (steps, input, item hooks) and dev_script_state.cpp (state dump,
 // conditions). Not for the views (they use dev_script.h).
-#include "core/types.h"
+#include "zc/types.h"
 
 // What the last complete frame showed (dev_script.cpp).
 u32 dev_banner_count();

@@ -2,7 +2,7 @@
 // The window chrome around the panes (docs/DESIGN.md §6.6): the toolbar row (actionbar.cpp) and the status bar
 // (statusbar.cpp). Both draw from plain state structs, so the demo (demo.cpp) shows the same widgets with sample data;
 // the real ones fill them from the repository snapshot and run the commands.
-#include "core/types.h"
+#include "zc/types.h"
 #include "imgui.h"
 
 // ---- toolbar row ----
