@@ -4,8 +4,8 @@
 #include "zc/appdirs.h"
 #include "zc/pathsafe.h"
 #include "zc/proc.h"
+#include "zc/shellopen.h"
 #include <windows.h>
-#include <shellapi.h>
 #include <stdio.h>
 #include <string.h>
 #include <wchar.h>
@@ -100,16 +100,9 @@ bool ext_open_default(const char* path, Err* err) {
                      "default program. Use \"Show in Explorer\" or set an editor in Options.", path);
         return false;
     }
-    wchar_t w[MAX_PATH * 4];
-    if (!wide_from_utf8(w, ARRAY_COUNT(w), path)) {
-        err_set(err, "Bad path");
-        return false;
-    }
-    for (wchar_t* p = w; *p; ++p)
-        if (*p == L'/') *p = L'\\';
-    const HINSTANCE h = ShellExecuteW(nullptr, L"open", w, nullptr, nullptr, SW_SHOWNORMAL);
-    if ((INT_PTR)h > 32) return true;
-    err_set(err, "Windows has no default program for \"%s\" (error %d).", path, (int)(INT_PTR)h);
+    char e[128];
+    if (shell_open_ex(path, SHELL_OPEN_BACKSLASHES, e, sizeof(e))) return true;
+    err_set(err, "Could not open \"%s\" with its default program: %s.", path, e);
     return false;
 }
 
