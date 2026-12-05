@@ -76,6 +76,13 @@ static bool run_template(const char* cmdline, const char* path, bool append_path
         err_set(err, "The command line \"%s\" is empty or too long.", cmdline);
         return false;
     }
+    // cmd, PowerShell, wt, bash, ... parse their command line again: a folder named "a;calc" or "a&calc" would run.
+    const bool passes_path = append_path || strstr(cmdline, "{path}") != nullptr;
+    if (passes_path && path && !path_ok_for_program(argv[0], path)) {
+        err_set(err, "Not started: %s would read characters in \"%s\" (such as & ; %% ' $ or parentheses) as commands. "
+                     "Rename it or choose another program in Options.", argv[0], path);
+        return false;
+    }
     return spawn(argv[0], argv + 1, n - 1, cwd, force_console || is_console_exe(argv[0]), err);
 }
 
@@ -157,6 +164,15 @@ bool ext_open_default(const char* path, Err* err) {
     return false;
 }
 
+// System32\notepad.exe by absolute path (never searched on PATH).
+static bool find_notepad(char* out, u32 cap) {
+    wchar_t sys[MAX_PATH], exe[MAX_PATH * 2];
+    const UINT n = GetSystemDirectoryW(sys, ARRAY_COUNT(sys));
+    if (!n || n >= ARRAY_COUNT(sys)) return false;
+    swprintf(exe, ARRAY_COUNT(exe), L"%s\\notepad.exe", sys);
+    return GetFileAttributesW(exe) != INVALID_FILE_ATTRIBUTES && utf8_from_wide(out, cap, exe) > 0;
+}
+
 bool ext_open_in_editor(const char* path, Err* err) {
     if (!check_path(path, err)) return false;
     if (g_settings.editor_cmd[0]) return run_template(g_settings.editor_cmd, path, true, nullptr, false, err);
@@ -165,8 +181,16 @@ bool ext_open_in_editor(const char* path, Err* err) {
         const char* args[] = { path };
         return spawn(code, args, 1, nullptr, false, err);
     }
-    // No editor: the default program, never for types that would run.
-    return ext_open_default(path, err);
+    // No editor: folders and an allowlist of plain documents / images with their default program (the user didn't
+    // pick that program, so nothing whose handler could run it); anything else in Notepad.
+    if (is_dir(path) || path_plain_document(path)) return ext_open_default(path, err);
+    char notepad[MAX_PATH * 3];
+    if (!find_notepad(notepad, sizeof(notepad))) {
+        err_set(err, "No editor is set in Options and Notepad was not found.");
+        return false;
+    }
+    const char* args[] = { path };
+    return spawn(notepad, args, 1, nullptr, false, err);
 }
 
 bool ext_open_shell(const char* dir, Err* err) {
@@ -174,10 +198,23 @@ bool ext_open_shell(const char* dir, Err* err) {
     if (g_settings.shell_cmd[0]) return run_template(g_settings.shell_cmd, dir, false, dir, false, err);
     char wt[MAX_PATH * 3];
     if (proc_find_exe("wt", wt, sizeof(wt))) {
-        const char* args[] = { "-d", dir };
+        // "-d ." + the folder as working directory: wt splits every argument on ';' (even quoted), so the folder
+        // name itself never goes on its command line.
+        const char* args[] = { "-d", "." };
         return spawn(wt, args, 2, dir, false, err);
     }
-    return spawn("cmd", nullptr, 0, dir, true, err);
+    // cmd.exe looks for programs in the current folder before PATH: a repository's git.bat would run on "git".
+    const char* env[] = { "NoDefaultCurrentDirectoryInExePath=1" };
+    ProcOpts o = {};
+    o.exe = "cmd";
+    o.cwd = dir;
+    o.env = env;
+    o.env_count = 1;
+    o.new_console = true;
+    char e[256];
+    if (proc_spawn(&o, e, sizeof(e))) return true;
+    err_set(err, "Could not start cmd: %s", e);
+    return false;
 }
 
 bool ext_show_in_explorer(const char* path, Err* err) {
@@ -230,7 +267,7 @@ void ext_editor_describe(char* out, u32 cap) {
     }
     char code[MAX_PATH * 3];
     if (find_vscode(code, sizeof(code))) snprintf(out, cap, "Visual Studio Code (%s)", code);
-    else snprintf(out, cap, "The default program of each file");
+    else snprintf(out, cap, "Notepad (plain documents and images: their default program)");
 }
 
 void ext_shell_describe(char* out, u32 cap) {

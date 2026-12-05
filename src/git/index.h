@@ -9,6 +9,7 @@
 //                                   Recycle Bin (SHFileOperationW + FOF_ALLOWUNDO, never a hard delete);
 //                                   selected lines: `git apply -R` of a discard patch (git/patch.h)
 //   .gitignore                      append patterns
+//   working-tree files              open / read / write one file without following links (git_worktree_open)
 // `repo` is the working-tree root; paths are repository-relative with '/' separators.
 #include "git/patch.h"
 
@@ -56,11 +57,32 @@ bool git_recycle_paths_ex(const char* repo, const char* const* paths, u32 count,
 // repo\rel as a UTF-16 path for deleting / writing / opening a working-tree entry, or false (err says why) when rel
 // isn't a safe working-tree path (core/pathsafe.h path_rel_safe: no "..", drives, streams, device names, .git, ...),
 // doesn't fit, or a folder between the repository root and the entry is a junction / symlink / file. The entry
-// itself may be a link. A trailing '/' (folder entry) is dropped.
+// itself may be a link. A trailing '/' (folder entry) is dropped. "Link" = a name-surrogate reparse point (symlink,
+// junction, WSL symlink, ...); OneDrive placeholders and compressed / deduplicated entries are ordinary.
 bool git_worktree_path_w(const char* repo, const char* rel, wchar_t* out, u32 cap, Err* err);
 
+// Reading / writing one working-tree file without ever following a link. A repository can check out a symlink
+// (core.symlinks + Developer Mode): opening its target could make Windows connect to \\host\share (NTLM hash leak)
+// just by reading, and writing through it would change a file outside the repository.
+enum GitWorktreeOpen : u8 {
+    GWO_OK,
+    GWO_MISSING,        // no such file (read only; writing creates it)
+    GWO_NOT_FILE,       // a link (the entry itself) or a folder: not opened
+    GWO_ERROR,          // unsafe path / link on the way (git_worktree_path_w), sharing violation, ...
+};
+// Opens repo/rel: path checked by git_worktree_path_w, the entry opened with FILE_FLAG_OPEN_REPARSE_POINT and refused
+// when it is a link or a folder. write: read + write access, created when missing (OPEN_ALWAYS), file pointer at 0;
+// else read-only, existing only. *handle (a HANDLE, close with CloseHandle) is set only on GWO_OK; err on the rest.
+u8 git_worktree_open(const char* repo, const char* rel, bool write, void** handle, Err* err);
+// Reads at most max_bytes of repo/rel through git_worktree_open into out (NUL-terminated, count excludes the NUL;
+// *truncated, optional, tells whether the file was longer). Returns a GitWorktreeOpen (GWO_ERROR for a read error).
+u8 git_worktree_read(const char* repo, const char* rel, u32 max_bytes, Vec<char>* out, bool* truncated, Err* err);
+// Replaces the content of repo/rel (created when missing) through git_worktree_open: never written through a link.
+bool git_worktree_write(const char* repo, const char* rel, const char* data, u32 len, Err* err);
+
 // Appends patterns (one per line) to repo/.gitignore: creates it when missing, adds a missing final newline first,
-// keeps the file's CRLF / LF style, skips patterns already present as a line.
+// keeps the file's CRLF / LF style, skips patterns already present as a line. Refused when .gitignore is a link or a
+// folder (git_worktree_open).
 bool git_ignore_append(const char* repo, const char* const* patterns, u32 count, Err* err);
 // The .gitignore pattern matching exactly one path: "/dir/a\*b.txt" (anchored, glob characters escaped, a leading
 // '#' / '!' and trailing spaces escaped). False if it doesn't fit.

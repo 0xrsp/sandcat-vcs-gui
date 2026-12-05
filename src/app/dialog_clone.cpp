@@ -7,6 +7,7 @@
 #include "app/github_logic.h"
 #include "app/modal.h"
 #include "app/settings.h"
+#include "app/shell_quote.h"
 #include "app/tasks.h"
 #include "app/toolbar_ui.h"
 #include "app/widgets.h"
@@ -218,14 +219,15 @@ static void clone_done(TaskCtx* t) {
         s_open = false;
         repo_select_path(c->req.dir);
         if (c->fork.fork) {
-            fork_dialog_open();
+            fork_dialog_open(c->req.dir);      // repo_select_path stored the same (native) path: it opens before the next draw
             if (!c->fork.upstream_added && c->fork.error[0])
                 ui_error_show("The \"upstream\" remote couldn't be added", c->fork.error, nullptr);
         }
     } else if (!task_was_cancelled(t) && c->res.fail != GF_CANCELLED) {
-        char cmd[2300];
-        snprintf(cmd, sizeof(cmd), "git clone %s", c->req.url);
-        tbui_show_failure("Clone failed", c->res.fail, t->err.msg, c->req.url, cmd);
+        char cmd[1536], url[1500];
+        sh_quote_arg(c->req.url, url, sizeof(url));
+        const bool has_cmd = url[0] && snprintf(cmd, sizeof(cmd), "git clone %s", url) < (int)sizeof(cmd);
+        tbui_show_failure("Clone failed", c->res.fail, t->err.msg, c->req.url, has_cmd ? cmd : nullptr);
     }
     free(c);
 }

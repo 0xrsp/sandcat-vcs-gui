@@ -5,6 +5,7 @@
 #include "app/history.h"
 #include "app/modal.h"
 #include "app/repo.h"
+#include "app/shell_quote.h"
 #include "app/tasks.h"
 #include "app/views.h"
 #include "app/widgets.h"
@@ -38,25 +39,32 @@ static void op_work(TaskCtx* t) {
     t->ok = hist_op_run(r->repo, &r->op, &r->res, &t->err);
 }
 
-static void op_command(const HistOp* op, char* out, u32 cap) {
+// The failing command for the error dialog, names quoted for a shell (shell_quote.h). False when it doesn't fit.
+static bool op_command(const HistOp* op, char* out, u32 cap) {
     static const char* const reset_modes[] = { "--soft", "--mixed", "--hard" };
-    const char* sha = op->sha;
+    char short_sha[11], sha[48], name[1100];
+    snprintf(short_sha, sizeof(short_sha), "%s", op->sha);
+    sh_quote_arg(short_sha, sha, sizeof(sha));
+    sh_quote_arg(op->name, name, sizeof(name));
+    if (op->name[0] && !name[0]) return false;
+    int n;
     switch (op->kind) {
-        case HOP_REVERT: snprintf(out, cap, "git revert --no-edit %.10s", sha); break;
-        case HOP_CREATE_BRANCH: snprintf(out, cap, "git %s %s %.10s", op->checkout ? "switch -c" : "branch", op->name, sha); break;
-        case HOP_CREATE_TAG: snprintf(out, cap, "git tag %s%s %.10s", op->message[0] ? "-a " : "", op->name, sha); break;
-        case HOP_DELETE_TAG: snprintf(out, cap, "git tag -d %s", op->name); break;
+        case HOP_REVERT: n = snprintf(out, cap, "git revert --no-edit %s", sha); break;
+        case HOP_CREATE_BRANCH: n = snprintf(out, cap, "git %s %s %s", op->checkout ? "switch -c" : "branch", name, sha); break;
+        case HOP_CREATE_TAG: n = snprintf(out, cap, "git tag %s%s %s", op->message[0] ? "-a " : "", name, sha); break;
+        case HOP_DELETE_TAG: n = snprintf(out, cap, "git tag -d %s", name); break;
         case HOP_CHERRY_PICK:
-            if (strcmp(op->name, op->current) != 0) snprintf(out, cap, "git switch %s && git cherry-pick %.10s", op->name, sha);
-            else snprintf(out, cap, "git cherry-pick %.10s", sha);
+            if (strcmp(op->name, op->current) != 0) n = snprintf(out, cap, "git switch %s && git cherry-pick %s", name, sha);
+            else n = snprintf(out, cap, "git cherry-pick %s", sha);
             break;
-        case HOP_RESET: snprintf(out, cap, "git reset %s %.10s", reset_modes[op->reset_mode < 3 ? op->reset_mode : 1], sha); break;
-        case HOP_CHECKOUT: snprintf(out, cap, "git switch --detach %.10s", sha); break;
-        case HOP_MERGE: snprintf(out, cap, "git merge --no-edit %s", op->name); break;
-        case HOP_SQUASH: snprintf(out, cap, "git merge --squash %s", op->name); break;
-        case HOP_REBASE: snprintf(out, cap, "git rebase %s", op->name); break;
-        default: snprintf(out, cap, "git"); break;
+        case HOP_RESET: n = snprintf(out, cap, "git reset %s %s", reset_modes[op->reset_mode < 3 ? op->reset_mode : 1], sha); break;
+        case HOP_CHECKOUT: n = snprintf(out, cap, "git switch --detach %s", sha); break;
+        case HOP_MERGE: n = snprintf(out, cap, "git merge --no-edit %s", name); break;
+        case HOP_SQUASH: n = snprintf(out, cap, "git merge --squash %s", name); break;
+        case HOP_REBASE: n = snprintf(out, cap, "git rebase %s", name); break;
+        default: n = snprintf(out, cap, "git"); break;
     }
+    return n > 0 && (u32)n < cap;
 }
 
 static void op_done(TaskCtx* t) {
@@ -65,12 +73,12 @@ static void op_done(TaskCtx* t) {
     char text[700];
     if (!t->ok) {
         if (!task_was_cancelled(t)) {
-            char cmd[400];
-            op_command(&op, cmd, sizeof(cmd));
+            char cmd[1400];
+            const bool has_cmd = op_command(&op, cmd, sizeof(cmd));
             const char* msg = t->err.msg;
             if (op.kind == HOP_CHERRY_PICK && r->res.fail == GF_DIRTY)
                 msg = "You have uncommitted changes. Commit, stash or discard them before cherry-picking onto another branch.";
-            ui_error_show(hist_op_fail_title(op.kind), msg, cmd);
+            ui_error_show(hist_op_fail_title(op.kind), msg, has_cmd ? cmd : nullptr);
         }
     } else if (r->res.outcome == GO_CONFLICTS) {
         snprintf(text, sizeof(text), "%s stopped with conflicts: resolve them in the Changes tab, then continue (or abort).",
@@ -133,6 +141,7 @@ bool history_ops_blocked() {
 namespace {
 struct HistDialogs {
     HistOp op;                  // prepared by the menu: sha (+ tag name for delete)
+    UiRepoBind repo;            // the repository `op` is of
     char subject[160];          // of the commit, for the dialog text
     bool branch_open, tag_open, delete_tag_open, cherry_open, reset_open, checkout_open, confirm_open;
     bool focus_input;
@@ -153,6 +162,7 @@ static HistDialogs s_dlg;
 
 static void prepare(const GitLog* log, const GitCommit* c) {
     s_dlg.op = {};
+    ui_repo_bind(&s_dlg.repo);
     snprintf(s_dlg.op.sha, sizeof(s_dlg.op.sha), "%s", git_log_str(log, c->sha));
     snprintf(s_dlg.subject, sizeof(s_dlg.subject), "%s", git_log_str(log, c->subject));
     if (const RepoSnap* s = repo_snap()) snprintf(s_dlg.op.current, sizeof(s_dlg.op.current), "%s", repo_branch_name(s));
@@ -377,6 +387,7 @@ static void checkout_dialog() {
 
 void history_confirm_op(const HistOp* op, const char* title, const char* text, const char* button, bool danger) {
     s_dlg.op = *op;
+    ui_repo_bind(&s_dlg.repo);
     snprintf(s_dlg.title, sizeof(s_dlg.title), "%s", title);
     snprintf(s_dlg.text, sizeof(s_dlg.text), "%s", text);
     snprintf(s_dlg.button, sizeof(s_dlg.button), "%s", button);
@@ -397,6 +408,9 @@ static void confirm_dialog() {
 }
 
 void history_dialogs() {
+    if (!ui_repo_bound(&s_dlg.repo))        // another repository opened under the dialog: its commit isn't there
+        s_dlg.branch_open = s_dlg.tag_open = s_dlg.delete_tag_open = s_dlg.cherry_open = s_dlg.reset_open = s_dlg.checkout_open =
+            s_dlg.confirm_open = false;
     branch_dialog();
     tag_dialog();
     delete_tag_dialog();

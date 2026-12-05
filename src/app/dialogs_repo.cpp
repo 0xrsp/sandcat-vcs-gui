@@ -290,24 +290,30 @@ static void create_dialog() {
 
 static bool s_remove_open, s_alias_open;
 static u32 s_target;
+static char s_target_path[1024];        // the entry's path at open: the list may change under the dialog
 static char s_alias[128];
+
+// The list entry the dialog was opened for is still at s_target.
+static bool target_valid() { return s_target < g_settings.repo_count && !_stricmp(g_settings.repos[s_target].path, s_target_path); }
 
 void remove_dialog_open(u32 index) {
     if (index >= g_settings.repo_count) return;
     s_target = index;
+    snprintf(s_target_path, sizeof(s_target_path), "%s", g_settings.repos[index].path);
     s_remove_open = true;
 }
 
 void alias_dialog_open(u32 index) {
     if (index >= g_settings.repo_count) return;
     s_target = index;
+    snprintf(s_target_path, sizeof(s_target_path), "%s", g_settings.repos[index].path);
     snprintf(s_alias, sizeof(s_alias), "%s", g_settings.repos[index].alias);
     s_alias_open = true;
 }
 
 static void remove_dialog() {
     if (!ui_modal_begin("##remove_repo", "Remove repository", &s_remove_open, ui_px(440))) return;
-    if (s_target >= g_settings.repo_count) {
+    if (!target_valid()) {
         s_remove_open = false;
         ui_modal_end();
         return;
@@ -331,7 +337,7 @@ static void remove_dialog() {
 
 static void alias_dialog() {
     if (!ui_modal_begin("##alias", "Repository alias", &s_alias_open, ui_px(400))) return;
-    if (s_target >= g_settings.repo_count) {
+    if (!target_valid()) {
         s_alias_open = false;
         ui_modal_end();
         return;

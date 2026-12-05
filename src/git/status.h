@@ -95,5 +95,6 @@ const char* git_conflict_kind_name(u8 kind);        // "both modified", "deleted
 
 // Number of conflict regions: lines starting with "<<<<<<< " (or exactly "<<<<<<<"). Binary-safe.
 u32 git_count_conflict_markers(const char* data, u64 len);
-// Same over the working file repo/path, reading at most max_bytes (0 = 64 MiB). Rejects absolute paths and "..".
+// Same over the working file repo/path, reading at most max_bytes (0 = 64 MiB). Rejects unsafe paths and links on the
+// way (git_worktree_open, git/index.h); a link or a folder is never followed: 0 markers.
 bool git_conflict_markers(const char* repo, const char* path, u64 max_bytes, u32* count, Err* err);

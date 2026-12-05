@@ -2,6 +2,7 @@
 #include "core/file.h"
 #include "git/commit.h"
 #include "git/config.h"
+#include "git/index.h"
 #include "git/repo.h"
 #include <windows.h>
 #include <ctype.h>
@@ -289,13 +290,16 @@ static bool file_exists(const char* path8) {
     return wide_from_utf8(w, ARRAY_COUNT(w), path8) && GetFileAttributesW(w) != INVALID_FILE_ATTRIBUTES;
 }
 
+// Creates a new file (callers check file_exists first): CREATE_NEW never replaces anything, and with
+// FILE_FLAG_OPEN_REPARSE_POINT a (dangling) link of that name is never followed to create its target.
 static bool write_file(const char* path8, const char* data, u32 len, Err* err) {
     wchar_t w[1100];
     if (!wide_from_utf8(w, ARRAY_COUNT(w), path8)) {
         err_set(err, "Path too long: %s", path8);
         return false;
     }
-    HANDLE h = CreateFileW(w, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    HANDLE h = CreateFileW(w, GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT,
+                           nullptr);
     if (h == INVALID_HANDLE_VALUE) {
         err_set(err, "Could not write %s (error %lu).", path8, GetLastError());
         return false;
@@ -608,8 +612,6 @@ bool tb_branch_run(const TbBranchReq* r, std::atomic<bool>* cancel, GitOpResult*
 
 // ---- repository settings ----------------------------------------------------------------------------------------
 
-static bool toplevel_file(const char* repo, const char* name, char* out, u32 cap) { return tb_path_join(repo, name, out, cap); }
-
 bool tb_settings_load(const char* repo, TbRepoSettings* out, Err* err) {
     tb_settings_free(out);
     *out = {};
@@ -621,11 +623,13 @@ bool tb_settings_load(const char* repo, TbRepoSettings* out, Err* err) {
     if (!found) out->name[0] = 0;
     if (!git_config_get(repo, GIT_CONFIG_LOCAL, "user.email", out->email, sizeof(out->email), &found, err)) return false;
     if (!found) out->email[0] = 0;
-    char path[1200];
-    if (toplevel_file(repo, ".gitignore", path, sizeof(path)) && file_exists(path) && !git_read_file(path, 1024 * 1024, &out->gitignore)) {
-        err_set(err, "Could not read %s.", path);
-        return false;
-    }
+    // Never through a link (git/index.h git_worktree_read): a checked-out symlink could point at \\host\share or a
+    // user file. A link is shown as such and left alone.
+    const u8 res = git_worktree_read(repo, ".gitignore", 1024 * 1024, &out->gitignore, nullptr, err);
+    if (res == GWO_ERROR) return false;
+    err_clear(err);
+    if (res == GWO_NOT_FILE) out->gitignore_link = true;
+    if (res != GWO_OK) out->gitignore.count = 0;
     return true;
 }
 
@@ -653,12 +657,11 @@ bool tb_settings_apply(const char* repo, const TbRepoSettings* was, const TbRepo
     const char* a = text_of(&was->gitignore);
     const char* b = text_of(&want->gitignore);
     if (strcmp(a, b) != 0) {
-        char path[1200];
-        if (!toplevel_file(repo, ".gitignore", path, sizeof(path))) {
-            err_set(err, "Path too long.");
+        if (was->gitignore_link) {
+            err_set(err, ".gitignore is a link: edit it in your editor.");
             return false;
         }
-        if (!write_file(path, b, (u32)strlen(b), err)) return false;
+        if (!git_worktree_write(repo, ".gitignore", b, (u32)strlen(b), err)) return false;     // never through a link
     }
     return true;
 }

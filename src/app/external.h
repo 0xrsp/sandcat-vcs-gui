@@ -5,9 +5,13 @@
 #include "core/err.h"
 
 // Settings editor command ("{path}" = the file / folder; appended when absent), else VS Code when installed (`code`
-// on PATH -> its Code.exe), else the shell's default action for the path.
+// on PATH -> its Code.exe), else the default program for folders and plain documents / images (core/pathsafe.h
+// path_plain_document) and System32 Notepad for anything else.
+// Templates whose program re-parses its command line (cmd, powershell, wt, bash, ...) are refused for paths with
+// characters it would act on (core/pathsafe.h path_ok_for_program).
 bool ext_open_in_editor(const char* path, Err* err);
-// Settings shell command ("{path}" = the folder), else Windows Terminal (`wt -d <dir>`), else cmd.exe in a new console.
+// Settings shell command ("{path}" = the folder), else Windows Terminal (`wt -d .` in the folder: wt splits arguments
+// on ';'), else cmd.exe in a new console with NoDefaultCurrentDirectoryInExePath=1 (no programs from the folder).
 bool ext_open_shell(const char* dir, Err* err);
 // Explorer with the file selected (a folder: opened).
 bool ext_show_in_explorer(const char* path, Err* err);

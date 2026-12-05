@@ -39,6 +39,13 @@ struct DiffViewRow {
     u32 left, right;                // line index per side (unified: both the same); DIFF_VIEW_NONE = empty side
 };
 
+// Per line, computed once per layout so drawing never rescans a long line (a multi-MB minified line).
+struct DiffViewLineInfo {
+    u32 cols;                       // display width, tabs expanded (without the CRLF '\r')
+    u32 emph_c0, emph_c1;           // changed-word emphasis, columns [c0, c1); c0 == c1 = none
+    bool simple;                    // ASCII without tabs: column == byte
+};
+
 struct DiffViewState {              // caller-owned, one per diff view; diff_view_free when done
     // Layout cache, rebuilt when the file, mode or tab size changes.
     const void* key_file;
@@ -49,6 +56,7 @@ struct DiffViewState {              // caller-owned, one per diff view; diff_vie
     u32 key_tab;
     Vec<DiffViewRow> rows;
     Vec<u32> partner;               // per line: the paired -/+ line (changed-word emphasis), DIFF_VIEW_NONE
+    Vec<DiffViewLineInfo> info;     // per line (count 0 when it couldn't be allocated: computed on the spot)
     u32 max_cols;                   // widest line, tabs expanded
     u32 digits;                     // line number width
     // Gutter drag (line selection).

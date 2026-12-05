@@ -188,6 +188,7 @@ struct TbRepoSettings {
     char name[256];             // local user.name / user.email ("" = not set in this repository)
     char email[256];
     Vec<char> gitignore;        // .gitignore at the root (NUL-terminated; empty when missing)
+    bool gitignore_link;        // .gitignore is a link (or a folder): not read, never written (edit it in an editor)
 };
 // out: zeroed or loaded before (its old contents are freed).
 bool tb_settings_load(const char* repo, TbRepoSettings* out, Err* err);

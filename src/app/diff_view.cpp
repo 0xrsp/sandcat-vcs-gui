@@ -33,21 +33,34 @@ static u32 cp_bytes(const char* p, const char* e) {
 }
 static u32 next_col(u32 col, char c, u32 tab) { return c == '\t' ? (col / tab + 1) * tab : col + 1; }
 
-static u32 cols_of(const char* s, u32 len, u32 tab) {
+// Display width of a line; *simple = ASCII without tabs (one column per byte).
+static u32 cols_of(const char* s, u32 len, u32 tab, bool* simple) {
     u32 col = 0;
-    for (const char *p = s, *e = s + len; p < e; p += cp_bytes(p, e)) col = next_col(col, *p, tab);
+    bool ascii = true;
+    for (const char *p = s, *e = s + len; p < e;) {
+        const u8 ch = (u8)*p;
+        if (ch >= 0x80 || ch == '\t') ascii = false;
+        col = next_col(col, *p, tab);
+        p += ch < 0x80 ? 1 : cp_bytes(p, e);
+    }
+    *simple = ascii;
     return col;
 }
 
-static u32 col_at_byte(const char* s, u32 len, u32 tab, u32 byte) {
+static u32 col_at_byte(const char* s, u32 len, u32 tab, u32 byte, bool simple) {
     if (byte > len) byte = len;
+    if (simple) return byte;
     u32 col = 0;
     for (const char *p = s, *e = s + byte; p < e; p += cp_bytes(p, s + len)) col = next_col(col, *p, tab);
     return col;
 }
 
 // Byte offset of the character boundary nearest to visual column `col`.
-static u32 byte_at_col(const char* s, u32 len, u32 tab, f32 col) {
+static u32 byte_at_col(const char* s, u32 len, u32 tab, f32 col, bool simple) {
+    if (simple) {
+        if (col < 0.5f) return 0;
+        return col + 0.5f >= (f32)len ? len : (u32)(col + 0.5f);
+    }
     u32 c = 0;
     const char *p = s, *e = s + len;
     while (p < e) {
@@ -60,9 +73,14 @@ static u32 byte_at_col(const char* s, u32 len, u32 tab, f32 col) {
 }
 
 // The visible columns [from, to) of a line with tabs as spaces and control characters as '?'.
-static u32 expand(const char* s, u32 len, u32 tab, u32 from, u32 to, char* out, u32 cap) {
+static u32 expand(const char* s, u32 len, u32 tab, u32 from, u32 to, char* out, u32 cap, bool simple) {
     u32 n = 0, col = 0;
-    for (const char *p = s, *e = s + len; p < e && col < to;) {
+    const char* p = s;
+    if (simple) {                       // column == byte: start at `from` instead of scanning to it
+        col = from < len ? from : len;
+        p = s + col;
+    }
+    for (const char* e = s + len; p < e && col < to;) {
         const u32 b = cp_bytes(p, e), nc = next_col(col, *p, tab);
         if (nc > from) {
             const u8 ch = (u8)*p;
@@ -93,6 +111,34 @@ static const char* line_text(const DiffFile* f, u32 line, u32* len, bool* crlf) 
 }
 
 static u8 kind_of(const DiffFile* f, u32 line) { return line < f->lines.count ? f->lines.data[line].kind : (u8)DL_CONTEXT; }
+
+// Changed words of line `s` against its paired -/+ line: what differs after the common prefix / suffix, widened to
+// whole words; stored as columns in `li` (left empty when the lines have too little in common).
+static void changed_words(const DiffFile* f, const char* s, u32 len, bool simple, u32 pair, u32 tab, DiffViewLineInfo* li) {
+    u32 plen;
+    bool pcr;
+    const char* p = line_text(f, pair, &plen, &pcr);
+    u32 pre = 0, suf = 0;
+    while (pre < len && pre < plen && s[pre] == p[pre]) ++pre;
+    while (pre > 0 && pre < len && ((u8)s[pre] & 0xC0) == 0x80) --pre;
+    while (suf < len - pre && suf < plen - pre && s[len - 1 - suf] == p[plen - 1 - suf]) ++suf;
+    while (suf > 0 && ((u8)s[len - suf] & 0xC0) == 0x80) --suf;
+    if (pre + suf >= len || (u64)(pre + suf) * 3 < (u64)(len > plen ? len : plen)) return;
+    // Whole words: a change inside an identifier marks the identifier ("foo_bar" -> "foo_baz").
+    auto word = [](char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || (u8)c >= 0x80; };
+    while (pre > 0 && word(s[pre - 1]) && word(s[pre])) --pre;
+    while (suf > 0 && word(s[len - suf - 1]) && word(s[len - suf])) --suf;
+    li->emph_c0 = col_at_byte(s, len, tab, pre, simple);
+    li->emph_c1 = col_at_byte(s, len, tab, len - suf, simple);
+}
+
+// The line's cached layout; computed on the spot (without emphasis) when the cache couldn't be allocated.
+static DiffViewLineInfo info_of(const DiffViewState* st, u32 line, const char* s, u32 len, u32 tab) {
+    if (line < st->info.count) return st->info.data[line];
+    DiffViewLineInfo li = {};
+    li.cols = cols_of(s, len, tab, &li.simple);
+    return li;
+}
 
 // ---- layout cache -------------------------------------------------------------------------------------
 
@@ -146,14 +192,27 @@ static void build(DiffViewState* st, const DiffFile* f, bool split, u32 tab) {
     vec_free(&dels);
     vec_free(&adds);
 
+    st->info.count = 0;
+    if (n && vec_reserve(&st->info, n)) {
+        st->info.count = n;
+        memset(st->info.data, 0, (size_t)n * sizeof(DiffViewLineInfo));
+    }
+    const bool have_info = st->info.count == n;
     u32 max_cols = 0, max_no = 0;
     for (u32 i = 0; i < n; ++i) {
         const DiffLine& l = f->lines.data[i];
         if (l.kind == DL_NO_NEWLINE) continue;
         u32 len;
-        bool crlf;
+        bool crlf, simple;
         const char* s = line_text(f, i, &len, &crlf);
-        const u32 c = cols_of(s, len, tab) + (crlf ? 5 : 0);
+        const u32 cols = cols_of(s, len, tab, &simple);
+        if (have_info) {
+            DiffViewLineInfo* li = &st->info.data[i];
+            li->cols = cols;
+            li->simple = simple;
+            if (i < st->partner.count && st->partner.data[i] != DIFF_VIEW_NONE) changed_words(f, s, len, simple, st->partner.data[i], tab, li);
+        }
+        const u32 c = cols + (crlf ? 5 : 0);
         if (c > max_cols) max_cols = c;
         if (l.old_no > max_no) max_no = l.old_no;
         if (l.new_no > max_no) max_no = l.new_no;
@@ -173,11 +232,13 @@ void diff_view_reset(DiffViewState* st) {
     clear_interaction(st);
     st->key_file = st->key_lines = st->key_text = nullptr;
     st->rows.count = 0;
+    st->info.count = 0;
 }
 
 void diff_view_free(DiffViewState* st) {
     vec_free(&st->rows);
     vec_free(&st->partner);
+    vec_free(&st->info);
     *st = {};
 }
 
@@ -331,48 +392,30 @@ static void draw_row_text(ImDrawList* dl, const DiffViewOpts* o, const DiffViewS
     u32 len;
     bool crlf;
     const char* s = line_text(f, line, &len, &crlf);
+    const DiffViewLineInfo li = info_of(st, line, s, len, g.tab);
     const f32 tx = text_x(g, side);
 
     if (st->has_sel && st->sel_side == side) {
         u32 ar = st->sel_anchor_row, ac = st->sel_anchor_col, cr = st->sel_caret_row, cc = st->sel_caret_col;
         if (cr < ar || (cr == ar && cc < ac)) { u32 t = ar; ar = cr; cr = t; t = ac; ac = cc; cc = t; }
         if (row >= ar && row <= cr && !(ar == cr && ac == cc)) {
-            const u32 c0 = row == ar ? col_at_byte(s, len, g.tab, ac) : 0;
-            const f32 c1 = row == cr ? (f32)col_at_byte(s, len, g.tab, cc) : (f32)cols_of(s, len, g.tab) + 0.6f;
+            const u32 c0 = row == ar ? col_at_byte(s, len, g.tab, ac, li.simple) : 0;
+            const f32 c1 = row == cr ? (f32)col_at_byte(s, len, g.tab, cc, li.simple) : (f32)li.cols + 0.6f;
             if (c1 > (f32)c0) dl->AddRectFilled(ImVec2(tx + (f32)c0 * g.cw, y), ImVec2(tx + c1 * g.cw, y + g.rh), g_diffc.text_sel_bg);
         }
     }
     const bool change = l.kind == DL_ADD || l.kind == DL_DEL;
-    if (change && line < st->partner.count && st->partner.data[line] != DIFF_VIEW_NONE) {
-        // Changed words: what differs between the line and its pair after the common prefix / suffix.
-        u32 plen;
-        bool pcr;
-        const char* p = line_text(f, st->partner.data[line], &plen, &pcr);
-        u32 pre = 0, suf = 0;
-        while (pre < len && pre < plen && s[pre] == p[pre]) ++pre;
-        while (pre > 0 && ((u8)s[pre] & 0xC0) == 0x80) --pre;
-        while (suf < len - pre && suf < plen - pre && s[len - 1 - suf] == p[plen - 1 - suf]) ++suf;
-        while (suf > 0 && ((u8)s[len - suf] & 0xC0) == 0x80) --suf;
-        if (pre + suf < len && (pre + suf) * 3 >= (len > plen ? len : plen)) {
-            // Whole words: a change inside an identifier marks the identifier ("foo_bar" -> "foo_baz").
-            auto word = [](char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || (u8)c >= 0x80; };
-            while (pre > 0 && word(s[pre - 1]) && word(s[pre])) --pre;
-            while (suf > 0 && word(s[len - suf - 1]) && word(s[len - suf])) --suf;
-            const u32 c0 = col_at_byte(s, len, g.tab, pre), c1 = col_at_byte(s, len, g.tab, len - suf);
-            const bool sel = line_selected(o, st, line, row, side);
-            if (sel)
-                dl->AddRectFilled(ImVec2(tx + (f32)c0 * g.cw, y + 1.0f), ImVec2(tx + (f32)c1 * g.cw, y + g.rh - 1.0f),
-                                  l.kind == DL_ADD ? g_diffc.add_emph : g_diffc.del_emph, ui_px(2));
-        }
-    }
+    if (change && li.emph_c1 > li.emph_c0 && line_selected(o, st, line, row, side))
+        dl->AddRectFilled(ImVec2(tx + (f32)li.emph_c0 * g.cw, y + 1.0f), ImVec2(tx + (f32)li.emph_c1 * g.cw, y + g.rh - 1.0f),
+                          l.kind == DL_ADD ? g_diffc.add_emph : g_diffc.del_emph, ui_px(2));
 
     static char buf[16384];
-    const u32 n = expand(s, len, g.tab, from, to, buf, sizeof(buf));
+    const u32 n = expand(s, len, g.tab, from, to, buf, sizeof(buf), li.simple);
     const ImU32 col = l.kind == DL_HUNK ? g_diffc.hunk_text : change && !line_selected(o, st, line, row, side) ? g_diffc.dim : g_diffc.text;
     if (n) dl->AddText(ImVec2(tx + (f32)from * g.cw, y + g.ty), col, buf, buf + n);
 
     // Markers after the text: CRLF on changed lines, "no newline at end of file".
-    f32 mx = tx + (f32)cols_of(s, len, g.tab) * g.cw + g.cw * 0.6f;
+    f32 mx = tx + (f32)li.cols * g.cw + g.cw * 0.6f;
     if (crlf && change) {
         const f32 fs = floorf(ImGui::GetFontSize() * 0.72f);
         const ImVec2 ts = g_fonts.mono->CalcTextSizeA(fs, FLT_MAX, 0.0f, "CRLF");
@@ -422,7 +465,8 @@ static u32 hit_byte(const DiffFile* f, const DiffViewState* st, const DiffGeom& 
     u32 len;
     bool crlf;
     const char* s = line_text(f, line, &len, &crlf);
-    return byte_at_col(s, len, g.tab, h.col);
+    const bool simple = line < st->info.count && st->info.data[line].simple;
+    return byte_at_col(s, len, g.tab, h.col, simple);
 }
 
 static void copy_text(const DiffFile* f, const DiffViewState* st) {

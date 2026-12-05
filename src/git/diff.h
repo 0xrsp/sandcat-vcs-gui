@@ -98,7 +98,8 @@ bool git_diff_revs_all(const char* repo, const char* rev_a, const char* rev_b, c
                        Err* err);
 
 // Raw bytes (image diffs): the blob at rev:path (`git cat-file blob`) / the working-tree file. Over max_bytes
-// (0 = DIFF_BLOB_MAX_BYTES for blobs, no limit for files) fails with a message. out needs vec_free.
+// (0 = DIFF_BLOB_MAX_BYTES for blobs, no limit for files) fails with a message. out needs vec_free. The working-tree
+// file is never read through a link (git_worktree_open, git/index.h): a link or a link on the way fails.
 constexpr u64 DIFF_BLOB_MAX_BYTES = 1ull << 30;
 bool git_blob_bytes(const char* repo, const char* rev, const char* path, u64 max_bytes, Vec<u8>* out, Err* err);
 bool git_worktree_bytes(const char* repo, const char* path, u64 max_bytes, Vec<u8>* out, Err* err);

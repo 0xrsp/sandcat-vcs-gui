@@ -144,7 +144,8 @@ and its error is shown verbatim.
 | Stash / compare | `git diff <a> <b> -- <path>` |
 
 Files over a size / line limit come back `too_large` (the view offers "show anyway"); binary files `binary`.
-Binary image files (png, jpg / jpeg / jfif, gif, bmp, ico, tif / tiff, webp) are shown by `app/image_view.*` instead
+Binary image files (png, jpg / jpeg / jfif, gif, bmp, ico, tif / tiff; each only through the built-in decoder its
+extension names, SECURITY.md) are shown by `app/image_view.*` instead
 of the placeholder when the caller passes `DiffViewOpts.image` (where the two versions come from: Changes = `HEAD` vs
 the working file, History = `<sha>^1` vs `<sha>`, stash = `<stash>^1` vs the stash / its untracked commit): bytes
 from `git_blob_bytes` / `git_worktree_bytes` (50 MB cap) on a read task, WIC decode to RGBA there (icons: the largest
@@ -728,6 +729,14 @@ snapshot.
   menus' popups get 9,6. Themes are only "Follow system", "Dark" and "Light" (a combo in Options, three items in
   View > Theme): the named color schemes (Solarized, Monokai, Dracula, Nord, Gruvbox, ...) were dropped as unasked-for
   surface; an ini / `--theme` id that no longer exists means "system".
+- 2026-12-04 - Second security review (multi-agent, SECURITY.md): a fetched tag can't stand in for a branch
+  (`git_branch_ref`: full refname only when shadowed, so merge messages stay short); GitHub follow-up calls only for
+  GitHub hosts and the fork "upstream" built from validated names, never from API URLs; working-tree reads and
+  `.gitignore` writes never follow links (`git_worktree_open`); images only through the built-in WIC decoder of the
+  extension (WebP dropped: its decoder is a Store codec); the editor fallback opens non-allowlisted files in Notepad
+  instead of their default program; wt runs as `wt -d .` (it splits arguments on `;`); dialogs bind to the
+  repository they opened for (`UiRepoBind`); one heap context per file watcher; DLL search hardened; CLI output
+  filters control characters.
 
 ## 11. Open questions
 

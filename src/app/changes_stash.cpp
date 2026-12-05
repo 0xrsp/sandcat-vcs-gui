@@ -26,6 +26,7 @@ static u32 s_diff_seq;
 static bool s_diff_loading;
 static DiffViewState s_dv;
 static bool s_confirm_drop, s_confirm_overwrite;
+static UiRepoBind s_confirm_repo;       // the repository the confirmation is of
 static u32 s_task;                      // stash write task in flight
 
 static const GitStashEntry* our_stash(const RepoSnap* s) {
@@ -203,7 +204,9 @@ static void start(u8 op) {
 
 void stash_restore() { start(CHG_STASH_POP); }
 void stash_discard_ask() {
-    if (our_stash(repo_snap())) s_confirm_drop = true;
+    if (!our_stash(repo_snap())) return;
+    ui_repo_bind(&s_confirm_repo);
+    s_confirm_drop = true;
 }
 
 void stash_all() {
@@ -218,8 +221,12 @@ void stash_all() {
         ui_error_show("Can't stash now", "Resolve the conflicts first: files with conflicts can't be stashed.", nullptr);
         return;
     }
-    if (our_stash(s)) s_confirm_overwrite = true;
-    else start(CHG_STASH_PUSH);
+    if (our_stash(s)) {
+        ui_repo_bind(&s_confirm_repo);
+        s_confirm_overwrite = true;
+    } else {
+        start(CHG_STASH_PUSH);
+    }
 }
 
 // ---- drawing ------------------------------------------------------------------------------------------------------
@@ -354,6 +361,8 @@ void stash_content() {
 }
 
 void stash_dialogs_draw() {
+    ui_repo_keep(&s_confirm_repo, &s_confirm_drop);
+    ui_repo_keep(&s_confirm_repo, &s_confirm_overwrite);
     if (ui_modal_begin("##stash_drop", "Discard the stash?", &s_confirm_drop, ui_px(400))) {
         ImGui::PushTextWrapPos(0.0f);
         ImGui::TextUnformatted("Are you sure you want to discard the stashed changes on this branch? They can't be recovered here.");

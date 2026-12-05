@@ -9,6 +9,7 @@
 #include "git/log.h"
 #include <windows.h>
 #include <atomic>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -318,11 +319,31 @@ static void ensure_github(bool force) {
 
 // ---- file-system watcher ---------------------------------------------------------------------------------------------
 
-static HANDLE s_watch_thread, s_watch_stop;
+// Each watcher has its own heap context: a thread that doesn't stop in time (CreateFileW / I/O stuck on an
+// unresponsive network share) is detached and frees the context itself, so it never writes into the buffer of the next
+// watcher nor waits on an event that gets reused. Its late reports carry an old generation and are dropped.
+namespace {
+struct RepoWatcher {
+    volatile LONG refs;                         // the UI thread's + the thread's (freed by the last release)
+    u32 gen;                                    // s_watch_gen at start: reports of older watchers are dropped
+    HANDLE stop;                                // manual-reset, never reset
+    wchar_t dir[1100];
+    alignas(8) u8 buf[64 * 1024];               // ReadDirectoryChangesW output
+};
+}  // namespace
+
+static RepoWatcher* s_watcher;
+static HANDLE s_watch_thread;
+static std::atomic<u32> s_watch_gen;
 static std::atomic<u32> s_fs_parts;             // RepoPart bits of the changes seen since the last poll
-static wchar_t s_watch_dir[1100];
 static SRWLOCK s_watch_lock = SRWLOCK_INIT;     // guards s_watch_ignore (the current snapshot's set)
 static const RepoIgnoreSet* s_watch_ignore;
+
+static void watcher_release(RepoWatcher* w) {
+    if (InterlockedDecrement(&w->refs) != 0) return;
+    CloseHandle(w->stop);
+    free(w);
+}
 
 static void watcher_set_ignore(const RepoIgnoreSet* set) {
     AcquireSRWLockExclusive(&s_watch_lock);
@@ -340,13 +361,17 @@ static u32 watch_event_parts(const char* rel) {
     return ignored ? 0 : parts;
 }
 
-static DWORD WINAPI watch_thread(void*) {
-    HANDLE dir = CreateFileW(s_watch_dir, FILE_LIST_DIRECTORY, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+static void watch_loop(RepoWatcher* w) {
+    HANDLE dir = CreateFileW(w->dir, FILE_LIST_DIRECTORY, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
                              OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED, nullptr);
-    if (dir == INVALID_HANDLE_VALUE) return 0;
+    if (dir == INVALID_HANDLE_VALUE) return;
     OVERLAPPED ov = {};
     ov.hEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-    alignas(8) static u8 buf[64 * 1024];
+    if (!ov.hEvent) {
+        CloseHandle(dir);
+        return;
+    }
+    u8* buf = w->buf;
     const DWORD filter = FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME | FILE_NOTIFY_CHANGE_SIZE | FILE_NOTIFY_CHANGE_LAST_WRITE;
     RepoDebounce db = {};
     bool pending = false;
@@ -354,25 +379,29 @@ static DWORD WINAPI watch_thread(void*) {
     for (;;) {
         if (!pending) {
             ResetEvent(ov.hEvent);
-            if (!ReadDirectoryChangesW(dir, buf, sizeof(buf), TRUE, filter, nullptr, &ov, nullptr)) break;
+            if (!ReadDirectoryChangesW(dir, buf, sizeof(w->buf), TRUE, filter, nullptr, &ov, nullptr)) break;
             pending = true;
         }
         const f64 wait = repo_debounce_wait(&db, timer_now(), 0.3);
-        const HANDLE hs[2] = { s_watch_stop, ov.hEvent };
+        const HANDLE hs[2] = { w->stop, ov.hEvent };
         const DWORD r = WaitForMultipleObjects(2, hs, FALSE, wait < 0.0 ? INFINITE : (DWORD)(wait * 1000.0) + 1);
         if (r == WAIT_OBJECT_0) break;
         if (r == WAIT_OBJECT_0 + 1) {
             DWORD bytes = 0;
             pending = false;
             if (!GetOverlappedResult(dir, &ov, &bytes, FALSE)) break;
-            if (bytes == 0) {
+            if (bytes == 0 || bytes > sizeof(w->buf)) {
                 parts |= RP_ALL;                             // buffer overflow: anything may have changed
                 repo_debounce_event(&db, timer_now());
             } else {
-                for (DWORD off = 0;;) {
+                const DWORD head = (DWORD)offsetof(FILE_NOTIFY_INFORMATION, FileName);
+                for (DWORD off = 0; off + head <= bytes;) {
                     const FILE_NOTIFY_INFORMATION* n = (const FILE_NOTIFY_INFORMATION*)(buf + off);
+                    const DWORD avail = (bytes - off - head) / 2;   // wchars of this record within the buffer
+                    u32 len = n->FileNameLength / 2;
+                    if (len > avail) len = avail;
+                    if (len > 1023) len = 1023;
                     wchar_t name[1024];
-                    const u32 len = n->FileNameLength / 2 < 1023 ? n->FileNameLength / 2 : 1023;
                     memcpy(name, n->FileName, len * sizeof(wchar_t));
                     name[len] = 0;
                     char rel[3100];
@@ -381,12 +410,13 @@ static DWORD WINAPI watch_thread(void*) {
                         parts |= p;
                         repo_debounce_event(&db, timer_now());
                     }
-                    if (!n->NextEntryOffset || off + n->NextEntryOffset >= bytes) break;
+                    if (!n->NextEntryOffset || n->NextEntryOffset % 4 || n->NextEntryOffset >= bytes - off) break;
                     off += n->NextEntryOffset;
                 }
             }
         }
         if (repo_debounce_fire(&db, timer_now(), 0.3)) {
+            if (WaitForSingleObject(w->stop, 0) == WAIT_OBJECT_0 || w->gen != s_watch_gen.load()) break;   // stopped
             s_fs_parts.fetch_or(parts);
             parts = 0;
             if (s_hwnd) PostMessageW(s_hwnd, WM_NULL, 0, 0);
@@ -399,26 +429,45 @@ static DWORD WINAPI watch_thread(void*) {
     }
     CloseHandle(ov.hEvent);
     CloseHandle(dir);
+}
+
+static DWORD WINAPI watch_thread(void* arg) {
+    RepoWatcher* w = (RepoWatcher*)arg;
+    watch_loop(w);
+    watcher_release(w);
     return 0;
 }
 
 static void watcher_stop() {
-    if (!s_watch_thread) return;
-    SetEvent(s_watch_stop);
-    WaitForSingleObject(s_watch_thread, 2000);
-    CloseHandle(s_watch_thread);
-    s_watch_thread = nullptr;
-    ResetEvent(s_watch_stop);
+    if (!s_watcher) return;
+    s_watch_gen.fetch_add(1);                   // a late report of this watcher is dropped
+    SetEvent(s_watcher->stop);
+    if (s_watch_thread) {
+        WaitForSingleObject(s_watch_thread, 2000);  // timed out: the thread is detached and frees its context on exit
+        CloseHandle(s_watch_thread);
+        s_watch_thread = nullptr;
+    }
+    watcher_release(s_watcher);
+    s_watcher = nullptr;
     s_fs_parts.store(0);
 }
 
 static void watcher_start(const char* dir) {
     watcher_stop();
-    if (!dir || !dir[0] || !wide_from_utf8(s_watch_dir, ARRAY_COUNT(s_watch_dir), dir)) return;
-    for (wchar_t* p = s_watch_dir; *p; ++p)
+    if (!dir || !dir[0]) return;
+    RepoWatcher* w = (RepoWatcher*)calloc(1, sizeof(RepoWatcher));
+    if (!w) return;
+    if (!wide_from_utf8(w->dir, ARRAY_COUNT(w->dir), dir) || !(w->stop = CreateEventW(nullptr, TRUE, FALSE, nullptr))) {
+        free(w);
+        return;
+    }
+    for (wchar_t* p = w->dir; *p; ++p)
         if (*p == L'/') *p = L'\\';
-    if (!s_watch_stop) s_watch_stop = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-    s_watch_thread = CreateThread(nullptr, 128 * 1024, watch_thread, nullptr, STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr);
+    w->gen = s_watch_gen.load();
+    w->refs = 2;
+    s_watch_thread = CreateThread(nullptr, 128 * 1024, watch_thread, w, STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr);
+    if (!s_watch_thread) w->refs = 1;           // only ours
+    s_watcher = w;
 }
 
 // ---- session ----------------------------------------------------------------------------------------------------
@@ -471,8 +520,6 @@ void repo_init(void* hwnd) {
 
 void repo_shutdown() {
     close_repo();
-    if (s_watch_stop) CloseHandle(s_watch_stop);
-    s_watch_stop = nullptr;
     gh_auth_free(&s_auth);
     s_has_auth = false;
 }

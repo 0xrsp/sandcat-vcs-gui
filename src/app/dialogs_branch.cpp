@@ -33,6 +33,9 @@ struct BranchTask {
 static bool s_force_open;
 static TbBranchReq s_force_req;
 static bool s_new_open, s_new_running;
+// The repository each dialog was opened on (modal.h): another repository opened under it closes the dialog.
+enum { BD_SWITCH, BD_NEW, BD_RENAME, BD_DELETE, BD_FORCE, BD_MERGE, BD_COUNT };
+static UiRepoBind s_bind[BD_COUNT];
 
 static void branch_work(TaskCtx* t) {
     BranchTask* b = (BranchTask*)t->user;
@@ -55,6 +58,7 @@ static void branch_done(TaskCtx* t) {
             s_force_req = r;
             s_force_req.switch_first[0] = 0;        // already switched
             s_force_req.force = true;
+            ui_repo_bind_path(&s_bind[BD_FORCE], r.repo);
             s_force_open = true;
         } else {
             static const char* const titles[] = { "Creating the branch failed", "Renaming the branch failed", "Deleting the branch failed",
@@ -106,6 +110,7 @@ void branch_switch(const char* name, bool remote_only) {
     s_switch_remote = remote_only;
     if (repo_worktree_dirty(s) && !s->status.detached) {
         s_switch_mode = 0;
+        ui_repo_bind(&s_bind[BD_SWITCH]);
         s_switch_open = true;
         return;
     }
@@ -113,6 +118,7 @@ void branch_switch(const char* name, bool remote_only) {
 }
 
 static void switch_dialog() {
+    ui_repo_keep(&s_bind[BD_SWITCH], &s_switch_open);
     if (!ui_modal_begin("##switch", "Switch branch", &s_switch_open, ui_px(450))) return;
     const RepoSnap* s = repo_snap();
     const char* cur = s ? repo_branch_name(s) : "";
@@ -173,10 +179,12 @@ void branch_new_open(const char* start) {
     snprintf(s_new_start, sizeof(s_new_start), "%s", start ? start : "");
     s_new_base = 0;
     s_new_dirty = 0;
+    ui_repo_bind(&s_bind[BD_NEW]);
     s_new_open = true;
 }
 
 static void new_dialog() {
+    ui_repo_keep(&s_bind[BD_NEW], &s_new_open);
     if (!ui_modal_begin("##new_branch", "Create a branch", &s_new_open, ui_px(450))) return;
     const RepoSnap* s = repo_snap();
     if (!s) {
@@ -246,6 +254,7 @@ void branch_rename_open(const char* name) {
     if (!name || !name[0]) return;
     snprintf(s_rename_from, sizeof(s_rename_from), "%s", name);
     snprintf(s_rename_to, sizeof(s_rename_to), "%s", name);
+    ui_repo_bind(&s_bind[BD_RENAME]);
     s_rename_open = true;
 }
 
@@ -255,6 +264,7 @@ static const GitBranch* local_branch(const RepoSnap* s, const char* name) {
 }
 
 static void rename_dialog() {
+    ui_repo_keep(&s_bind[BD_RENAME], &s_rename_open);
     if (!ui_modal_begin("##rename_branch", "Rename branch", &s_rename_open, ui_px(450))) return;
     const RepoSnap* s = repo_snap();
     const GitBranch* b = local_branch(s, s_rename_from);
@@ -284,6 +294,7 @@ void branch_delete_open(const char* name) {
     if (!name || !name[0]) return;
     snprintf(s_delete_name, sizeof(s_delete_name), "%s", name);
     s_delete_remote = false;
+    ui_repo_bind(&s_bind[BD_DELETE]);
     s_delete_open = true;
 }
 
@@ -310,6 +321,7 @@ static bool remote_of(const RepoSnap* s, const GitBranch* b, char* remote, u32 r
 }
 
 static void delete_dialog() {
+    ui_repo_keep(&s_bind[BD_DELETE], &s_delete_open);
     if (!ui_modal_begin("##delete_branch", "Delete branch", &s_delete_open, ui_px(450))) return;
     const RepoSnap* s = repo_snap();
     const GitBranch* b = local_branch(s, s_delete_name);
@@ -354,6 +366,7 @@ static void delete_dialog() {
 }
 
 static void force_delete_dialog() {
+    ui_repo_keep(&s_bind[BD_FORCE], &s_force_open);
     if (!ui_modal_begin("##force_delete", "Delete unmerged branch?", &s_force_open, ui_px(450))) return;
     const RepoSnap* s = repo_snap();
     ImGui::PushTextWrapPos(0.0f);
@@ -411,6 +424,7 @@ void branch_merge_open(u8 op, const char* preselect) {
     if (!preselect && s->default_branch[0] && strcmp(s->default_branch, repo_branch_name(s))) snprintf(s_merge_pick, sizeof(s_merge_pick), "%s", s->default_branch);
     s_ab_for[0] = 0;
     filter_list_reset(&s_merge_fl);
+    ui_repo_bind(&s_bind[BD_MERGE]);
     s_merge_open = true;
 }
 
@@ -432,6 +446,7 @@ static void merge_dialog() {
     const char* cur = s ? repo_branch_name(s) : "";
     char title[400], esc[300];
     snprintf(title, sizeof(title), "%s %s##merge", titles[kind], ui_label_esc(cur, esc, sizeof(esc)));
+    ui_repo_keep(&s_bind[BD_MERGE], &s_merge_open);
     if (!ui_modal_begin("##merge", title, &s_merge_open, ui_px(480))) return;
     if (!s) {
         s_merge_open = false;
@@ -581,6 +596,7 @@ bool branch_dev_open(const char* name) {
     else if (!strcmp(name, "switch-changes") && s) {
         snprintf(s_switch_name, sizeof(s_switch_name), "%s", s->default_branch[0] ? s->default_branch : "main");
         s_switch_remote = false;
+        ui_repo_bind(&s_bind[BD_SWITCH]);
         s_switch_open = true;
     } else if (!strncmp(name, "run-new-branch:", 15) && s) {      // live: new branch, leaving changes behind
         TbBranchReq r = {};
@@ -596,6 +612,7 @@ bool branch_dev_open(const char* name) {
         s_force_req = {};
         s_force_req.op = TBB_DELETE;
         snprintf(s_force_req.name, sizeof(s_force_req.name), "experiment");
+        ui_repo_bind(&s_bind[BD_FORCE]);
         s_force_open = true;
     } else return false;
     return true;

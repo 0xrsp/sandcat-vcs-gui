@@ -1,5 +1,6 @@
 #include "git/status.h"
 #include "core/file.h"
+#include "git/index.h"
 #include <windows.h>
 #include <stdlib.h>
 #include <string.h>
@@ -345,29 +346,13 @@ bool git_conflict_markers(const char* repo, const char* path, u64 max_bytes, u32
         return false;
     }
     if (!max_bytes) max_bytes = 64 * MiB;
-    const size_t rl = strlen(repo), pl = strlen(path);
-    char* full = (char*)malloc(rl + pl + 2);
-    wchar_t* w = (wchar_t*)malloc(sizeof(wchar_t) * (rl + pl + 2));
-    if (!full || !w) {
-        free(full);
-        free(w);
-        err_set(err, "out of memory");
-        return false;
-    }
-    memcpy(full, repo, rl);
-    full[rl] = '/';
-    memcpy(full + rl + 1, path, pl + 1);
-    HANDLE h = wide_from_utf8(w, (u32)(rl + pl + 2), full)
-                   ? CreateFileW(w, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
-                                 OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr)
-                   : INVALID_HANDLE_VALUE;
-    free(w);
-    if (h == INVALID_HANDLE_VALUE) {
-        err_set(err, "cannot open %s (error %lu)", full, GetLastError());
-        free(full);
-        return false;
-    }
-    free(full);
+    // Never through a link: a conflicted symlink to \\host\share would make Windows connect there just by reading.
+    // A link (or a folder) has no markers to count.
+    void* hv = nullptr;
+    const u8 res = git_worktree_open(repo, path, false, &hv, err);
+    if (res == GWO_NOT_FILE) return true;
+    if (res != GWO_OK) return false;
+    HANDLE h = (HANDLE)hv;
     const u32 chunk = 64 * 1024;
     char* buf = (char*)malloc(chunk);
     if (!buf) {

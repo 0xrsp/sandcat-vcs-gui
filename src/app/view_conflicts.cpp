@@ -27,6 +27,12 @@ static char s_msg[16384];
 static char s_msg_head[72];
 static u32 s_task;                      // a conflict write task in flight
 static bool s_confirm_abort;
+static UiRepoBind s_abort_repo;         // the repository the abort confirmation is of
+
+static void abort_open() {
+    ui_repo_bind(&s_abort_repo);
+    s_confirm_abort = true;
+}
 
 static bool op_active(const RepoSnap* s) {
     const u8 op = s->state.op;
@@ -254,7 +260,7 @@ void conflicts_banner() {
     if (r < 0) return;
     const char* hit = actions[r];
     if (hit == cont) run_action(CONFLICT_CONTINUE, nullptr);
-    else if (hit == abort_l) s_confirm_abort = true;
+    else if (hit == abort_l) abort_open();
     else conflicts_show();
 }
 
@@ -417,7 +423,7 @@ void conflicts_content() {
         ImGui::SetCursorScreenPos(ImVec2(x, y));
         const bool busy = s_task != 0;     // Skip / Continue start a task: End must match Begin
         if (busy) ImGui::BeginDisabled();
-        if (theme_button(abort_l)) s_confirm_abort = true;
+        if (theme_button(abort_l)) abort_open();
         const f32 cw2 = chg_button_w(cont);
         f32 rx = x + w - cw2;
         const bool ok = can_continue(s) && !s_task && (!merge || s_msg[0]);
@@ -443,11 +449,12 @@ void conflicts_content() {
 
 void conflicts_abort_ask() {
     const RepoSnap* s = repo_snap();
-    if (s && op_active(s)) s_confirm_abort = true;
+    if (s && op_active(s)) abort_open();
 }
 
 // The abort confirmation lives here but is drawn from the Changes dialogs.
 void conflicts_dialogs_draw() {
+    ui_repo_keep(&s_abort_repo, &s_confirm_abort);
     const RepoSnap* s = repo_snap();
     char title[96];
     const char* verb = s ? conflict_op_verb(s->state.op) : "";

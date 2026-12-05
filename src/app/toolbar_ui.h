@@ -64,7 +64,7 @@ void branch_merge_open(u8 op, const char* preselect);       // TBB_MERGE / TBB_S
 // ---- github_ui.cpp ----
 void github_sign_in_open(const char* host);     // explains, then runs gh auth login in its console
 void github_auth_failed(const char* host, const char* message);
-void fork_dialog_open();                        // "How are you planning to use this fork?"
+void fork_dialog_open(const char* repo);        // "How are you planning to use this fork?" (bound to `repo`)
 // "GitHub host" combo (github.com + the Enterprise hosts gh is signed in to); nothing is drawn with only github.com
 // (an unknown *host falls back to it); `label` (may be null) is a form label above it. True when another host was
 // picked.

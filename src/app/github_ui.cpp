@@ -486,6 +486,7 @@ static void auth_dialog() {
 static bool s_fork_open;
 static int s_fork_choice;
 static char s_fork_repo[1024];
+static UiRepoBind s_fork_bind;
 
 namespace {
 struct ForkReq {
@@ -521,13 +522,17 @@ static void fork_start(ForkReq* r, const char* label) {
     if (!task_start(&d)) free(r);
 }
 
-void fork_dialog_open() {
+// `repo` may not be open yet (a clone just finished, its selection opens it before the next draw): the dialog shows
+// once it is, and closes when another repository is open instead.
+void fork_dialog_open(const char* repo) {
     s_fork_choice = 0;
-    snprintf(s_fork_repo, sizeof(s_fork_repo), "%s", app_repo_path() ? app_repo_path() : "");
+    snprintf(s_fork_repo, sizeof(s_fork_repo), "%s", repo ? repo : "");
+    ui_repo_bind_path(&s_fork_bind, s_fork_repo);
     s_fork_open = true;
 }
 
 static void fork_dialog() {
+    ui_repo_keep(&s_fork_bind, &s_fork_open);
     if (!ui_modal_begin("##fork", "How are you planning to use this fork?", &s_fork_open, ui_px(470))) return;
     const RepoGitHub* gh = repo_github();
     ImGui::PushTextWrapPos(0.0f);
@@ -550,7 +555,7 @@ static void fork_dialog() {
     if (ui_modal_buttons(buttons, 2, 1, 0) == 1) {
         ForkReq* r = (ForkReq*)calloc(1, sizeof(ForkReq));
         if (r) {
-            snprintf(r->repo, sizeof(r->repo), "%s", s_fork_repo[0] ? s_fork_repo : (app_repo_path() ? app_repo_path() : ""));
+            snprintf(r->repo, sizeof(r->repo), "%s", s_fork_repo);
             r->behavior = s_fork_choice ? TBF_SELF : TBF_PARENT;
             fork_start(r, "Saving the fork behavior");
         }
@@ -613,7 +618,7 @@ void github_banners() {
                  gh->info.parent.full_name);
         static const char* const actions[] = { "Choose" };
         const i32 r = ui_banner("##gh_fork", BANNER_INFO, text, actions, 1, true);
-        if (r == 0) fork_dialog_open();
+        if (r == 0) fork_dialog_open(path);
         if (r == BANNER_CLOSE) hidden_mask |= 4;
     }
 }
@@ -621,11 +626,18 @@ void github_banners() {
 // ---- commands -------------------------------------------------------------------------------------------------------------
 
 static bool s_publish_first_open;
+static UiRepoBind s_publish_first_repo;
+
+static void publish_first_open() {
+    ui_repo_bind(&s_publish_first_repo);
+    s_publish_first_open = true;
+}
 
 void github_dialogs() {
     signin_dialog();
     auth_dialog();
     fork_dialog();
+    ui_repo_keep(&s_publish_first_repo, &s_publish_first_open);
     if (ui_modal_begin("##publish_first", "Publish the branch first", &s_publish_first_open, ui_px(420))) {
         ImGui::PushTextWrapPos(0.0f);
         ImGui::TextUnformatted("A pull request needs the branch on GitHub. Publish it, then create the pull request.");
@@ -661,7 +673,7 @@ void cmd_create_pr() {
     }
     if (s->status.detached || s->status.initial) return;
     if (!s->status.upstream) {
-        s_publish_first_open = true;
+        publish_first_open();
         return;
     }
     GhlPrTarget t;
@@ -680,7 +692,7 @@ void cmd_compare_on_github() {
     }
     const char* b = s->status.upstream ? repo_upstream_branch(s) : "";
     if (!b[0]) {
-        s_publish_first_open = true;
+        publish_first_open();
         return;
     }
     if (gh_url_encode(b, true, branch, sizeof(branch)) && snprintf(url, sizeof(url), "%s/compare/%s", base, branch) < (int)sizeof(url)) app_open_url(url);
@@ -738,9 +750,9 @@ bool github_dev_open(const char* name) {
         snprintf(s_signin_result, sizeof(s_signin_result), "The sign-in window closed, but github.com has no working account yet:\n"
                                                            "gh auth login exited with code 1");
     } else if (!strcmp(name, "auth-failed")) github_auth_failed("github.com", "remote: Invalid username or token.\nfatal: Authentication failed for 'https://github.com/octocat/Hello-World.git/'");
-    else if (!strcmp(name, "fork")) fork_dialog_open();
+    else if (!strcmp(name, "fork")) fork_dialog_open(repo_path());
     else if (!strcmp(name, "checks")) s_dev_checks_popup = true;
-    else if (!strcmp(name, "publish-first")) s_publish_first_open = true;
+    else if (!strcmp(name, "publish-first")) publish_first_open();
     else return false;
     return true;
 }

@@ -1,5 +1,6 @@
 #include "app/modal.h"
 #include "app/dev_script.h"
+#include "app/repo.h"
 #include "app/widgets.h"
 #include "imgui_internal.h"
 #include <math.h>
@@ -158,12 +159,29 @@ i32 ui_modal(const char* id, bool* open, const UiModal* m) {
     return r;
 }
 
+// ---- repository binding ----------------------------------------------------------------------------------
+
+void ui_repo_bind_path(UiRepoBind* b, const char* path) { snprintf(b->path, sizeof(b->path), "%s", path ? path : ""); }
+
+void ui_repo_bind(UiRepoBind* b) { ui_repo_bind_path(b, repo_path()); }
+
+bool ui_repo_bound(const UiRepoBind* b) {
+    const char* cur = repo_path();
+    return !_stricmp(b->path, cur ? cur : "");
+}
+
+bool ui_repo_keep(const UiRepoBind* b, bool* open) {
+    if (!*open || ui_repo_bound(b)) return true;
+    *open = false;
+    return false;
+}
+
 // ---- error dialog ----------------------------------------------------------------------------------------
 
 namespace {
 struct UiErrorEntry {
     char title[128];
-    char command[512];
+    char command[1536];
     char message[4096];
 };
 }  // namespace
@@ -176,7 +194,9 @@ void ui_error_show(const char* title, const char* message, const char* command) 
     UiErrorEntry* e = &s_errors[s_error_count++];
     dev_note_error(title, message);
     snprintf(e->title, sizeof(e->title), "%s", title && title[0] ? title : "Error");
-    snprintf(e->command, sizeof(e->command), "%s", command ? command : "");
+    // A command that doesn't fit is left out: cut short, a quoted name could lose its closing quote.
+    if (!command || strlen(command) >= sizeof(e->command)) e->command[0] = 0;
+    else snprintf(e->command, sizeof(e->command), "%s", command);
     snprintf(e->message, sizeof(e->message), "%s", message && message[0] ? message : "(no message)");
 }
 
@@ -234,7 +254,7 @@ void ui_errors_draw() {
     ImGui::PopFont();
     static const char* const buttons[] = { "Copy", "Close" };
     if (ui_modal_buttons(buttons, 2, 1, 1, true, false, 1u << 0) == 0) {
-        char all[5000];
+        char all[sizeof(e->command) + sizeof(e->message) + 2];
         snprintf(all, sizeof(all), "%s%s%s", e->command, e->command[0] ? "\n" : "", e->message);
         ImGui::SetClipboardText(all);
     }

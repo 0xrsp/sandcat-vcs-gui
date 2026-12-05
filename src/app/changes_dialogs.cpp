@@ -38,6 +38,7 @@ struct ChgDiscardDialog {
     bool dont_ask;
     ChgDiscardReq* files;       // one of files / lines
     ChgDiscardLinesReq* lines;
+    UiRepoBind repo;            // the repository the request is of
     char title[96];
     char text[1400];
     char list[2048];            // up to a few paths, one per line
@@ -131,6 +132,7 @@ static void discard_open_or_run() {
         discard_run();
         return;
     }
+    ui_repo_bind(&s_discard.repo);
     s_discard.open = true;
 }
 
@@ -199,6 +201,7 @@ void discard_lines_ask(u32 index, const DiffSelection* lines, const char* what) 
 }
 
 static void discard_dialog() {
+    ui_repo_keep(&s_discard.repo, &s_discard.open);
     if (!s_discard.open && !ImGui::IsPopupOpen("##discard")) {
         if (s_discard.files || s_discard.lines) discard_clear();
         return;
@@ -333,6 +336,7 @@ struct ChgIdentityDialog {
     char email[256];
     char from_gh[160];          // "Filled in from your GitHub account (login)."
     u32 gh_seq;
+    UiRepoBind repo;            // "only for this repository" writes its config
 };
 struct ChgGhUserReq {
     u32 seq;
@@ -377,6 +381,7 @@ void identity_prompt_open(bool retry_commit) {
     s_ident.open = true;
     s_ident.retry = retry_commit;
     s_ident.global = true;
+    ui_repo_bind(&s_ident.repo);
     if (s) {
         snprintf(s_ident.name, sizeof(s_ident.name), "%s", s->identity.name);
         snprintf(s_ident.email, sizeof(s_ident.email), "%s", s->identity.email);
@@ -405,7 +410,7 @@ static void identity_done(TaskCtx* t) {
     if (t->ok) {
         s_ident.open = false;
         repo_refresh();
-        if (r->retry) commit_retry();
+        if (r->retry && repo_path() && !_stricmp(repo_path(), r->repo)) commit_retry();     // not in another repository
     } else {
         changes_task_error("Could not save your name and email", t, "git config");
     }
@@ -413,6 +418,7 @@ static void identity_done(TaskCtx* t) {
 }
 
 static void identity_dialog() {
+    ui_repo_keep(&s_ident.repo, &s_ident.open);
     if (!ui_modal_begin("##identity", "Set your name and email", &s_ident.open, ui_px(420))) return;
     ImGui::PushTextWrapPos(0.0f);
     ImGui::TextUnformatted(s_ident.retry ? "Git needs your name and email to make the commit. They are written into every commit you make."

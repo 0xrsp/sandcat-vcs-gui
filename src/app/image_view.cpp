@@ -17,16 +17,41 @@ static constexpr u64 IMG_MAX_BYTES = 50ull * 1024 * 1024;
 static constexpr u32 IMG_MAX_SIDE = 16384;      // larger images are refused
 static constexpr u32 IMG_TEX_SIDE = 4096;       // larger ones are scaled down to this for display
 
-bool image_is_image_path(const char* path) {
-    if (!path) return false;
+// The image formats shown, by extension, and the Windows built-in (windowscodecs.dll) decoder for each. A file is only
+// ever handed to the decoder its extension names: never to WIC's content sniffing, which would also pick installed
+// third-party / Store codecs (camera RAW, HEIF, WebP, ...) for the bytes of a repository file.
+namespace {
+struct ImgFormat {
+    const char* ext;
+    const GUID* container;
+    const CLSID* decoder;
+    const char* name;
+};
+}  // namespace
+
+static const ImgFormat k_img_formats[] = {
+    { "png", &GUID_ContainerFormatPng, &CLSID_WICPngDecoder2, "PNG" },
+    { "jpg", &GUID_ContainerFormatJpeg, &CLSID_WICJpegDecoder, "JPEG" },
+    { "jpeg", &GUID_ContainerFormatJpeg, &CLSID_WICJpegDecoder, "JPEG" },
+    { "jfif", &GUID_ContainerFormatJpeg, &CLSID_WICJpegDecoder, "JPEG" },
+    { "gif", &GUID_ContainerFormatGif, &CLSID_WICGifDecoder, "GIF" },
+    { "bmp", &GUID_ContainerFormatBmp, &CLSID_WICBmpDecoder, "BMP" },
+    { "ico", &GUID_ContainerFormatIco, &CLSID_WICIcoDecoder, "ICO" },
+    { "tif", &GUID_ContainerFormatTiff, &CLSID_WICTiffDecoder, "TIFF" },
+    { "tiff", &GUID_ContainerFormatTiff, &CLSID_WICTiffDecoder, "TIFF" },
+};
+
+static const ImgFormat* format_of_path(const char* path) {
+    if (!path) return nullptr;
     const char* dot = strrchr(path, '.');
     const char* slash = strrchr(path, '/');
-    if (!dot || (slash && dot < slash)) return false;
-    static const char* const exts[] = { "png", "jpg", "jpeg", "jfif", "gif", "bmp", "ico", "webp", "tif", "tiff" };
-    for (const char* e : exts)
-        if (!_stricmp(dot + 1, e)) return true;
-    return false;
+    if (!dot || (slash && dot < slash)) return nullptr;
+    for (const ImgFormat& f : k_img_formats)
+        if (!_stricmp(dot + 1, f.ext)) return &f;
+    return nullptr;
 }
+
+bool image_is_image_path(const char* path) { return format_of_path(path) != nullptr; }
 
 // ---- decoding (worker thread) ----------------------------------------------------------------------------------
 
@@ -50,18 +75,12 @@ struct ImgLoadReq {
 };
 }  // namespace
 
-static const char* format_name(const GUID& g) {
-    if (g == GUID_ContainerFormatPng) return "PNG";
-    if (g == GUID_ContainerFormatJpeg) return "JPEG";
-    if (g == GUID_ContainerFormatGif) return "GIF";
-    if (g == GUID_ContainerFormatBmp) return "BMP";
-    if (g == GUID_ContainerFormatIco) return "ICO";
-    if (g == GUID_ContainerFormatTiff) return "TIFF";
-    if (g == GUID_ContainerFormatWebp) return "WebP";
-    return "";
-}
-
-static void decode(IWICImagingFactory* wic, const Vec<u8>& data, ImgDecoded* out) {
+// `fmt`: the format the file's extension names; the bytes are decoded as that format by the built-in decoder or not at all.
+static void decode(IWICImagingFactory* wic, const ImgFormat* fmt, const Vec<u8>& data, ImgDecoded* out) {
+    if (!fmt) {
+        snprintf(out->error, sizeof(out->error), "This file type isn't shown as an image.");
+        return;
+    }
     IWICStream* stream = nullptr;
     IWICBitmapDecoder* dec = nullptr;
     IWICBitmapFrameDecode* frame = nullptr;
@@ -69,14 +88,21 @@ static void decode(IWICImagingFactory* wic, const Vec<u8>& data, ImgDecoded* out
     IWICFormatConverter* conv = nullptr;
     HRESULT hr = wic->CreateStream(&stream);
     if (SUCCEEDED(hr)) hr = stream->InitializeFromMemory((BYTE*)data.data, (DWORD)data.count);
-    if (SUCCEEDED(hr)) hr = wic->CreateDecoderFromStream(stream, nullptr, WICDecodeMetadataCacheOnDemand, &dec);
+    if (SUCCEEDED(hr)) {
+        hr = CoCreateInstance(*fmt->decoder, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dec));
+        if (FAILED(hr))
+            snprintf(out->error, sizeof(out->error), "The Windows %s decoder isn't available (0x%08lx).", fmt->name, (unsigned long)hr);
+    }
+    if (SUCCEEDED(hr)) hr = dec->Initialize(stream, WICDecodeMetadataCacheOnDemand);
+    GUID container = {};
+    if (SUCCEEDED(hr) && (FAILED(dec->GetContainerFormat(&container)) || container != *fmt->container)) hr = WINCODEC_ERR_UNKNOWNIMAGEFORMAT;
     if (FAILED(hr)) {
-        snprintf(out->error, sizeof(out->error), "Windows can't decode this image (0x%08lx).", (unsigned long)hr);
+        if (!out->error[0]) snprintf(out->error, sizeof(out->error), "This isn't a valid %s image (0x%08lx).", fmt->name, (unsigned long)hr);
+        if (dec) dec->Release();
         if (stream) stream->Release();
         return;
     }
-    GUID container = {};
-    if (SUCCEEDED(dec->GetContainerFormat(&container))) snprintf(out->format, sizeof(out->format), "%s", format_name(container));
+    snprintf(out->format, sizeof(out->format), "%s", fmt->name);
     // Icons hold several sizes: show the largest. Other formats: the first frame (GIF animations stay still).
     UINT frames = 0, pick = 0;
     dec->GetFrameCount(&frames);
@@ -138,17 +164,23 @@ static void load_work(TaskCtx* t) {
     for (u32 s = 0; s < 2; ++s) {
         ImgDecoded* d = &r->side[s];
         if (!d->wanted || task_was_cancelled(t)) continue;
+        const char* path = s == 0 && r->old_path[0] ? r->old_path : r->path;
+        const ImgFormat* fmt = format_of_path(path);       // renames can change the extension: per side
+        if (!fmt) {
+            snprintf(d->error, sizeof(d->error), "This file type isn't shown as an image.");
+            continue;
+        }
         Vec<u8> bytes = {};
         Err err = {};
         bool ok;
-        if (s == 0) ok = git_blob_bytes(r->repo, r->old_rev, r->old_path[0] ? r->old_path : r->path, IMG_MAX_BYTES, &bytes, &err);
-        else if (r->new_rev[0]) ok = git_blob_bytes(r->repo, r->new_rev, r->path, IMG_MAX_BYTES, &bytes, &err);
-        else ok = git_worktree_bytes(r->repo, r->path, IMG_MAX_BYTES, &bytes, &err);
+        if (s == 0) ok = git_blob_bytes(r->repo, r->old_rev, path, IMG_MAX_BYTES, &bytes, &err);
+        else if (r->new_rev[0]) ok = git_blob_bytes(r->repo, r->new_rev, path, IMG_MAX_BYTES, &bytes, &err);
+        else ok = git_worktree_bytes(r->repo, path, IMG_MAX_BYTES, &bytes, &err);
         if (!ok) snprintf(d->error, sizeof(d->error), "%s", err.msg[0] ? err.msg : "The file couldn't be read.");
         else if (!wic) snprintf(d->error, sizeof(d->error), "The Windows Imaging Component isn't available.");
         else {
             d->bytes = bytes.count;
-            decode(wic, bytes, d);
+            decode(wic, fmt, bytes, d);
         }
         vec_free(&bytes);
     }
@@ -172,6 +204,7 @@ struct ImgSide {
 
 static char s_key[2600];                // source of what is shown / loading
 static char s_shown_path[1100];         // path of the textures on screen (kept while the same file reloads)
+static char s_fail[200];                // the current source can't be loaded at all (shown instead of the images)
 static ImgSide s_side[2];
 static u32 s_seq;
 static bool s_loading;
@@ -189,7 +222,7 @@ void image_diff_set_mode(u32 mode) { s_mode = mode < 3 ? mode : 0; }
 
 void image_diff_free() {
     release_sides();
-    s_key[0] = s_shown_path[0] = 0;
+    s_key[0] = s_shown_path[0] = s_fail[0] = 0;
     ++s_seq;
 }
 
@@ -241,15 +274,32 @@ static void load_done(TaskCtx* t) {
     free(r);
 }
 
+// Copies `s` (null = "") into dst[cap]; false when it doesn't fit (a cut path could name another file).
+static bool copy_whole(char* dst, size_t cap, const char* s) {
+    const int n = snprintf(dst, cap, "%s", s ? s : "");
+    return n >= 0 && (size_t)n < cap;
+}
+
+// Nothing is shown for the current source, only this message (its paths don't fit); cleared by the next source.
+static void fail_source(const char* msg) {
+    release_sides();
+    s_shown_path[0] = 0;
+    ++s_seq;                            // a load in flight is dropped when it finishes
+    s_loading = false;
+    snprintf(s_fail, sizeof(s_fail), "%s", msg);
+}
+
 static void start_load(const ImageDiffSrc* src, bool want_old, bool want_new) {
     ImgLoadReq* r = (ImgLoadReq*)calloc(1, sizeof(ImgLoadReq));
     if (!r) return;
+    if (!copy_whole(r->repo, sizeof(r->repo), src->repo) || !copy_whole(r->old_rev, sizeof(r->old_rev), src->old_rev) ||
+        !copy_whole(r->old_path, sizeof(r->old_path), src->old_path) || !copy_whole(r->new_rev, sizeof(r->new_rev), src->new_rev) ||
+        !copy_whole(r->path, sizeof(r->path), src->path)) {
+        free(r);
+        fail_source("The file's path is too long to show the image.");
+        return;
+    }
     r->seq = ++s_seq;
-    snprintf(r->repo, sizeof(r->repo), "%s", src->repo ? src->repo : "");
-    snprintf(r->old_rev, sizeof(r->old_rev), "%s", src->old_rev ? src->old_rev : "");
-    snprintf(r->old_path, sizeof(r->old_path), "%s", src->old_path ? src->old_path : "");
-    snprintf(r->new_rev, sizeof(r->new_rev), "%s", src->new_rev ? src->new_rev : "");
-    snprintf(r->path, sizeof(r->path), "%s", src->path ? src->path : "");
     r->side[0].wanted = want_old && r->old_rev[0];
     r->side[1].wanted = want_new;
     if (strcmp(s_shown_path, r->path) != 0) {       // another file: the old textures go now
@@ -411,11 +461,24 @@ static void overlay(ImDrawList* dl, bool swipe, ImVec2 a, ImVec2 size) {
 void image_diff_draw(const char* id, const ImageDiffSrc* src, u8 status, ImVec2 size) {
     const bool want_old = status != DFS_ADDED && status != DFS_UNTRACKED && src->old_rev && src->old_rev[0];
     const bool want_new = status != DFS_DELETED;
+    // The cache key must name the source exactly (length-prefixed fields: a '|' in a path can't make two sources
+    // look alike); one that doesn't fit is never cached nor loaded.
+    const char* repo = src->repo ? src->repo : "";
+    const char* old_rev = src->old_rev ? src->old_rev : "";
+    const char* old_path = src->old_path ? src->old_path : "";
+    const char* new_rev = src->new_rev ? src->new_rev : "";
+    const char* path = src->path ? src->path : "";
     char key[sizeof(s_key)];
-    snprintf(key, sizeof(key), "%s|%s|%s|%s|%s|%u|%d%d", src->repo ? src->repo : "", src->old_rev ? src->old_rev : "",
-             src->old_path ? src->old_path : "", src->new_rev ? src->new_rev : "", src->path ? src->path : "", src->gen, want_old, want_new);
-    if (strcmp(key, s_key) != 0) {
-        snprintf(s_key, sizeof(s_key), "%s", key);
+    const int kn = snprintf(key, sizeof(key), "%zu:%s|%zu:%s|%zu:%s|%zu:%s|%zu:%s|%u|%d%d", strlen(repo), repo, strlen(old_rev), old_rev,
+                            strlen(old_path), old_path, strlen(new_rev), new_rev, strlen(path), path, src->gen, want_old, want_new);
+    if (kn < 0 || (size_t)kn >= sizeof(key)) {
+        if (s_key[0] || !s_fail[0]) {
+            s_key[0] = 0;
+            fail_source("The file's path is too long to show the image.");
+        }
+    } else if (strcmp(key, s_key) != 0) {
+        memcpy(s_key, key, (size_t)kn + 1);
+        s_fail[0] = 0;
         start_load(src, want_old, want_new);
     }
     ImGui::PushID(id);
@@ -423,8 +486,10 @@ void image_diff_draw(const char* id, const ImageDiffSrc* src, u8 status, ImVec2 
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 a = ImGui::GetCursorScreenPos(), avail = ImGui::GetContentRegionAvail();
     const f32 pad = theme_section_pad(), gap = ui_px(10);
-    const bool loaded = s_shown_path[0] && !strcmp(s_shown_path, src->path ? src->path : "");
-    if (!loaded) {
+    const bool loaded = !s_fail[0] && s_shown_path[0] && !strcmp(s_shown_path, src->path ? src->path : "");
+    if (s_fail[0]) {
+        dl->AddText(ImVec2(a.x + pad, a.y + pad), ui_col(g_pal.error), s_fail);
+    } else if (!loaded) {
         dl->AddText(ImVec2(a.x + pad, a.y + pad), ui_col(g_pal.on_surface_variant), s_loading ? "Loading the image\xE2\x80\xA6" : "");
     } else {
         f32 y = a.y + pad;

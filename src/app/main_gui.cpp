@@ -197,7 +197,7 @@ static void run_os_dialog(const UiOsDialog* d) {
     }
     DWORD opts = 0;
     dlg->GetOptions(&opts);
-    dlg->SetOptions(opts | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST | (d->folder ? FOS_PICKFOLDERS : FOS_FILEMUSTEXIST));
+    dlg->SetOptions(opts | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST | FOS_NOCHANGEDIR | (d->folder ? FOS_PICKFOLDERS : FOS_FILEMUSTEXIST));
     if (d->title[0]) dlg->SetTitle(d->title);
     if (!d->folder && d->filter_spec[0]) {
         const COMDLG_FILTERSPEC spec[] = { { d->filter_name, d->filter_spec }, { L"All files", L"*.*" } };
@@ -356,6 +356,10 @@ static bool initial_rect(RECT* r, bool* maximized) {
 }
 
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
+    // DLLs loaded at run time (also by shell extensions in the file dialogs / Explorer calls): never from the current
+    // directory (a repository started from a terminal) or PATH (cmake/hardening.cmake covers static imports).
+    SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+    SetDllDirectoryW(L"");
     ImGui_ImplWin32_EnableDpiAwareness();
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
 

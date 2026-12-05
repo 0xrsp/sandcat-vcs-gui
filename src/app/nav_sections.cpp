@@ -11,6 +11,7 @@
 #include "app/nav.h"
 #include "app/nav_logic.h"
 #include "app/settings.h"
+#include "app/shell_quote.h"
 #include "app/tasks.h"
 #include "app/toolbar_ui.h"
 #include "app/views.h"
@@ -377,9 +378,12 @@ static void tag_push_work(TaskCtx* t) {
 static void tag_push_done(TaskCtx* t) {
     TagPushTask* r = (TagPushTask*)t->user;
     if (!t->ok && !task_was_cancelled(t)) {
-        char cmd[600];
-        snprintf(cmd, sizeof(cmd), "git push %s refs/tags/%s", r->req.remote, r->req.name);
-        tbui_show_failure("Pushing the tag failed", (u8)(uintptr_t)t->payload, t->err.msg, r->url, cmd);
+        char cmd[2300], remote[1100], ref[1100], full[300];
+        snprintf(full, sizeof(full), "refs/tags/%s", r->req.name);
+        sh_quote_arg(r->req.remote, remote, sizeof(remote));
+        sh_quote_arg(full, ref, sizeof(ref));
+        const bool has_cmd = remote[0] && ref[0] && snprintf(cmd, sizeof(cmd), "git push %s %s", remote, ref) < (int)sizeof(cmd);
+        tbui_show_failure("Pushing the tag failed", (u8)(uintptr_t)t->payload, t->err.msg, r->url, has_cmd ? cmd : nullptr);
     }
     free(r);
 }
@@ -446,6 +450,7 @@ static void tag_menu(u32 row) {
 static char s_shown_sha[72];            // stash shown in the right pane ("" none)
 static char s_shown_repo[1024];
 static bool s_drop_open;
+static UiRepoBind s_drop_repo;          // the repository the stash to drop is of
 static char s_drop_sha[72], s_drop_text[300];
 static char s_stash_label[300];
 
@@ -526,6 +531,7 @@ static void stash_drop_ask(const RepoSnap* s, u32 row) {
     char title[300];
     snprintf(s_drop_sha, sizeof(s_drop_sha), "%s", git_stash_str(&s->stashes, e.sha));
     snprintf(s_drop_text, sizeof(s_drop_text), "%s", stash_title(s, e, title, sizeof(title)));
+    ui_repo_bind(&s_drop_repo);
     s_drop_open = true;
 }
 
@@ -633,6 +639,7 @@ void nav_content() {
 }
 
 void nav_dialogs() {
+    ui_repo_keep(&s_drop_repo, &s_drop_open);
     if (!ui_modal_begin("##nav_drop", "Drop stash?", &s_drop_open, ui_px(420))) return;
     ImGui::PushTextWrapPos(0.0f);
     ImGui::Text("Drop \"%s\"?", s_drop_text);

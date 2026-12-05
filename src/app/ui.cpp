@@ -462,7 +462,19 @@ static void todo_dialog() {
     ui_modal_end();
 }
 
+// Context menus / dropdowns hold rows and indices of the repository they opened on: when a background task (clone /
+// create done, folders dropped) switches repositories, they close (dialogs check their own binding, UiRepoBind).
+static void close_popups_on_repo_switch() {
+    static char last[1024];
+    const char* cur = repo_path();
+    if (!cur) cur = "";
+    if (!strcmp(last, cur)) return;
+    snprintf(last, sizeof(last), "%s", cur);
+    ImGui::ClosePopupsExceptModals();
+}
+
 void ui_draw(bool* quit) {
+    close_popups_on_repo_switch();
     hotkeys_dispatch();
     draw_menu();
     layout_draw(g_app.demo ? &g_demo_views : &g_views);

@@ -2,6 +2,7 @@
 #include "core/file.h"
 #include "core/text.h"
 #include "git/git.h"
+#include "git/index.h"
 #include "git/repo.h"
 #include <windows.h>
 #include <stdio.h>
@@ -864,17 +865,10 @@ bool git_worktree_bytes(const char* repo, const char* path, u64 max_bytes, Vec<u
         err_set(err, "invalid path");
         return false;
     }
-    wchar_t w[4096];
-    if (!worktree_path_w(repo, path, w, ARRAY_COUNT(w))) {
-        err_set(err, "path too long");
-        return false;
-    }
-    HANDLE h = CreateFileW(w, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
-                           OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (h == INVALID_HANDLE_VALUE) {
-        err_set(err, "cannot open %s (error %lu)", path, GetLastError());
-        return false;
-    }
+    // Never through a link: a symlink to \\host\share would make Windows connect there just by reading.
+    void* hv = nullptr;
+    if (git_worktree_open(repo, path, false, &hv, err) != GWO_OK) return false;
+    HANDLE h = (HANDLE)hv;
     LARGE_INTEGER sz;
     bool ok = GetFileSizeEx(h, &sz) != 0;
     if (ok && ((max_bytes && (u64)sz.QuadPart > max_bytes) || (u64)sz.QuadPart > 0xF0000000ull)) {

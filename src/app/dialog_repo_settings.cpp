@@ -19,6 +19,7 @@ static bool s_ignore_too_long;
 static bool s_local_identity;
 static char s_error[512];
 static u32 s_token;
+static UiRepoBind s_repo;               // the repository the form was loaded from
 
 namespace {
 struct SettingsLoadReq {
@@ -65,6 +66,7 @@ void repo_settings_open(u8 page) {
     const char* path = repo_path();
     if (!path || repo_state() != REPO_READY) return;
     s_page = page < RSP_COUNT ? page : RSP_REMOTE;
+    ui_repo_bind(&s_repo);
     s_open = true;
     s_loading = true;
     s_error[0] = 0;
@@ -119,7 +121,7 @@ static void save() {
     r->want = s_edit;
     r->want.gitignore = {};
     if (!s_local_identity) r->want.name[0] = r->want.email[0] = 0;
-    if (s_ignore_too_long) {
+    if (s_ignore_too_long || s_was.gitignore_link) {
         copy_vec(&r->want.gitignore, &s_was.gitignore);     // not editable here: kept as it is
     } else {
         const u32 n = (u32)strlen(s_ignore);
@@ -187,6 +189,11 @@ static void page_fork() {
 }
 
 static void page_ignore() {
+    if (s_was.gitignore_link) {
+        // Never followed: a link checked out by the repository could point outside it (or at a network share).
+        ui_form_note(BANNER_WARN, ".gitignore is a link (or a folder): edit it in your editor.");
+        return;
+    }
     if (s_ignore_too_long) {
         ui_form_note(BANNER_WARN, ".gitignore is larger than 64 KB: edit it in your editor.");
         return;
@@ -222,6 +229,7 @@ static void page_identity() {
 }
 
 void repo_settings_draw() {
+    ui_repo_keep(&s_repo, &s_open);
     if (!ui_modal_begin("##repo_settings", "Repository settings", &s_open, ui_px(640))) return;
     static const char* const pages[] = { "Remote", "Fork behavior", "Ignored files", "Git identity" };
     const f32 h = ui_px(270), nav_w = ui_px(130);

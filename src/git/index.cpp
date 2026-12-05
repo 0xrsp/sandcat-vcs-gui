@@ -84,6 +84,20 @@ bool apply_patch(const char* repo, const char* const* args, u32 argc, const char
     return true;
 }
 
+// A reparse point that names another file system entry (symlink, junction, WSL symlink, ...). Other tags (OneDrive
+// placeholders, WOF compression, deduplication) are ordinary files and folders served by their filter.
+bool tag_is_link(DWORD tag) { return IsReparseTagNameSurrogate(tag) != 0; }
+
+// Whether the entry at path (a reparse point by its attributes) is a link; true when it can't be told. FindFirstFileW
+// on a name without wildcards describes the entry itself (dwReserved0 = its reparse tag) and never follows it.
+bool path_is_link(const wchar_t* path) {
+    WIN32_FIND_DATAW fd;
+    HANDLE f = FindFirstFileW(path, &fd);
+    if (f == INVALID_HANDLE_VALUE) return true;
+    FindClose(f);
+    return (fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) && tag_is_link(fd.dwReserved0);
+}
+
 }  // namespace
 
 bool git_worktree_path_w(const char* repo, const char* rel, wchar_t* out, u32 cap, Err* err) {
@@ -112,15 +126,111 @@ bool git_worktree_path_w(const char* repo, const char* rel, wchar_t* out, u32 ca
         if (out[i] != L'\\') continue;
         out[i] = 0;
         const DWORD a = GetFileAttributesW(out);
+        const bool link = a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_REPARSE_POINT) && path_is_link(out);
         out[i] = L'\\';
         if (a == INVALID_FILE_ATTRIBUTES) break;        // nothing deeper exists
-        if ((a & FILE_ATTRIBUTE_REPARSE_POINT) || !(a & FILE_ATTRIBUTE_DIRECTORY)) {
+        if (link || !(a & FILE_ATTRIBUTE_DIRECTORY)) {
             err_set(err, "refusing the path \"%s\": a folder on the way is a link", rel);
             out[0] = 0;
             return false;
         }
     }
     return true;
+}
+
+u8 git_worktree_open(const char* repo, const char* rel, bool write, void** handle, Err* err) {
+    *handle = nullptr;
+    wchar_t w[4096];
+    if (!git_worktree_path_w(repo, rel, w, ARRAY_COUNT(w), err)) return GWO_ERROR;
+    const DWORD access = write ? GENERIC_READ | GENERIC_WRITE : GENERIC_READ;
+    const DWORD share = write ? FILE_SHARE_READ : FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
+    // FILE_FLAG_OPEN_REPARSE_POINT: a link is opened itself, never its target. Without FILE_FLAG_BACKUP_SEMANTICS a
+    // folder (or a junction / folder symlink) doesn't open at all.
+    HANDLE h = CreateFileW(w, access, share, nullptr, write ? OPEN_ALWAYS : OPEN_EXISTING,
+                           FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (h == INVALID_HANDLE_VALUE) {
+        const DWORD e = GetLastError();
+        const DWORD a = GetFileAttributesW(w);         // the entry itself, not followed
+        if (a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_DIRECTORY)) {
+            err_set(err, "%s is a folder or a link: not opened", rel);
+            return GWO_NOT_FILE;
+        }
+        if (e == ERROR_FILE_NOT_FOUND || e == ERROR_PATH_NOT_FOUND) {
+            err_set(err, "%s does not exist", rel);
+            return GWO_MISSING;
+        }
+        err_set(err, "cannot open %s (error %lu)", rel, e);
+        return GWO_ERROR;
+    }
+    FILE_ATTRIBUTE_TAG_INFO tag = {};
+    if (!GetFileInformationByHandleEx(h, FileAttributeTagInfo, &tag, sizeof(tag))) {
+        err_set(err, "cannot open %s (error %lu)", rel, GetLastError());
+        CloseHandle(h);
+        return GWO_ERROR;
+    }
+    if ((tag.FileAttributes & FILE_ATTRIBUTE_DIRECTORY) ||
+        ((tag.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) && tag_is_link(tag.ReparseTag))) {
+        CloseHandle(h);
+        err_set(err, "%s is a link or a folder: not followed", rel);
+        return GWO_NOT_FILE;
+    }
+    if (tag.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) {
+        // Not a link (OneDrive placeholder, compressed file): open it normally so its filter serves the content.
+        CloseHandle(h);
+        h = CreateFileW(w, access, share, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (h == INVALID_HANDLE_VALUE) {
+            err_set(err, "cannot open %s (error %lu)", rel, GetLastError());
+            return GWO_ERROR;
+        }
+    }
+    *handle = h;
+    return GWO_OK;
+}
+
+u8 git_worktree_read(const char* repo, const char* rel, u32 max_bytes, Vec<char>* out, bool* truncated, Err* err) {
+    out->count = 0;
+    if (truncated) *truncated = false;
+    void* hv = nullptr;
+    const u8 res = git_worktree_open(repo, rel, false, &hv, err);
+    if (res != GWO_OK) return res;
+    HANDLE h = (HANDLE)hv;
+    bool ok = vec_reserve(out, 1);
+    while (ok) {
+        if (out->count >= max_bytes) {
+            char probe;
+            DWORD got = 0;
+            if (truncated && ReadFile(h, &probe, 1, &got, nullptr) && got) *truncated = true;
+            break;
+        }
+        u32 want = max_bytes - out->count;
+        if (want > 1u << 20) want = 1u << 20;
+        DWORD got = 0;
+        if (!vec_reserve(out, out->count + want + 1) || !ReadFile(h, out->data + out->count, want, &got, nullptr)) {
+            ok = false;
+            break;
+        }
+        if (!got) break;
+        out->count += got;
+    }
+    CloseHandle(h);
+    if (!ok) {
+        out->count = 0;
+        err_set(err, "cannot read %s", rel);
+        return GWO_ERROR;
+    }
+    out->data[out->count] = 0;
+    return GWO_OK;
+}
+
+bool git_worktree_write(const char* repo, const char* rel, const char* data, u32 len, Err* err) {
+    void* hv = nullptr;
+    if (git_worktree_open(repo, rel, true, &hv, err) != GWO_OK) return false;
+    HANDLE h = (HANDLE)hv;
+    DWORD done = 0;
+    const bool ok = SetEndOfFile(h) && (!len || (WriteFile(h, data, len, &done, nullptr) && done == len));
+    if (!ok) err_set(err, "cannot write %s (error %lu)", rel, GetLastError());
+    CloseHandle(h);
+    return ok;
 }
 
 bool git_stage_paths(const char* repo, const char* const* paths, u32 count, Err* err) {
@@ -301,23 +411,11 @@ bool git_ignore_pattern_for_path(const char* path, char* out, u32 cap) {
 }
 
 bool git_ignore_append(const char* repo, const char* const* patterns, u32 count, Err* err) {
-    wchar_t w[4096];
-    if (!git_worktree_path_w(repo, ".gitignore", w, ARRAY_COUNT(w), err)) return false;
-    // A .gitignore checked out as a symlink (core.symlinks) could point anywhere: open the link itself and refuse it,
-    // so appending never writes to a file outside the repository.
-    HANDLE h = CreateFileW(w, GENERIC_READ | FILE_APPEND_DATA, FILE_SHARE_READ, nullptr, OPEN_ALWAYS,
-                           FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
-    if (h == INVALID_HANDLE_VALUE) {
-        err_set(err, "cannot open .gitignore (error %lu)", GetLastError());
-        return false;
-    }
-    FILE_ATTRIBUTE_TAG_INFO tag = {};
-    if (!GetFileInformationByHandleEx(h, FileAttributeTagInfo, &tag, sizeof(tag)) ||
-        (tag.FileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY))) {
-        CloseHandle(h);
-        err_set(err, ".gitignore is a link or a folder: not changed");
-        return false;
-    }
+    // A .gitignore checked out as a symlink (core.symlinks) could point anywhere: git_worktree_open refuses links, so
+    // appending never writes to a file outside the repository.
+    void* hv = nullptr;
+    if (git_worktree_open(repo, ".gitignore", true, &hv, err) != GWO_OK) return false;
+    HANDLE h = (HANDLE)hv;
     // Existing content: line style, final newline, patterns already there.
     Vec<char> cur = {};
     LARGE_INTEGER sz;
@@ -375,7 +473,9 @@ bool git_ignore_append(const char* repo, const char* const* patterns, u32 count,
     }
     if (add.count == base) add.count = 0;      // nothing new: leave the file as it is
     DWORD written = 0;
-    if (add.count && (!WriteFile(h, add.data, add.count, &written, nullptr) || written != add.count)) {
+    LARGE_INTEGER zero = {};
+    if (add.count && (!SetFilePointerEx(h, zero, nullptr, FILE_END) ||
+                      !WriteFile(h, add.data, add.count, &written, nullptr) || written != add.count)) {
         err_set(err, "cannot write .gitignore (error %lu)", GetLastError());
         ok = false;
     }

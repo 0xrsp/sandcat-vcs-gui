@@ -4,6 +4,7 @@
 #include "app/hotkeys.h"
 #include "app/modal.h"
 #include "app/settings.h"
+#include "app/shell_quote.h"
 #include "app/tasks.h"
 #include "app/toolbar_ui.h"
 #include "app/views.h"
@@ -59,7 +60,7 @@ struct TbSyncTask {
     TbSyncReq req;
     bool silent;                // auto fetch: errors stay quiet (auth once)
     char url[2048];             // the remote's URL (sign-in suggestion)
-    char command[512];          // "git push origin main" for the error dialog
+    char command[1536];         // "git push origin main" for the error dialog (names sh-quoted)
 };
 // One running sync per repository: a sync of one repository never blocks another one's buttons.
 struct TbSyncSlot {
@@ -82,6 +83,7 @@ static f64 s_auto_attempt_unix;         // last auto fetch start (unix seconds)
 static char s_auto_repo[1024];
 static bool s_auth_hint_shown;
 static bool s_diverged_open, s_rejected_open, s_force_open, s_force_dont_ask;
+static UiRepoBind s_diverged_repo, s_rejected_repo, s_force_repo;      // the repository each dialog is of
 static u8 s_rejected_kind;
 static char s_rejected_msg[1024];
 static bool s_dev_progress;             // --open sync-progress: the busy state with fixed values
@@ -110,10 +112,12 @@ static void sync_done(TaskCtx* t) {
                 tbui_show_failure("Fetch failed", fail, t->err.msg, r->url, r->command);
             }
         } else if (fail == GF_DIVERGED && current) {
+            ui_repo_bind(&s_diverged_repo);
             s_diverged_open = true;
         } else if ((fail == GF_REJECTED || fail == GF_STALE_LEASE) && current) {
             s_rejected_kind = fail;
             snprintf(s_rejected_msg, sizeof(s_rejected_msg), "%s", t->err.msg);
+            ui_repo_bind(&s_rejected_repo);
             s_rejected_open = true;
         } else {
             static const char* const titles[] = { "Fetch failed", "Pull failed", "Push failed", "Publishing the branch failed", "Force push failed" };
@@ -172,7 +176,13 @@ static bool sync_start_ex(u8 op, u8 pull_mode, bool silent, const char* branch, 
     tbui_net_for_url(r->url, &q->net);
     r->silent = silent;
     static const char* const verbs[] = { "fetch", "pull", "push", "push --set-upstream", "push --force-with-lease" };
-    snprintf(r->command, sizeof(r->command), "git %s %s%s%s", verbs[op < 5 ? op : 0], remote, op >= TBO_PUSH ? " " : "", op >= TBO_PUSH ? q->branch : "");
+    char qremote[1100], qbranch[1100];
+    sh_quote_arg(remote, qremote, sizeof(qremote));
+    sh_quote_arg(q->branch, qbranch, sizeof(qbranch));
+    if (!qremote[0] || (op >= TBO_PUSH && !qbranch[0]) ||
+        snprintf(r->command, sizeof(r->command), "git %s %s%s%s", verbs[op < 5 ? op : 0], qremote, op >= TBO_PUSH ? " " : "",
+                 op >= TBO_PUSH ? qbranch : "") >= (int)sizeof(r->command))
+        r->command[0] = 0;      // ui_error_show treats "" as no command
     static const char* const labels[] = { "Fetching", "Pulling from", "Pushing to", "Publishing to", "Force pushing to" };
     char label[96];
     snprintf(label, sizeof(label), "%s %s", labels[op < 5 ? op : 0], remote);
@@ -233,6 +243,7 @@ void sync_force_push_ask() {
     if (!s || !s->status.upstream || s->status.detached || s->status.initial || sync_busy()) return;
     if (g_settings.confirm_force_push) {
         s_force_dont_ask = false;
+        ui_repo_bind(&s_force_repo);
         s_force_open = true;
     } else {
         sync_start(TBO_FORCE_PUSH, 0);
@@ -267,6 +278,9 @@ void sync_auto_fetch() {
 // ---- sync dialogs -------------------------------------------------------------------------------------------------------
 
 void toolbar_dialogs() {
+    ui_repo_keep(&s_diverged_repo, &s_diverged_open);
+    ui_repo_keep(&s_rejected_repo, &s_rejected_open);
+    ui_repo_keep(&s_force_repo, &s_force_open);
     const RepoSnap* s = repo_snap();
     const char* branch = s ? repo_branch_name(s) : "";
     const char* remote = tbui_main_remote(s);
@@ -353,12 +367,18 @@ void cmd_force_push() { sync_force_push_ask(); }
 
 bool toolbar_dev_open(const char* name) {
     if (!strcmp(name, "sync-progress")) s_dev_progress = true, s_dev_op = TBO_PUSH;
-    else if (!strcmp(name, "diverged")) s_diverged_open = true;
-    else if (!strcmp(name, "rejected")) {
+    else if (!strcmp(name, "diverged")) {
+        ui_repo_bind(&s_diverged_repo);
+        s_diverged_open = true;
+    } else if (!strcmp(name, "rejected")) {
         s_rejected_kind = GF_REJECTED;
         snprintf(s_rejected_msg, sizeof(s_rejected_msg), "! [rejected] main -> main (fetch first)\nerror: failed to push some refs");
+        ui_repo_bind(&s_rejected_repo);
         s_rejected_open = true;
-    } else if (!strcmp(name, "force-push")) s_force_open = true;
+    } else if (!strcmp(name, "force-push")) {
+        ui_repo_bind(&s_force_repo);
+        s_force_open = true;
+    }
     // Live runs through the real task wiring (local fixtures only): the shot shows the state afterwards.
     else if (!strcmp(name, "run-fetch")) sync_start(TBO_FETCH, 0);
     else if (!strcmp(name, "run-pull")) sync_start(TBO_PULL, GPULL_CONFIG);

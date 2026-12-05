@@ -34,6 +34,19 @@ struct UiModal {
 };
 i32 ui_modal(const char* id, bool* open, const UiModal* m);
 
+// Dialogs that act on the open repository remember it when they open; a background task (clone / create finished,
+// folders dropped) may switch repositories while one is open. Before drawing such a dialog each frame, ui_repo_keep
+// closes it (clears *open, false) when another repository (or none) is open now, so its operation (with names / shas
+// of the old repository) never runs on the new one. Repository switches happen between frames (repo_poll), so a
+// button pressed in a frame that passed the check acts on the bound repository.
+struct UiRepoBind {
+    char path[1024];            // repo_path() at bind time ("" none)
+};
+void ui_repo_bind(UiRepoBind* b);                       // the repository open now
+void ui_repo_bind_path(UiRepoBind* b, const char* path);    // a given one (a task's repository)
+bool ui_repo_bound(const UiRepoBind* b);                // that repository is still the open one
+bool ui_repo_keep(const UiRepoBind* b, bool* open);     // ui_repo_bound, else *open = false
+
 // Error dialog: title, the failing command (optional, e.g. "git push origin main") and git's / gh's message in a
 // scrollable, selectable monospace box with a Copy button. Queues up to 4; shown one after the other.
 void ui_error_show(const char* title, const char* message, const char* command);

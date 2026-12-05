@@ -13,6 +13,7 @@
 #include <string.h>
 
 static bool s_open, s_replace_origin;
+static UiRepoBind s_repo;               // the repository being published
 static GhlPublishReq s_form;
 static u32 s_owner;                     // 0 = the user, else s_orgs.logins[s_owner - 1]
 static GhOrgList s_orgs;
@@ -70,6 +71,7 @@ void publish_dialog_open() {
     s_form.is_private = true;
     s_owner = 0;
     s_replace_origin = false;
+    ui_repo_bind(&s_repo);
     s_open = true;
 }
 
@@ -120,6 +122,7 @@ static void publish_done(TaskCtx* t) {
 }
 
 void publish_dialog_draw() {
+    ui_repo_keep(&s_repo, &s_open);
     if (!ui_modal_begin("##publish", "Publish repository", &s_open, ui_px(500))) return;
     const RepoSnap* s = repo_snap();
     const bool running = s_task != 0;

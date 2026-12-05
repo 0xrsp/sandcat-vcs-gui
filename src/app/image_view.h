@@ -1,11 +1,13 @@
 #pragma once
 // Image diffs (diff_view.h shows them instead of the "binary file" placeholder): the old and new version of a PNG /
-// JPEG / GIF / BMP / ICO / TIFF / WebP file side by side ("2-up"), as a swipe (drag the divider) or as an onion skin
+// JPEG / GIF / BMP / ICO / TIFF file side by side ("2-up"), as a swipe (drag the divider) or as an onion skin
 // (fade between them), with dimensions and file sizes, over a checkerboard for transparency.
 //
 // Bytes come from git (git_blob_bytes) or the working tree (git_worktree_bytes) on a read task, decoded with WIC on the
 // worker (files up to 50 MB, at most 16384 px per side; anything over 4096 px is scaled down for display), then
 // uploaded as D3D11 textures on the UI thread. One image pair is cached: the one on screen.
+// Repository bytes are untrusted: each file goes only to the Windows built-in decoder of the format its extension
+// names (no format sniffing, no installed third-party / Store codecs such as WebP, HEIF or camera RAW).
 #include "core/types.h"
 #include "imgui.h"
 
