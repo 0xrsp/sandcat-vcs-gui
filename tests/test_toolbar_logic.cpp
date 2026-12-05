@@ -772,3 +772,25 @@ TEST(test_ghl_helpers, "github logic: PR target, parent URL, checks texts and po
     k.conclusion = GH_CC_FAILURE;
     CHECK(!strcmp(ghl_check_state_text(&k), "Failed"));
 }
+
+TEST(test_ghl_avatar, "github logic: avatar URL (login checked) and image signatures") {
+    char url[128];
+    CHECK(ghl_avatar_url("octo-Cat9", 36, url, sizeof(url)));
+    CHECK(!strcmp(url, "https://avatars.githubusercontent.com/octo-Cat9?s=36"));
+    CHECK(!ghl_avatar_url("", 36, url, sizeof(url)) && !url[0]);
+    CHECK(!ghl_avatar_url(nullptr, 36, url, sizeof(url)));
+    CHECK(!ghl_avatar_url("a/../b", 36, url, sizeof(url)) && !url[0]);
+    CHECK(!ghl_avatar_url("a?x=1", 36, url, sizeof(url)));
+    CHECK(!ghl_avatar_url("a b", 36, url, sizeof(url)));
+    CHECK(!ghl_avatar_url("o\xC3\xA9", 36, url, sizeof(url)));
+    CHECK(!ghl_avatar_url("0123456789012345678901234567890123456789", 36, url, sizeof(url)));      // 40
+    CHECK(ghl_avatar_url("012345678901234567890123456789012345678", 36, url, sizeof(url)));        // 39
+    CHECK(!ghl_avatar_url("octocat", 36, url, 20) && !url[0]);                                      // doesn't fit
+
+    CHECK(ghl_image_kind((const u8*)"\x89PNG\r\n\x1A\n....", 12) == GHL_IMG_PNG);
+    CHECK(ghl_image_kind((const u8*)"\xFF\xD8\xFF\xE0", 4) == GHL_IMG_JPEG);
+    CHECK(ghl_image_kind((const u8*)"GIF89a..", 8) == GHL_IMG_GIF);
+    CHECK(ghl_image_kind((const u8*)"\x89PNG", 4) == GHL_IMG_NONE);
+    CHECK(ghl_image_kind((const u8*)"<html>", 6) == GHL_IMG_NONE);
+    CHECK(ghl_image_kind(nullptr, 0) == GHL_IMG_NONE);
+}

@@ -31,20 +31,40 @@ static bool s_force_menu_request;
 
 f32 actionbar_height() { return theme_toolbar_height(); }
 
-f32 chrome_chip_width(const char* text) { return floorf(ui_px(8) + ui_px(13) + ui_px(5) + ImGui::CalcTextSize(text).x + ui_px(9)); }
+static f32 chip_icon_size(bool avatar) { return avatar ? ui_px(20) : ui_px(13); }
 
-bool chrome_chip(const char* id, u8 icon, ImU32 icon_col, const char* text, ImU32 text_col, f32 h, bool open) {
+f32 chrome_chip_width(const char* text, bool avatar) {
+    return floorf(ui_px(6) + chip_icon_size(avatar) + ui_px(6) + ImGui::CalcTextSize(text).x + ui_px(7));
+}
+
+u32 chrome_avatar_px() { return (u32)floorf(chip_icon_size(true) + 0.5f); }
+
+bool chrome_chip(const char* id, u8 icon, ImU32 icon_col, const char* text, ImU32 text_col, f32 h, bool open, ImTextureID avatar) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 a = ImGui::GetCursorScreenPos();
-    const f32 w = chrome_chip_width(text);
+    const bool pic = avatar != ImTextureID_Invalid;
+    const f32 w = chrome_chip_width(text, pic);
     dev_item_label(text);
     const bool pressed = ImGui::InvisibleButton(id, ImVec2(w, h));
-    const bool hov = ImGui::IsItemHovered();
-    dl->AddRectFilled(a, ImVec2(a.x + w, a.y + h), ui_col(theme_mix(g_pal.page, g_pal.on_surface, hov || open ? 0.11f : 0.055f)), h * 0.5f);
-    const f32 is = ui_px(13);
-    icon_draw(dl, icon, ImVec2(floorf(a.x + ui_px(8) + is * 0.5f), floorf(a.y + h * 0.5f)), is, icon_col);
-    dl->AddText(ImVec2(a.x + ui_px(8) + is + ui_px(5), floorf(a.y + (h - ImGui::GetTextLineHeight()) * 0.5f)), text_col, text);
+    const bool hov = ImGui::IsItemHovered(), held = ImGui::IsItemActive();
+    if (hov || held || open)
+        dl->AddRectFilled(a, ImVec2(a.x + w, a.y + h), ui_col(theme_mix(g_pal.page, g_pal.on_surface, held ? 0.14f : 0.08f)), ui_px(4));
+    const f32 is = chip_icon_size(pic), cx = floorf(a.x + ui_px(6) + is * 0.5f), cy = floorf(a.y + h * 0.5f);
+    if (pic) {
+        const ImVec2 p0(cx - floorf(is * 0.5f), cy - floorf(is * 0.5f)), p1(p0.x + is, p0.y + is);
+        dl->AddImageRounded(ImTextureRef(avatar), p0, p1, ImVec2(0, 0), ImVec2(1, 1), IM_COL32_WHITE, is * 0.5f);
+        dl->AddCircle(ImVec2(p0.x + is * 0.5f, p0.y + is * 0.5f), is * 0.5f, ui_col(g_pal.outline_variant), 0, 1.0f);
+    } else {
+        icon_draw(dl, icon, ImVec2(cx, cy), is, icon_col);
+    }
+    dl->AddText(ImVec2(a.x + ui_px(6) + is + ui_px(6), floorf(a.y + (h - ImGui::GetTextLineHeight()) * 0.5f)), text_col, text);
     return pressed;
+}
+
+void chrome_chip_divider(f32 h) {
+    const ImVec2 a = ImGui::GetCursorScreenPos();
+    const f32 x = floorf(a.x);
+    ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(x, a.y + ui_px(4)), ImVec2(x + 1.0f, a.y + h - ui_px(4)), ui_col(g_pal.outline_variant));
 }
 void actionbar_force_menu_open() { s_force_menu_request = true; }
 
@@ -220,13 +240,15 @@ u8 actionbar_draw(const AbState* st, ImVec2 size) {
 // ---- real -------------------------------------------------------------------------------------------------------------
 
 static f32 real_chips(f32 h, bool measure) {
-    const f32 gap = ui_px(6);
+    const f32 gap = ui_px(11);
     const f32 c = github_checks_chip(h, true), acc = github_account_chip(h, true);
     const f32 total = c + (c > 0.0f ? gap : 0.0f) + acc;
     if (measure) return total;
     const ImVec2 p = ImGui::GetCursorScreenPos();
     if (c > 0.0f) {
         github_checks_chip(h, false);
+        ImGui::SetCursorScreenPos(ImVec2(p.x + c + floorf(gap * 0.5f), p.y));
+        chrome_chip_divider(h);
         ImGui::SetCursorScreenPos(ImVec2(p.x + c + gap, p.y));
     }
     github_account_chip(h, false);

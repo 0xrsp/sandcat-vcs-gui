@@ -6,8 +6,9 @@ A small, fast, native Windows alternative to GitHub Desktop: the same everyday w
 with partial commits, history, branches, sync with GitHub, conflicts, stash, forks, CI status) in one ~2 MB exe
 that starts instantly and idles at 0% CPU. Not a git library: it drives the installed **git** and **GitHub CLI**.
 
-Non-goals (v1): bundling git, own HTTP / OAuth code, in-app pull request review, issues, interactive rebase
-(reorder / squash by drag), avatars, multiple windows, macOS / Linux.
+Non-goals (v1): bundling git, own HTTP / OAuth code (one exception: the signed-in account's public avatar, §10),
+in-app pull request review, issues, interactive rebase (reorder / squash by drag), avatars in history / lists,
+multiple windows, macOS / Linux.
 
 ## 2. Reference projects
 
@@ -296,8 +297,9 @@ area), minimum 760 x 480 (`WM_GETMINMAXINFO`).
 - **Toolbar row** (`actionbar.cpp`, `theme_toolbar_height`): icon + label buttons in groups - sync (Fetch, Pull with
   ↓N, Push with ↑N; "Publish" without an upstream / remote; a small ▾ (or right-click on Push) offers force push only
   when diverged), branch (New branch, Merge, Rebase, Stash, Pop), open (Terminal, Explorer, Editor), Pull request
-  ("PR #N" when one is open). Disabled when not applicable. Right-aligned chips: CI checks (popover list) and the gh
-  account ("Sign in" / "gh missing"). When the window is narrow, groups lose their labels right to left (open, pull
+  ("PR #N" when one is open). Disabled when not applicable. Right-aligned chips, flat like the status bar's segments
+  (no background until hovered, dim text, a 1 px divider between them): CI checks (popover list) and the gh account
+  (round GitHub avatar + login, `avatar.cpp`; "Sign in" / "gh missing"). When the window is narrow, groups lose their labels right to left (open, pull
   request, branch, sync; tooltips keep names and keys). A running sync shows a 2 px progress strip along the bottom
   edge and a cancel x after Push. `AbState` (chrome.h) is the whole input, so the demo draws the same row.
 - **Navigation pane** (`nav.*`): two panels stacked, split by a draggable line (`nav_split`, the repositories
@@ -423,7 +425,7 @@ snapshot.
 | Open in editor / shell / Explorer, view on GitHub | P1 (external) + P2 menus |
 | Options: editor, shell, theme, git identity | P1 + P2 |
 | Image diffs, split diff | split P1; image diff P3 (2-up / swipe / onion skin) |
-| Avatars, PR list, issues, interactive history rewriting | not planned |
+| Avatars (beyond the account chip's), PR list, issues, interactive history rewriting | not planned |
 
 ## 8. Testing
 
@@ -756,6 +758,13 @@ snapshot.
   `hash64`. The portable ini must pass `filetrust_portable_check`; WM_DPICHANGED uses the hardened default (no
   `DPI_TRUST_PARAMS`: the system's own message gives the same result); default-program opens go through
   `shell_open_ex`.
+- 2026-12-05 - The toolbar's account chip shows the account's GitHub avatar: one unauthenticated GET of
+  `https://avatars.githubusercontent.com/<login>?s=<px>` (zc/http.h, linked as `zc_net`; login checked to
+  `[A-Za-z0-9-]{1,39}` before it goes into the URL; no token or cookie ever sent), at most 2 MiB, decoded only by the
+  built-in WIC decoder the bytes' signature names (PNG / JPEG / GIF), centre-cropped and scaled to the drawn size on a
+  read task. github.com accounts only (Enterprise avatars need auth), never in scripted runs (tests stay offline),
+  not retried after a failure. The chips themselves became flat status-bar-style segments (the rounded pills read
+  as heavy next to the toolbar buttons).
 
 ## 11. Open questions
 

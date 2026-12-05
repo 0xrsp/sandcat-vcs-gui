@@ -130,6 +130,31 @@ const char* ghl_check_state_text(const GhCheck* c) {
     }
 }
 
+// ---- avatars ----------------------------------------------------------------------------------------------------------------
+
+bool ghl_avatar_url(const char* login, u32 px, char* out, u32 cap) {
+    if (cap) out[0] = 0;
+    const u64 n = login ? strlen(login) : 0;
+    if (!n || n > 39) return false;
+    for (u64 i = 0; i < n; ++i) {
+        const char ch = login[i];
+        if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '-')) return false;
+    }
+    const int w = snprintf(out, cap, "https://avatars.githubusercontent.com/%s?s=%u", login, px);
+    if (w < 0 || (u32)w >= cap) {
+        if (cap) out[0] = 0;
+        return false;
+    }
+    return true;
+}
+
+u8 ghl_image_kind(const u8* p, u64 n) {
+    if (n >= 8 && !memcmp(p, "\x89PNG\r\n\x1A\n", 8)) return GHL_IMG_PNG;
+    if (n >= 3 && p[0] == 0xFF && p[1] == 0xD8 && p[2] == 0xFF) return GHL_IMG_JPEG;
+    if (n >= 6 && (!memcmp(p, "GIF87a", 6) || !memcmp(p, "GIF89a", 6))) return GHL_IMG_GIF;
+    return GHL_IMG_NONE;
+}
+
 // ---- task bodies ----------------------------------------------------------------------------------------------------------
 
 void ghl_after_clone(const char* dir, const char* url, const TbNet* net, std::atomic<bool>* cancel, GhlCloneFork* out) {

@@ -10,6 +10,7 @@
 // --script-file <path> + --script-timeout <ms> (scripted input for end-to-end tests, app/dev_script.h; the exit code
 // is the script's), --size <w>x<h> (window size in 100 % pixels instead of the saved / default 1200 x 750; the
 // minimum 760 x 480 still applies).
+#include "app/avatar.h"
 #include "app/dev_script.h"
 #include "app/image_view.h"
 #include "app/modal.h"
@@ -383,6 +384,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     ImGui_ImplWin32_Shutdown();
     ImGui::DestroyContext();
     image_diff_free();
+    avatar_free();
     destroy_device(&s_gfx);
     DestroyWindow(s_hwnd);
     UnregisterClassW(wc.lpszClassName, inst);

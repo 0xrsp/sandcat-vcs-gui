@@ -57,6 +57,15 @@ const char* ghl_check_duration(const char* started_iso, const char* completed_is
 // "Success", "Failed", "In progress", "Queued", "Skipped", ...
 const char* ghl_check_state_text(const GhCheck* c);
 
+// ---- avatars (avatar.cpp) -------------------------------------------------------------------------------------------------
+
+// https://avatars.githubusercontent.com/<login>?s=<px>. False (out = "") unless login is a GitHub login: 1-39 ASCII
+// letters, digits and '-' (it comes from gh's output, and lands in a URL).
+bool ghl_avatar_url(const char* login, u32 px, char* out, u32 cap);
+enum GhlImageKind : u8 { GHL_IMG_NONE, GHL_IMG_PNG, GHL_IMG_JPEG, GHL_IMG_GIF };
+// The format the bytes' signature names (downloaded bytes go only to that format's decoder).
+u8 ghl_image_kind(const u8* p, u64 n);
+
 // ---- task bodies ----------------------------------------------------------------------------------------------------------
 
 struct GhlCloneFork {

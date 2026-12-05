@@ -26,9 +26,13 @@ struct AbState {
     // width); returns their width. May be null.
     f32 (*chips)(f32 h, bool measure);
 };
-// A rounded chip at the cursor (CI checks, account): icon + text, `h` tall; true when clicked. dev label = text.
-f32 chrome_chip_width(const char* text);
-bool chrome_chip(const char* id, u8 icon, ImU32 icon_col, const char* text, ImU32 text_col, f32 h, bool open);
+// A flat segment at the cursor (CI checks, account), like the status bar's: icon (or `avatar`, a round picture) + text,
+// `h` tall, a background only while hovered / pressed / its popup is `open`; true when clicked. dev label = text.
+f32 chrome_chip_width(const char* text, bool avatar = false);
+bool chrome_chip(const char* id, u8 icon, ImU32 icon_col, const char* text, ImU32 text_col, f32 h, bool open,
+                 ImTextureID avatar = ImTextureID_Invalid);
+u32 chrome_avatar_px();                 // the avatar's drawn size in pixels
+void chrome_chip_divider(f32 h);        // a 1 px separator at the cursor's x, `h` tall (between chips)
 // The CI checks popover (popup "##checks_pop", opened by the chip), top-right corner at `pos` (github_ui.cpp). True
 // when Refresh was clicked.
 struct GhChecks;
