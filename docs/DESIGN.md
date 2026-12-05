@@ -13,7 +13,7 @@ multiple windows, macOS / Linux.
 ## 2. Reference projects
 
 - `K:\source\peregrine-decomp` - library policy, code style, GUI framework (ImGui + Win32 + D3D11, theme, settings
-  ini through ImGui's handler), build system (CMake + Ninja + clang-cl + lld, presets, glob per area, self-registering
+  ini through ImGui's handler), toolchain conventions (clang-cl + lld, glob per area, self-registering
   tests / commands), CLAUDE.md rules. `core/{types,arena,vec,json,hashmap,strpool,file,timer,sort}` and
   `app/theme.*` were copied from it (MIT, same author); `app/main_gui.cpp`, `app/settings.*`, the test harness and
   the CLI registry are trimmed versions of its files.
@@ -25,14 +25,14 @@ multiple windows, macOS / Linux.
 | Tool | Version |
 |---|---|
 | clang-cl / lld-link / llvm-rc | 23.1.5 (standalone LLVM on PATH) |
-| CMake / Ninja | 4.5.0-rc3 / 1.13.2 |
+| simpbuild | native build driver (`simpbuild.sb` + `sb/libzcomms.sb`) |
 | MSVC STL + CRT, Windows SDK | VS 2026 (14.52), SDK 10.0.26100 - found by clang-cl, no vcvars |
 | git (run time) | Git for Windows 2.56.1 (`C:\Program Files\Git\cmd\git.exe`); minimum 2.35 |
 | gh (run time) | 2.103.3 (`C:\Program Files\GitHub CLI\gh.exe`) |
 
 Flags: `/EHs-c- /GR- -D_HAS_EXCEPTIONS=0`, `/W4` warning-free, `/utf-8`, C++20, static CRT, x86-64-v2 baseline.
 Targets: `imgui` (static), `lw_core` (static: `src/core`, `src/git`, `src/gh`), `lw_cli_cmds` (static, linked
-`/WHOLEARCHIVE`), `lw-gh-gui.exe` (WIN32), `lw-gh-cli.exe` (console), `lw-gh-tests.exe`.
+`/WHOLEARCHIVE`), `sandcat.exe` (`lw-gh-gui`, WIN32), `lw-gh-cli.exe` (console), `lw-gh-tests.exe`.
 
 ## 4. Dependencies
 
@@ -250,8 +250,8 @@ unless there is input (1 s grace) or background work (10 fps for progress). No d
   Explorer / browser via `proc_spawn`), `demo.*` (`--demo`: sample data through the real widgets).
   Changes tab: `view_changes.cpp` (list + diff + context menus + banners), `commit_box.cpp`, `changes_dialogs.cpp`
   (discard / identity / ignore / undo), `changes_stash.cpp`, `view_conflicts.cpp`, shared through `changes_ui.h`;
-  their git work is in `changes_logic.*` / `conflicts_logic.*` (no ImGui, compiled into the tests by
-  `cmake/tests_changes.cmake`). Scripts drive them through `--script` (§8).
+  their git work is in `changes_logic.*` / `conflicts_logic.*` (no ImGui, compiled into `lw-gh-tests` in
+  `simpbuild.sb`). Scripts drive them through `--script` (§8).
 - **Conflicts**: shown instead of the diff while a merge / rebase / cherry-pick / revert is in progress or unmerged
   files exist (stash restore), unless the user picked a non-conflicted file. Sides are named by branch, never
   "ours / theirs": merge = current branch / the merged branch (MERGE_MSG), rebase = the branch rebased onto (branch
@@ -362,7 +362,7 @@ Files: `toolbar.cpp` (sync engine, sync dialogs; the pickers are gone, §6.6), `
 add, create, remove, alias, dropped folders), `dialog_clone.cpp`, `dialog_publish.cpp`, `dialog_repo_settings.cpp`,
 `dialogs_branch.cpp`, `github_ui.cpp` (checks + account chips, pull request, banners, sign-in, fork prompt);
 `toolbar_ui.h` is their shared header. Everything that runs git / gh is in `toolbar_logic.*` / `github_logic.*` /
-`nav_logic.*` (no ImGui, compiled into `lw-gh-tests` by `cmake/tests_toolbar.cmake` / `tests_nav.cmake`); requests
+`nav_logic.*` (no ImGui, compiled into `lw-gh-tests` in `simpbuild.sb`); requests
 copy every string (paths, refs, the credential helper from `repo_cred_for_url`) so workers never point into a
 snapshot.
 
@@ -481,8 +481,8 @@ snapshot.
   conditions on the state, `state:<json>`, `shot:<png>`, `exit`. Exit code 0 ok, 2 failed step / expectation, 3 timeout
   (`--script-timeout`, 60 s); progress and failures (with the state JSON) go to stderr. While steps are left, real
   input is ignored and frames run back to back; the window opens at the bottom of the z-order, never activated.
-  - `click:<label>` uses Dear ImGui's test-engine hooks (`IMGUI_ENABLE_TEST_ENGINE` on the imgui target,
-    `cmake/dev_script.cmake`, no vendored edits): every item reports id + label + disabled + popup depth; the step
+  - `click:<label>` uses Dear ImGui's test-engine hooks (`IMGUI_ENABLE_TEST_ENGINE` on the imgui target in
+    `simpbuild.sb`, no vendored edits): every item reports id + label + disabled + popup depth; the step
     activates the match with `ImGui::ActivateItemByID` (the same path as keyboard activation, so it works for buttons,
     menu items, radios, tabs, text fields), preferring the deepest popup and never an item behind an open modal. Custom
     widgets drawn with `InvisibleButton("##id")` name their item with `dev_item_label(text)` (toolbar buttons, tabs,
@@ -499,7 +499,7 @@ snapshot.
     dialog titles, error dialogs, labelled items; `until` / `expect` compare `key=v`, `key!=v`, `key~part`, `key!~part`.
   - The clipboard is in-process while scripting; OS file / folder pickers never open; a failed assert prints to stderr
     and exits instead of showing a message box (`--shot` runs too).
-- **End-to-end tests** (`tests/test_e2e*.cpp`, helpers `tests/e2e.h`): start `lw-gh-gui.exe` from the test runner's
+- **End-to-end tests** (`tests/test_e2e*.cpp`, helpers `tests/e2e.h`): start `sandcat.exe` from the test runner's
   folder (skipped with a note when it isn't built) with `--no-ini --repo <temp repo> --script ...`, an empty
   `GH_CONFIG_DIR` (never the user's GitHub login) and the tests' isolated git config, then check the repository with git
   and the final state JSON; a watcher thread fails the test if a GUI window becomes the foreground window. Flows: partial
@@ -507,9 +507,9 @@ snapshot.
   conflict resolved with "use <branch> version" + continue, revert from History, fetch / pull / push / publish against a
   local bare origin, clone from a local path in the clone dialog, new branch bringing changes, the navigation pane
   (Ctrl+B + filter + Enter, switch by double-click and by context menu, remote branch checkout, stash shown + popped
-  from its menu, tag checkout), and the harness's own exit codes. Run the debug preset too: ImGui's asserts there caught two unbalanced Begin/EndDisabled and a cursor
+  from its menu, tag checkout), and the harness's own exit codes. Run the debug build too: ImGui's asserts there caught two unbalanced Begin/EndDisabled and a cursor
   boundary bug the release build hid.
-- `odr: unique type names` scans `src/` and `tests/` (path from `LW_SOURCE_DIR`, `cmake/odr.cmake`) and fails on a
+- `odr: unique type names` scans `src/` and `tests/` (path from `LW_SOURCE_DIR` in `simpbuild.sb`) and fails on a
   struct / enum / union / class name defined at namespace scope in two files outside anonymous namespaces.
 
 ## 9. Knowledge / pitfalls
@@ -805,6 +805,8 @@ snapshot.
   shared git dir gets its own watcher when it is outside the working tree (refs, config, stash and the worktree's own
   index / HEAD changed elsewhere were otherwise only seen on activation); FETCH_HEAD is read per worktree. The
   repository list derives "worktree of" from `.git` / `commondir` files instead of a git call per listed folder.
+- 2026-12-05 - Switched the build system from CMake + Ninja to simpbuild (`simpbuild.sb` + `sb/libzcomms.sb`): removes
+  `CMakeLists.txt`, `CMakePresets.json`, and `cmake/*.cmake`; builds into `build/sb-debug/` and `build/sb-release/`.
 
 ## 11. Open questions
 

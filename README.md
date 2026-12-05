@@ -44,20 +44,20 @@ uses that one instead (portable mode).
 
 ## Build
 
-You need [LLVM](https://github.com/llvm/llvm-project/releases) (`clang-cl`, `lld-link`, `llvm-rc` on `PATH`), CMake ≥
-3.29, Ninja, Visual Studio or its Build Tools (only for the MSVC headers and libraries) and the Windows SDK. No
-developer prompt (`vcvars`) is needed. All other dependencies are in `third_party/`: vendored, and the shared
+You need [simpbuild](https://github.com/0xrsp/simpbuildcpp/releases) (`simpbuild` on `PATH`),
+[LLVM](https://github.com/llvm/llvm-project/releases) (`clang-cl`, `lld-link`, `llvm-rc` on `PATH`), Visual Studio or
+its Build Tools (only for the MSVC headers and libraries) and the Windows SDK. No developer prompt (`vcvars`) is
+needed. All other dependencies are in `third_party/`: vendored, and the shared
 [libzcomms](https://github.com/0xrsp/libzcomms) library as a git submodule.
 
 ```
 git clone --recursive https://github.com/0xrsp/sandcat-vcs-gui    # or, in a clone: git submodule update --init
-cmake --preset release
-cmake --build --preset release -- -j 6
-build\release\lw-gh-tests.exe
+simpbuild build -c release
+build\sb-release\lw-gh-tests.exe
 ```
 
-`build\release\` then holds `sandcat.exe` (the app), `lw-gh-cli.exe` (a dev / test CLI) and `lw-gh-tests.exe`. Use the
-`debug` preset for a debug build.
+`build\sb-release\` then holds `build\sb-release\sandcat.exe` (the app), `build\sb-release\lw-gh-cli.exe` (a dev / test
+CLI) and `build\sb-release\lw-gh-tests.exe`. Run `simpbuild build` for a debug build (`build\sb-debug\`).
 
 ## Privacy and security
 

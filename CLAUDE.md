@@ -1,6 +1,6 @@
 # lw-gh-gui
 
-Lightweight native Windows git / GitHub client with GitHub Desktop's feature set: C++ / CMake / clang-cl, Dear ImGui
+Lightweight native Windows git / GitHub client with GitHub Desktop's feature set: C++ / simpbuild / clang-cl, Dear ImGui
 for the GUI, the installed `git.exe` for every git operation and the installed GitHub CLI (`gh.exe`) for GitHub
 login and API calls. Architecture and knowledge live in [docs/DESIGN.md](docs/DESIGN.md) — read it first and keep it
 updated (decision log §10). What is left to do is in [docs/PLAN.md](docs/PLAN.md): remove items when they land.
@@ -29,10 +29,9 @@ Conventions follow `K:\source\peregrine-decomp` (and its origin `K:\source\ez-pc
   `.bat`/`.cmd`. Arguments are passed as an array, never built into a command string. Executables are found on
   PATH only (never the current or repository directory).
 - Network / slow git work never runs on the UI thread (DESIGN.md §6.5).
-- No central lists to edit: CMake picks up sources per directory by glob (`src/{core,git,gh}/*.cpp` join `lw_core`,
-  `src/app/*.cpp` the GUI, `src/cli/cmd_*.cpp` the CLI, `tests/*.cpp` the test runner; extra build pieces in
-  `cmake/*.cmake`); tests self-register with `TEST(fn, "label")` (`tests/test.h`), CLI commands with
-  `CLI_CMD(...)` (`src/cli/cli.h`).
+- No central lists to edit: `simpbuild.sb` picks up sources per directory by glob (`src/{core,git,gh}/**/*.cpp` join
+  `lw_core`, `src/app/*.cpp` the GUI, `src/cli/cmd_*.cpp` the CLI, `tests/*.cpp` the test runner); tests self-register
+  with `TEST(fn, "label")` (`tests/test.h`), CLI commands with `CLI_CMD(...)` (`src/cli/cli.h`).
 - ODR: types local to one `.cpp` go in an anonymous namespace; header types are unique project-wide (area prefix
   when a short name is taken).
 - Use Win32 APIs directly. No dependencies beyond Dear ImGui and Inter (vendored), libzcomms (submodule), the Windows
@@ -47,16 +46,17 @@ Conventions follow `K:\source\peregrine-decomp` (and its origin `K:\source\ez-pc
 
 ## Build
 
-- CMake + Ninja + clang-cl + lld, no vcvars needed:
-  `cmake --preset release` then `cmake --build --preset release -- -j 6` (or `debug`). Keep `-j 6` (agents working
-  in parallel worktrees: `-j 3`) and never run two heavy builds at once in the same tree.
-- Keep both presets warning-free.
-- Tests: `build/release/lw-gh-tests.exe [filter...] [-v] [-k]` (filter = substring of test labels; `-k` keeps the
+- simpbuild + clang-cl + lld, no vcvars needed:
+  `simpbuild build -c release` (release, `build/sb-release/`) or `simpbuild build` (debug, `build/sb-debug/`). Pass
+  `-j 6` (agents working in parallel worktrees: `-j 3`) if needed and never run two heavy builds at once in the same
+  tree.
+- Keep both debug and release builds warning-free.
+- Tests: `build/sb-release/lw-gh-tests.exe [filter...] [-v] [-k]` (filter = substring of test labels; `-k` keeps the
   temp repos). Tests create throwaway repositories under `%TEMP%\lw-gh-tests\<pid>` with an isolated git config
   (never the user's). Tests that need the network or a GitHub login are skipped unless `LWGH_ONLINE=1`.
   Must pass before committing finished work.
-- Verify with the CLI: `build/release/lw-gh-cli.exe help` lists commands (`env`, `status <repo>`, `log <repo>`, ...).
-- GUI: `build/release/lw-gh-gui.exe`. Dev flags: `--repo <path>`, `--theme system|dark|light`, `--ini <file>` / `--no-ini`,
+- Verify with the CLI: `build/sb-release/lw-gh-cli.exe help` lists commands (`env`, `status <repo>`, `log <repo>`, ...).
+- GUI: `build/sb-release/sandcat.exe`. Dev flags: `--repo <path>`, `--theme system|dark|light`, `--ini <file>` / `--no-ini`,
   `--shot <file.png> --exit` (PNG of the window after the first frames settle; scripted runs use no ini and ignore
   real input), `--demo` (sample data through the real widgets), `--demo-dialog <name>` (options, error, confirm,
   shortcuts, about, repo-list, branch-list, welcome, history, checks, huge, binary, large), `--split`, `--shot-after <ms>`
