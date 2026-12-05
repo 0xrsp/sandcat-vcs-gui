@@ -114,6 +114,16 @@ Write side: everything else (index, commit, branch, merge, rebase, cherry-pick, 
 ops). One write at a time per repository (the GUI task queue serializes them); git's own `index.lock` is the backstop
 and its error is shown verbatim.
 
+Linked worktrees (`git/worktree.h`, prefix `git_wt_` / `GitWt`: the older `git_worktree_*` functions mean "the files of
+the working tree"): `git worktree list --porcelain` with `-z` from git 2.36 on (line mode for 2.35, whose output is
+C-unquoted when a value is in double quotes), add (existing local branch, checked first with `rev-parse --verify
+refs/heads/<b>` so git never detaches at a tag or guesses a remote branch / `-b` new branch / `--detach`), remove,
+prune, lock, unlock, move; every path after `--`. A branch checked out in another worktree fails `worktree add`,
+`switch` and `branch -d/-D` with `GF_IN_WORKTREE` (git 2.56: "'x' is already used by worktree at '<path>'", "cannot
+delete branch 'x' used by worktree at '<path>'"; older: "is already checked out at"); `worktree remove` with changes
+is `GF_LOCAL_CHANGES`. Paths are compared with `git_wt_path_same` (case-insensitive, either separator, 8.3 names
+expanded: `%TEMP%` can be `C:\Users\ZZ_8MU~1\...` while git prints long paths).
+
 ### 6.3 GitHub (`src/gh`) and authentication
 
 - The GitHub CLI owns the login. `gh auth status` decides signed in / not; "Sign in" opens a visible console running

@@ -253,6 +253,12 @@ u8 git_fail_classify(const ProcResult* r) {
     // "unable to access").
     static const Pat pats[] = {
         { "(stale info)", GF_STALE_LEASE },
+        // A branch checked out in another worktree: "fatal: 'x' is already used by worktree at '<path>'" (switch,
+        // checkout, worktree add; git < 2.42: "is already checked out at '<path>'"), "error: cannot delete branch 'x'
+        // used by worktree at '<path>'" (older: "Cannot delete branch 'x' checked out at '<path>'").
+        { "used by worktree at '", GF_IN_WORKTREE },
+        { "checked out at '", GF_IN_WORKTREE },
+        { "contains modified or untracked files", GF_LOCAL_CHANGES },   // worktree remove without --force
         { "[rejected]", GF_REJECTED },
         { "reconcile divergent branches", GF_DIVERGED },
         { "Not possible to fast-forward", GF_DIVERGED },
@@ -307,6 +313,7 @@ const char* git_fail_name(u8 kind) {
     static const char* names[GF_KIND_COUNT] = {
         "none", "error", "cancelled", "timeout", "auth", "repo-not-found", "network", "diverged", "rejected",
         "stale-lease", "local-changes", "unmerged", "not-fully-merged", "dirty", "exists", "no-upstream", "empty",
+        "in-worktree",
     };
     return kind < GF_KIND_COUNT ? names[kind] : "?";
 }

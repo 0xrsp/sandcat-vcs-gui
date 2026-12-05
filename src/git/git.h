@@ -75,13 +75,15 @@ enum GitFailKind : u8 {
     GF_DIVERGED,            // pull: branches diverged and no reconcile mode / ff-only impossible: offer merge / rebase
     GF_REJECTED,            // push: non-fast-forward / fetch first / ref already exists: pull first or force
     GF_STALE_LEASE,         // push --force-with-lease: the remote ref is not what we expected
-    GF_LOCAL_CHANGES,       // uncommitted / untracked files would be overwritten (switch, merge, pull, stash apply)
+    GF_LOCAL_CHANGES,       // uncommitted / untracked files would be overwritten (switch, merge, pull, stash apply), or
+                            // `worktree remove` of a worktree with changes
     GF_UNMERGED,            // unresolved conflicts or an operation (merge / rebase / cherry-pick) is in progress
     GF_NOT_FULLY_MERGED,    // branch -d of an unmerged branch: offer force delete
     GF_DIRTY,               // switch refused because of uncommitted changes (our own check, mode "refuse")
     GF_EXISTS,              // branch / tag / remote / clone destination already exists
     GF_NO_UPSTREAM,         // pull / push without a tracking branch
     GF_EMPTY,               // cherry-pick / revert produced an empty commit (the operation stays in progress)
+    GF_IN_WORKTREE,         // the branch is checked out in another worktree (switch / delete / worktree add)
     GF_KIND_COUNT
 };
 
