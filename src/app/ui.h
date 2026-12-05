@@ -14,7 +14,7 @@ void ui_zoom(i32 dir);              // Ctrl+Wheel
 enum ThemeMode : u8;
 void ui_set_theme(ThemeMode t);     // View > Theme / Options: apply and save in the settings
 void ui_app_activated();            // the window got focus back: refresh the current repository's status
-void ui_files_dropped(const wchar_t* const* paths, u32 count);     // folders dropped on the window: add repositories
+void ui_files_dropped(const char* const* paths, u32 count);     // folders dropped on the window: add repositories
 // Dev / test hooks (main_gui.cpp flags): a PNG of the window is taken by the shell when ui_take_shot returns a path.
 const wchar_t* ui_take_shot();
 
@@ -33,10 +33,10 @@ void ui_dev_flags(const UiDevFlags* f);
 // file picker and hands the result back (null = cancelled).
 struct UiOsDialog {
     bool folder;                // folder picker, else "open file"
-    wchar_t title[128];
-    wchar_t initial[1024];      // initial folder / file
-    wchar_t filter_name[64];    // file picker: "Programs"
-    wchar_t filter_spec[64];    // file picker: "*.exe"
+    char title[384];            // UTF-8
+    char initial[PATH_CAP];     // initial folder / file
+    char filter_name[192];      // file picker: "Programs"
+    char filter_spec[192];      // file picker: "*.exe"
 };
 bool ui_take_os_dialog(UiOsDialog* out);
-void ui_os_dialog_done(const wchar_t* path);
+void ui_os_dialog_done(const char* path);       // UTF-8; null = cancelled

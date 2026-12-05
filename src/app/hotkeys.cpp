@@ -117,47 +117,6 @@ const char* cmd_group_name(u8 group) {
     return group < CG_COUNT ? names[group] : "?";
 }
 
-static const char* key_name(ImGuiKey key) {
-    switch (key) {
-        case ImGuiKey_LeftArrow: return "Left";
-        case ImGuiKey_RightArrow: return "Right";
-        case ImGuiKey_UpArrow: return "Up";
-        case ImGuiKey_DownArrow: return "Down";
-        case ImGuiKey_Escape: return "Esc";
-        case ImGuiKey_Equal: return "=";
-        case ImGuiKey_Minus: return "-";
-        case ImGuiKey_Comma: return ",";
-        case ImGuiKey_Slash: return "/";
-        case ImGuiKey_GraveAccent: return "`";
-        case ImGuiKey_KeypadAdd: return "Num+";
-        case ImGuiKey_KeypadSubtract: return "Num-";
-        case ImGuiKey_Keypad0: return "Num0";
-        case ImGuiKey_KeypadEnter: return "NumEnter";
-        default: return ImGui::GetKeyName(key);
-    }
-}
-
-const char* chord_name(int chord, char* buf, u32 cap) {
-    snprintf(buf, cap, "%s%s%s%s", (chord & ImGuiMod_Ctrl) ? "Ctrl+" : "", (chord & ImGuiMod_Shift) ? "Shift+" : "",
-             (chord & ImGuiMod_Alt) ? "Alt+" : "", key_name((ImGuiKey)(chord & ~ImGuiMod_Mask_)));
-    return buf;
-}
-
-int chord_parse(const char* text) {
-    int mods = 0;
-    for (;;) {
-        if (!_strnicmp(text, "Ctrl+", 5)) { mods |= ImGuiMod_Ctrl; text += 5; }
-        else if (!_strnicmp(text, "Shift+", 6)) { mods |= ImGuiMod_Shift; text += 6; }
-        else if (!_strnicmp(text, "Alt+", 4)) { mods |= ImGuiMod_Alt; text += 4; }
-        else break;
-    }
-    for (int k = ImGuiKey_NamedKey_BEGIN; k < ImGuiKey_NamedKey_END; ++k) {
-        const char* name = key_name((ImGuiKey)k);
-        if (name && !_stricmp(name, text)) return mods | k;
-    }
-    return 0;
-}
-
 const char* cmd_keys(u8 cmd, char* buf, u32 cap) {
     if (cap) buf[0] = 0;
     for (u32 i = 0; i < g_hotkey_count; ++i)

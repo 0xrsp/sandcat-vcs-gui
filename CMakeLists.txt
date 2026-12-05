@@ -72,7 +72,7 @@ set_source_files_properties(src/cli/app.rc PROPERTIES OBJECT_DEPENDS "${CMAKE_SO
 # GUI: every src/app/*.cpp.
 file(GLOB LW_GUI_SRC CONFIGURE_DEPENDS src/app/*.cpp)
 add_executable(lw-gh-gui WIN32 ${LW_GUI_SRC} src/app/gui.rc)
-target_link_libraries(lw-gh-gui PRIVATE lw_core imgui lw_flags lw_warnings d3d11 dxgi dwmapi comdlg32 shell32 ole32 uuid)
+target_link_libraries(lw-gh-gui PRIVATE lw_core zc_ui imgui lw_flags lw_warnings d3d11 dxgi dwmapi comdlg32 shell32 ole32 uuid)
 target_link_options(lw-gh-gui PRIVATE /MANIFEST:NO)
 set_target_properties(lw-gh-gui PROPERTIES OUTPUT_NAME sandcat)    # the app is called Sandcat (window, About, exe)
 

@@ -2,6 +2,7 @@
 // Commands and keyboard shortcuts: one static table of commands (menu text, menu group, handler from views.h) and
 // one of key chords (GitHub Desktop's keys). ui.cpp dispatches the chords every frame; the menus and the
 // Help > Keyboard shortcuts window print the keys from the same table.
+#include "zc/chord.h"     // chord_name ("Ctrl+Shift+N", "Ctrl+`", "F5"), chord_parse
 #include "zc/types.h"
 
 enum Cmd : u8 {
@@ -57,10 +58,6 @@ extern const Hotkey g_hotkeys[];
 extern const u32 g_hotkey_count;
 
 const char* cmd_group_name(u8 group);
-// "Ctrl+Shift+N", "Ctrl+`", "F5" ...
-const char* chord_name(int chord, char* buf, u32 cap);
-// Inverse of chord_name (case-insensitive); 0 when not a key.
-int chord_parse(const char* text);
 // The first key bound to `cmd` (menus), "" when none.
 const char* cmd_keys(u8 cmd, char* buf, u32 cap);
 

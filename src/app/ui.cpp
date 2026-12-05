@@ -46,10 +46,10 @@ static bool queue_os_dialog(bool folder, const char* title, const char* initial,
     s_os = {};
     s_os.queued = true;
     s_os.d.folder = folder;
-    wide_from_utf8(s_os.d.title, ARRAY_COUNT(s_os.d.title), title ? title : "");
-    wide_from_utf8(s_os.d.initial, ARRAY_COUNT(s_os.d.initial), initial ? initial : "");
-    wide_from_utf8(s_os.d.filter_name, ARRAY_COUNT(s_os.d.filter_name), fname ? fname : "");
-    wide_from_utf8(s_os.d.filter_spec, ARRAY_COUNT(s_os.d.filter_spec), fspec ? fspec : "");
+    str_copy(s_os.d.title, sizeof(s_os.d.title), title ? title : "");
+    str_copy(s_os.d.initial, sizeof(s_os.d.initial), initial ? initial : "");
+    str_copy(s_os.d.filter_name, sizeof(s_os.d.filter_name), fname ? fname : "");
+    str_copy(s_os.d.filter_spec, sizeof(s_os.d.filter_spec), fspec ? fspec : "");
     s_os.done = done;
     s_os.user = user;
     return true;
@@ -70,12 +70,10 @@ bool ui_take_os_dialog(UiOsDialog* out) {
     return true;
 }
 
-void ui_os_dialog_done(const wchar_t* path) {
+void ui_os_dialog_done(const char* path) {
     if (!s_os.running) return;
     s_os.running = false;
-    char p8[MAX_PATH * 3];
-    const bool ok = path && utf8_from_wide(p8, sizeof(p8), path);
-    if (s_os.done) s_os.done(s_os.user, ok ? p8 : nullptr);
+    if (s_os.done) s_os.done(s_os.user, path);
 }
 
 // ---- repository + external launches -----------------------------------------------------------------------
@@ -235,15 +233,11 @@ void ui_app_activated() {
     if (!g_app.demo) repo_app_activated();
 }
 
-void ui_files_dropped(const wchar_t* const* paths, u32 count) {
-    static char p8[32][MAX_PATH * 3];
+void ui_files_dropped(const char* const* paths, u32 count) {
     const char* list[32];
     u32 n = 0;
-    for (u32 i = 0; i < count && n < ARRAY_COUNT(p8); ++i) {
-        const DWORD a = GetFileAttributesW(paths[i]);
-        if (a == INVALID_FILE_ATTRIBUTES || !(a & FILE_ATTRIBUTE_DIRECTORY)) continue;
-        if (utf8_from_wide(p8[n], sizeof(p8[n]), paths[i])) { list[n] = p8[n]; ++n; }
-    }
+    for (u32 i = 0; i < count && n < ARRAY_COUNT(list); ++i)
+        if (path_is_dir(paths[i])) list[n++] = paths[i];
     if (n) repo_add_paths(list, n);
 }
 
