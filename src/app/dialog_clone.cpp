@@ -154,8 +154,7 @@ static void list_item(void*, u32 row, FilterListItem* out) {
 
 // ---- destination -------------------------------------------------------------------------------------------------------
 
-// "" when the destination is usable (missing, or an empty folder), else why not.
-static const char* dest_problem(const char* dest) {
+const char* tbui_dest_problem(const char* dest) {
     static char cached_for[1024], why[200];
     if (!strcmp(cached_for, dest)) return why;
     snprintf(cached_for, sizeof(cached_for), "%s", dest);
@@ -364,7 +363,7 @@ void clone_dialog_draw() {
         app_pick_folder("Clone into", g_settings.clone_dir, dest_picked, nullptr);
     if (strcmp(before, s_dest)) s_dest_edited = true;
     if (running) ImGui::EndDisabled();
-    const char* problem = dest_problem(s_dest);
+    const char* problem = tbui_dest_problem(s_dest);
     if (!running && s_dest[0] && problem[0]) ui_form_note(BANNER_ERROR, problem);
     else if (url_ok && s_tab == CLONE_TAB_URL && strcmp(resolved, url)) {
         char line[2200];

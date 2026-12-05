@@ -52,7 +52,7 @@ static ImVec2 s_menu_anchor;
 static NavSectionDesc* s_last;
 static u32 s_last_count;
 
-static const char* const SECTION_NAMES[NAV_SECTION_COUNT] = { "repos", "branches", "remotes", "tags", "stashes" };
+static const char* const SECTION_NAMES[NAV_SECTION_COUNT] = { "repos", "branches", "remotes", "tags", "stashes", "worktrees" };
 
 static NavPanelState* panel_of(u8 section) { return &s_panels[section == NAV_REPOS ? NAV_PANEL_REPOS : NAV_PANEL_REFS]; }
 
@@ -283,7 +283,7 @@ static f32 filter_row_height() { return ImGui::GetFrameHeight() + theme_px(4) * 
 
 static void filter_box(NavPanelState* p, NavSectionDesc* secs, u32 n, f32 w) {
     static const char* const hints[NAV_SECTION_COUNT] = { "Filter repositories", "Filter branches", "Filter remote branches",
-                                                          "Filter tags", "Filter stashes" };
+                                                          "Filter tags", "Filter stashes", "Filter worktrees" };
     static const char* const labels[NAV_PANEL_COUNT] = { "Filter repositories", "Filter refs" };
     const u8 panel = (u8)(p - s_panels);
     const f32 pad = theme_px(5), row = filter_row_height();
@@ -418,7 +418,8 @@ static void draw_item(NavPanelState* p, NavSectionDesc* secs, const NavRowRef& r
     ImGui::PushFont(it.current || it.group ? g_fonts.medium : g_fonts.regular, 0.0f);
     ui_text_ellipsis(dl, ImVec2(x, floorf(a.y + (rh - ImGui::GetTextLineHeight()) * 0.5f)), fmaxf(right_x - x, 0.0f), it.label ? it.label : "", fg);
     ImGui::PopFont();
-    if (hov && it.label && ImGui::CalcTextSize(it.label).x > right_x - x) theme_tooltip("%s", it.label);
+    if (hov && it.tip && it.tip[0]) theme_tooltip("%s", it.tip);
+    else if (hov && it.label && ImGui::CalcTextSize(it.label).x > right_x - x) theme_tooltip("%s", it.label);
 
     if (pressed) {
         set_cursor(secs, r.section, r.row);

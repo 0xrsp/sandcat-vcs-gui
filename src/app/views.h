@@ -13,6 +13,7 @@
 //   nav.cpp, nav_sections.cpp (L)  the navigation pane: repositories, branches, remotes, tags, stashes (nav.h)
 //   dialogs_repo.cpp   (H)  add / create / clone / remove repository, repository settings, the welcome view
 //   dialogs_branch.cpp (H)  new / rename / delete branch, merge / squash / rebase, update from default branch
+//   dialogs_worktree.cpp    new / remove worktree (the WORKTREES navigation section is in nav_sections.cpp)
 //   github_ui.cpp      (H)  CI checks + account chips, GitHub banners, view on GitHub, pull requests
 //
 // Views draw into the current window region they are given (ImGui::GetContentRegionAvail()); they read the
@@ -126,6 +127,7 @@ void options_draw();
 // nav-menu:branches/main), nav-stash:<n> (stash@{n} in the right pane), sync-progress, sync-menu, diverged, rejected,
 // force-push, add[:<path>], create, remove, alias, clone, clone-url[:<url>], publish, settings, settings-fork,
 // settings-ignore, settings-identity, new-branch, rename-branch, delete-branch, merge, squash, rebase, switch-changes,
-// force-delete, signin, signin-done, auth-failed, fork, checks, publish-first.
+// force-delete, signin, signin-done, auth-failed, fork, checks, publish-first, worktree-new[:<from>],
+// worktree-remove:<path>, worktree-force:<path>.
 void views_dev_open(const char* name);
 bool views_dev_open_pending();              // not opened yet (dev_script.cpp open:<name>)

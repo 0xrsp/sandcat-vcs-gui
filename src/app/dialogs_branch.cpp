@@ -146,8 +146,7 @@ static void switch_dialog() {
 
 // ---- name field -----------------------------------------------------------------------------------------------------
 
-// Name input with Desktop's live cleanup note; out = the name that will be used ("" = none). True when usable.
-static bool name_field(const char* id, char* buf, u32 cap, char* out, u32 out_cap, const char* except) {
+bool branch_name_field(const char* id, char* buf, u32 cap, char* out, u32 out_cap, const char* except) {
     ImGui::SetNextItemWidth(-FLT_MIN);
     if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
     ImGui::InputTextWithHint(id, "branch-name", buf, cap);
@@ -196,7 +195,7 @@ static void new_dialog() {
     const char* def = s->default_branch;
     ui_form_label("Name");
     char clean[256];
-    const bool ok = name_field("##name", s_new_name, sizeof(s_new_name), clean, sizeof(clean), nullptr);
+    const bool ok = branch_name_field("##name", s_new_name, sizeof(s_new_name), clean, sizeof(clean), nullptr);
     ui_form_gap();
     char label[400], esc[300];
     const char* base = s_new_start;
@@ -270,7 +269,7 @@ static void rename_dialog() {
     const GitBranch* b = local_branch(s, s_rename_from);
     char clean[256];
     ui_form_label("Name");
-    const bool ok = name_field("##name", s_rename_to, sizeof(s_rename_to), clean, sizeof(clean), s_rename_from);
+    const bool ok = branch_name_field("##name", s_rename_to, sizeof(s_rename_to), clean, sizeof(clean), s_rename_from);
     if (b && b->upstream) {
         ui_form_gap();
         char line[600];

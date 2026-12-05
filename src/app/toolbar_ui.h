@@ -43,6 +43,8 @@ void clone_dialog_open(u8 tab, const char* url);
 void clone_dialog_draw();
 void clone_dev_run(const char* url);            // dev: open the URL tab and start cloning right away
 void clone_dialog_host(const char* host);       // the GitHub host whose repositories the list shows (github.com default)
+// "" when a new folder can go at `dest` (missing, or an empty folder), else why not (cached per path).
+const char* tbui_dest_problem(const char* dest);
 
 // ---- dialog_publish.cpp ----
 void publish_dialog_open();
@@ -60,6 +62,18 @@ void branch_new_open(const char* start);        // start null = current branch
 void branch_rename_open(const char* name);
 void branch_delete_open(const char* name);
 void branch_merge_open(u8 op, const char* preselect);       // TBB_MERGE / TBB_SQUASH / TBB_REBASE
+// Branch name input with Desktop's live cleanup note and the "already exists" check (a name equal to `except` is
+// refused too); out = the name that will be used ("" = none). True when usable. Focused when its window appears.
+bool branch_name_field(const char* id, char* buf, u32 cap, char* out, u32 out_cap, const char* except);
+
+// ---- dialogs_worktree.cpp ----
+// "New worktree": `from` = a local branch (checked out there when it is free, else the base of a new branch), a
+// remote branch / tag / commit (the base of a new branch), or null (a new branch from HEAD).
+void worktree_new_open(const char* from);
+void worktree_remove_open(const char* path);    // confirmation; changes in it ask again before forcing
+void worktree_run(u8 op, const char* path);     // NAV_WT_PRUNE / NAV_WT_LOCK / NAV_WT_UNLOCK (nav_logic.h), no dialog
+void worktree_open_path(const char* path);      // open another worktree as the current repository (added to the list)
+void worktree_dialogs();                        // once per frame
 
 // ---- github_ui.cpp ----
 void github_sign_in_open(const char* host);     // explains, then runs gh auth login in its console
@@ -85,4 +99,5 @@ bool actionbar_dev_open(const char* name);
 bool toolbar_dev_open(const char* name);
 bool repo_dev_open(const char* name);
 bool branch_dev_open(const char* name);
+bool worktree_dev_open(const char* name);
 bool github_dev_open(const char* name);

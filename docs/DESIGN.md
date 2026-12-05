@@ -114,6 +114,16 @@ Write side: everything else (index, commit, branch, merge, rebase, cherry-pick, 
 ops). One write at a time per repository (the GUI task queue serializes them); git's own `index.lock` is the backstop
 and its error is shown verbatim.
 
+Linked worktrees (`git/worktree.h`, prefix `git_wt_` / `GitWt`: the older `git_worktree_*` functions mean "the files of
+the working tree"): `git worktree list --porcelain` with `-z` from git 2.36 on (line mode for 2.35, whose output is
+C-unquoted when a value is in double quotes), add (existing local branch, checked first with `rev-parse --verify
+refs/heads/<b>` so git never detaches at a tag or guesses a remote branch / `-b` new branch / `--detach`), remove,
+prune, lock, unlock, move; every path after `--`. A branch checked out in another worktree fails `worktree add`,
+`switch` and `branch -d/-D` with `GF_IN_WORKTREE` (git 2.56: "'x' is already used by worktree at '<path>'", "cannot
+delete branch 'x' used by worktree at '<path>'"; older: "is already checked out at"); `worktree remove` with changes
+is `GF_LOCAL_CHANGES`. Paths are compared with `git_wt_path_same` (case-insensitive, either separator, 8.3 names
+expanded: `%TEMP%` can be `C:\Users\ZZ_8MU~1\...` while git prints long paths).
+
 ### 6.3 GitHub (`src/gh`) and authentication
 
 - The GitHub CLI owns the login. `gh auth status` decides signed in / not; "Sign in" opens a visible console running
@@ -193,13 +203,14 @@ unless there is input (1 s grace) or background work (10 fps for progress). No d
   changed paths can affect), and every `auto_fetch_minutes` a background fetch.
   Implementation (`app/repo.*`, pure parts in `app/repo_logic.*` with tests): `RepoSnap` = status (also branch, oid,
   upstream, ahead / behind), repo state (from the git dir's files), branches, tags, stashes (+ our stash for the
-  current branch), remotes, unpushed shas, default branch, identity, FETCH_HEAD time, ignored paths; `GitRepoInfo` is
+  current branch), remotes, unpushed shas, default branch, identity, linked worktrees, FETCH_HEAD time (per worktree:
+  read from the git dir, not the shared one), ignored paths; `GitRepoInfo` is
   read once when the repository opens and reused. One refresh in flight plus one pending (coalesced, the pending
   one's parts OR-ed); a repository switch bumps a session id so late results are dropped. Write tasks refresh their
   repository through a task observer (no wrapper code in the views). Missing folders / non-repositories show Locate /
   Try again / Remove.
   **Snapshot parts** (§12): `repo_snap_build` runs the requested parts (`RepoPart`: status, branches + recent,
-  unpushed, tags, stash, remotes, identity) as independent read-only git calls on up to 4 threads (one process each,
+  unpushed, tags, stash, remotes, identity, worktrees) as independent read-only git calls on up to 4 threads (one process each,
   longest first); the parts not requested are deep-copied from the current snapshot on the UI thread before the task
   starts (the worker never reads `s_snap`). The state files and FETCH_HEAD's time are read every time. Branches come
   from `for-each-ref` without `%(upstream:track)` / `%(upstream:short)` (both cost per branch): the HEAD branch's
@@ -213,7 +224,14 @@ unless there is input (1 s grace) or background work (10 fps for progress). No d
   notes -> nothing). Working-file events under ignored paths are dropped: status runs with `--ignored=matching`, its
   `!` entries ("out/" for a whole ignored folder, single ignored files) are split out of the status table into a
   lookup set the watcher thread consults under an SRW lock. After 300 ms of quiet the collected parts are posted to the
-  UI thread (WM_NULL).
+  UI thread (WM_NULL). `.git/worktrees/<name>` added / removed / locked -> worktrees, its HEAD -> branches + worktrees
+  (which branches are checked out elsewhere); the other worktrees' index and logs -> nothing.
+  **Linked worktrees**: their git dir (`<main>/.git/worktrees/<name>`: HEAD, index, FETCH_HEAD, MERGE_HEAD & co) and
+  the shared one (refs, packed-refs, config, stash) are outside the working tree, so a second watcher runs on the
+  shared git dir whenever it isn't inside the working tree (also a separate git dir). `repo_watch_parts_git(rel, own)`
+  classifies its events: under `worktrees/<own>/` the per-worktree files count as ours; at the top they are the main
+  worktree's (only its HEAD matters: branches + worktrees); shared files as above. Both watchers share one generation
+  and parts accumulator.
   GitHub: the app-wide `GhAuthStatus` (refreshed on activation, at most every 30 s) never leaves the UI thread;
   network tasks get credentials as strings via `repo_cred_for_url`. Per repository (cached by path): origin's parsed
   URL and `GhRepoInfo`, fetched once and on `repo_refresh_github` (F5).
@@ -355,7 +373,23 @@ snapshot.
   deletes files). Add checks the folder on a task (`git_repo_check`): a subfolder adds its toplevel, a non-repository
   offers "create a repository here". Dropped folders go the same way.
 - **Branches** (navigation pane): local branches, remote branches under their remote (checking one out switches to
-  the local branch tracking it / named like it, else runs `switch -c --track`, `nav_local_for_remote`). Switching with
+  the local branch tracking it / named like it, else runs `switch -c --track`, `nav_local_for_remote`). A branch
+  checked out in another worktree (`GitBranch.worktree`, `nav_branch_elsewhere`) has a "worktree" badge (tooltip: the
+  path); double-click / "Open its worktree" opens that worktree instead of a switch git would refuse, Delete is
+  disabled; rename stays (git renames it in the other worktree too).
+- **Worktrees** (navigation, last section so the saved collapse bits keep their meaning; `dialogs_worktree.cpp`,
+  task bodies `nav_wt_run`): every worktree from `git worktree list` (main first, badges main / locked / missing,
+  detail = branch or detached sha); double-click opens it as the current repository (`repo_select_path`: added to the
+  list). Menu: open, Explorer / terminal / editor, copy path, lock / unlock, remove (never the main or the open one;
+  confirmed; `GF_LOCAL_CHANGES` asks again before `--force`; a locked one must be unlocked first; a removed worktree
+  leaves the repository list), prune when one is missing. "New worktree" (+, branch menus "New worktree from here..."):
+  an existing free branch or a new branch from a base (a remote branch's new branch takes its name and tracks it),
+  the folder defaults to `<main folder>-<branch>` next to the main worktree (`nav_wt_default_path`) and is checked
+  like a clone destination (warning when inside the working tree), optionally opened when done.
+- **Repository list and worktrees**: listed linked worktrees appear indented under their listed main worktree (folder
+  icon); the relation comes from each folder's `.git` entry (`tb_repo_common_dir`: a "gitdir:" file + its
+  `commondir`, no git process) read with the origin URLs, grouped by `tb_repo_group_worktrees` after the owner sort.
+  A linked worktree whose main one isn't listed stays in place with a "worktree" badge. Switching with
   uncommitted changes asks "leave on <current>" (stash marked for the branch, F's banner restores it) or "bring to
   <target>". Push / publish of a branch that isn't checked out pushes `<branch>:<its upstream branch>` (or
   `--set-upstream origin <branch>`) through the same sync slot. Ahead / behind is shown for HEAD only (the snapshot
@@ -426,6 +460,7 @@ snapshot.
 | Options: editor, shell, theme, git identity | P1 + P2 |
 | Image diffs, split diff | split P1; image diff P3 (2-up / swipe / onion skin) |
 | Avatars (beyond the account chip's), PR list, issues, interactive history rewriting | not planned |
+| (not in Desktop) Linked worktrees: list, open, new / remove / lock / prune, branches checked out elsewhere | P4 |
 
 ## 8. Testing
 
@@ -765,6 +800,11 @@ snapshot.
   read task. github.com accounts only (Enterprise avatars need auth), never in scripted runs (tests stay offline),
   not retried after a failure. The chips themselves became flat status-bar-style segments (the rounded pills read
   as heavy next to the toolbar buttons).
+- 2026-12-05 - Linked worktrees: a worktree is opened as a repository of its own (one session per working tree, as
+  before), not as a mode of its main one; the navigation's WORKTREES section and the branch rows lead there. The
+  shared git dir gets its own watcher when it is outside the working tree (refs, config, stash and the worktree's own
+  index / HEAD changed elsewhere were otherwise only seen on activation); FETCH_HEAD is read per worktree. The
+  repository list derives "worktree of" from `.git` / `commondir` files instead of a git call per listed folder.
 
 ## 11. Open questions
 

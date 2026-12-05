@@ -20,7 +20,6 @@ namespace {
 struct BenchCtx {
     const char* repo;
     const char* git_dir;
-    const char* common_dir;
     const char* diff_path;
     const char* tip;            // HEAD sha (history pages)
     u32 skip;                   // deep history page
@@ -141,7 +140,6 @@ bool snap(BenchCtx* c, u32 parts, u32 threads, Err* err) {
     RepoSnapReq q = {};
     q.repo = c->repo;
     q.git_dir = c->git_dir;
-    q.common_dir = c->common_dir;
     q.parts = parts;
     q.threads = threads;
     RepoSnap* s = repo_snap_new();
@@ -309,7 +307,6 @@ CLI_CMD(cmd_bench, "bench", "<repo> [--runs N] [--only snap,total,log,diff] [--s
     BenchCtx c = {};
     c.repo = repo;
     c.git_dir = git_repo_str(&info, info.git_dir);
-    c.common_dir = git_repo_str(&info, info.common_dir);
     c.diff_path = cli_value(argc, argv, "--diff");
     c.tip = tip;
     c.skip = skip_s ? (u32)atoi(skip_s) : 50000;

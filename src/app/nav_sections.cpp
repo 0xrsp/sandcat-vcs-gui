@@ -1,7 +1,7 @@
 // The navigation pane's real sections (nav.h) over the settings' repository list and the current snapshot:
-// repositories (grouped by GitHub owner), local branches, remotes with their branches, tags and stashes, with their
-// context menus and actions (git work through toolbar_logic / history_logic / nav_logic task bodies), and the stash
-// shown in the right pane.
+// repositories (grouped by GitHub owner), local branches, remotes with their branches, tags, stashes and worktrees,
+// with their context menus and actions (git work through toolbar_logic / history_logic / nav_logic task bodies), and
+// the stash shown in the right pane.
 #include "app/app.h"
 #include "app/changes_ui.h"
 #include "app/history.h"
@@ -39,11 +39,15 @@ struct NavRepoMeta {
     char path[1024];
     char owner[128];
     char web[600];          // https://host/owner/name, "" when origin isn't on GitHub
+    char common[1024];      // shared git dir ("" unknown): worktrees of one repository have the same
+    bool linked;            // a linked worktree (listed under its main worktree when that is listed too)
 };
 struct NavMetaReq {
     u32 count;
     char paths[REPOS_MAX][1024];
     char urls[REPOS_MAX][512];
+    char common[REPOS_MAX][1024];
+    bool linked[REPOS_MAX];
 };
 }  // namespace
 
@@ -86,6 +90,8 @@ static void view_on_github_item(const char* url, const char* why) {
 static void meta_work(TaskCtx* t) {
     NavMetaReq* r = (NavMetaReq*)t->user;
     tb_read_origin_urls(r->paths, r->count, r->urls, &t->cancel);
+    for (u32 i = 0; i < r->count && !t->cancel.load(std::memory_order_relaxed); ++i)
+        if (!tb_repo_common_dir(r->paths[i], r->common[i], sizeof(r->common[i]), &r->linked[i])) r->common[i][0] = 0;
     t->ok = true;
 }
 
@@ -97,6 +103,8 @@ static void meta_done(TaskCtx* t) {
         for (u32 i = 0; i < r->count; ++i) {
             snprintf(s_meta[i].path, sizeof(s_meta[i].path), "%s", r->paths[i]);
             github_of_url(r->urls[i], s_meta[i].owner, sizeof(s_meta[i].owner), s_meta[i].web, sizeof(s_meta[i].web));
+            snprintf(s_meta[i].common, sizeof(s_meta[i].common), "%s", r->common[i]);
+            s_meta[i].linked = r->linked[i] && r->common[i][0];
         }
     }
     free(r);
@@ -115,6 +123,12 @@ static void meta_load() {
     } else {
         free(r);
     }
+}
+
+static const NavRepoMeta* repo_meta(u32 i) {
+    for (u32 k = 0; k < s_meta_count; ++k)
+        if (!_stricmp(s_meta[k].path, g_settings.repos[i].path)) return &s_meta[k];
+    return nullptr;
 }
 
 static const char* repo_owner(u32 i) {
@@ -143,6 +157,8 @@ static const char* repo_web(u32 i) {
 // ---- repositories -------------------------------------------------------------------------------------------------------
 
 static u32 s_repo_order[REPOS_MAX];
+static u8 s_repo_depth[REPOS_MAX];      // 1: a linked worktree under its main worktree
+static bool s_repo_linked[REPOS_MAX];
 static char s_repo_names[REPOS_MAX][160];
 static char s_repo_owners[REPOS_MAX][128];
 
@@ -157,7 +173,15 @@ static void repos_build() {
         snprintf(s_repo_owners[i], sizeof(s_repo_owners[i]), "%s", repo_owner(i));
         keys[i] = { s_repo_owners[i], g_settings.repos[i].alias[0] ? g_settings.repos[i].alias : s_repo_names[i] };
     }
-    tb_repo_order(keys, n, s_repo_order, sections, names, ARRAY_COUNT(names));
+    static u32 sorted[REPOS_MAX];
+    static const char* common[REPOS_MAX];
+    tb_repo_order(keys, n, sorted, sections, names, ARRAY_COUNT(names));
+    for (u32 i = 0; i < n; ++i) {
+        const NavRepoMeta* m = repo_meta(i);
+        common[i] = m ? m->common : "";
+        s_repo_linked[i] = m && m->linked;
+    }
+    tb_repo_group_worktrees(common, s_repo_linked, sorted, n, s_repo_order, s_repo_depth);
 }
 
 static void repo_item(u32 row, NavItem* out, bool) {
@@ -168,6 +192,15 @@ static void repo_item(u32 row, NavItem* out, bool) {
     out->detail = s_repo_owners[i];
     out->icon = ICON_REPO;
     out->current = (i32)i == g_settings.selected_repo;
+    out->depth = s_repo_depth[row];
+    if (!s_repo_linked[i]) return;
+    out->icon = ICON_FOLDER;                // a linked worktree
+    out->detail = nullptr;
+    out->tip = r.path;
+    if (!out->depth) {                      // its main worktree isn't listed
+        out->badge = "worktree";
+        out->tone = NAV_TONE_DIM;
+    }
 }
 
 static void repo_open(u32 row) {
@@ -209,9 +242,34 @@ static void repo_add_popup() {
 // ---- branches --------------------------------------------------------------------------------------------------------------
 
 static Vec<u32> s_locals;               // indices into refs.branches
-static char s_badge[64], s_age[32];
+static char s_badge[64], s_age[32], s_tip[1200];
 
 static const RepoSnap* snap() { return repo_state() == REPO_READY ? repo_snap() : nullptr; }
+
+static const char* this_top() {
+    const GitRepoInfo* info = repo_info();
+    return info ? git_repo_str(info, info->toplevel) : "";
+}
+
+// The other worktree that has local branch b checked out ("" none): switching to it there is refused by git.
+static const char* elsewhere(const RepoSnap* s, const GitBranch* b) { return s ? nav_branch_elsewhere(&s->refs, b, this_top()) : ""; }
+
+// The worktree at `path` is listed with its folder gone (until it is pruned): nothing to open there.
+static bool wt_missing(const RepoSnap* s, const char* path) {
+    const i32 i = s ? git_wt_find(&s->worktrees, path) : -1;
+    return i >= 0 && s->worktrees.items.data[i].prunable;
+}
+
+static const char* elsewhere_tip(const RepoSnap* s, const char* wt) {
+    snprintf(s_tip, sizeof(s_tip), wt_missing(s, wt) ? "Checked out in the worktree at %s, whose folder is missing: prune it under WORKTREES"
+                                                     : "Checked out in the worktree at %s",
+             wt);
+    return s_tip;
+}
+
+static void open_worktree_of(const RepoSnap* s, const char* wt) {
+    if (!wt_missing(s, wt)) worktree_open_path(wt);
+}
 
 static const GitBranch* local_at(u32 row) {
     const RepoSnap* s = snap();
@@ -226,7 +284,12 @@ static void branch_item(u32 row, NavItem* out, bool want) {
     out->icon = ICON_BRANCH;
     out->current = b->is_head;
     if (!want) return;
-    if (b->is_head && s->status.has_ab && (s->status.ahead || s->status.behind)) {
+    const char* wt = elsewhere(s, b);
+    if (wt[0]) {
+        out->badge = "worktree";
+        out->tone = NAV_TONE_DIM;
+        out->tip = elsewhere_tip(s, wt);
+    } else if (b->is_head && s->status.has_ab && (s->status.ahead || s->status.behind)) {
         if (s->status.ahead && s->status.behind) snprintf(s_badge, sizeof(s_badge), "\xE2\x86\x91%u \xE2\x86\x93%u", s->status.ahead, s->status.behind);
         else if (s->status.ahead) snprintf(s_badge, sizeof(s_badge), "\xE2\x86\x91%u", s->status.ahead);
         else snprintf(s_badge, sizeof(s_badge), "\xE2\x86\x93%u", s->status.behind);
@@ -244,7 +307,10 @@ static void branch_item(u32 row, NavItem* out, bool want) {
 static void branch_activate(u32 row) {
     const RepoSnap* s = snap();
     const GitBranch* b = local_at(row);
-    if (b && !b->is_head) branch_switch(git_refs_str(&s->refs, b->name), false);
+    if (!b || b->is_head) return;
+    const char* wt = elsewhere(s, b);
+    if (wt[0]) open_worktree_of(s, wt);
+    else branch_switch(git_refs_str(&s->refs, b->name), false);
 }
 
 // Merge / squash / rebase / compare entries for another branch (local or remote).
@@ -274,8 +340,15 @@ static void branch_menu(u32 row) {
     if (!b) return;
     const char* name = git_refs_str(&s->refs, b->name);
     menu_title(name);
-    if (ImGui::MenuItem("Switch to this branch", nullptr, false, !b->is_head)) branch_switch(name, false);
+    const char* wt = elsewhere(s, b);
+    if (wt[0]) {
+        if (ImGui::MenuItem("Open its worktree", nullptr, false, !wt_missing(s, wt))) worktree_open_path(wt);
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) theme_tooltip("%s", elsewhere_tip(s, wt));
+    } else if (ImGui::MenuItem("Switch to this branch", nullptr, false, !b->is_head)) {
+        branch_switch(name, false);
+    }
     if (ImGui::MenuItem("New branch from here...")) branch_new_open(name);
+    if (ImGui::MenuItem("New worktree from here...")) worktree_new_open(name);
     merge_items(s, name);
     ImGui::Separator();
     const bool busy = sync_busy();
@@ -289,7 +362,8 @@ static void branch_menu(u32 row) {
         else sync_start_branch(TBO_PUBLISH_BRANCH, name);
     }
     if (ImGui::MenuItem("Rename...")) branch_rename_open(name);
-    if (ImGui::MenuItem("Delete...")) branch_delete_open(name);
+    if (ImGui::MenuItem("Delete...", nullptr, false, !wt[0])) branch_delete_open(name);
+    if (wt[0] && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) theme_tooltip("%s: remove that worktree first.", elsewhere_tip(s, wt));
     ImGui::Separator();
     if (ImGui::MenuItem("Copy branch name")) ImGui::SetClipboardText(name);
     // The upstream's page; an unpublished branch shows the entry disabled when its would-be remote is on GitHub.
@@ -357,9 +431,18 @@ static void remote_item(u32 row, NavItem* out, bool want) {
     if (want) out->detail = short_age(b.committer_time, s_age, sizeof(s_age));
 }
 
+// The worktree that has the local branch of a remote branch checked out ("" none / this one).
+static const char* remote_elsewhere(const RepoSnap* s, const char* local) {
+    const u32 i = local[0] ? git_refs_find(&s->refs, local, false) : ~0u;
+    return i == ~0u ? "" : elsewhere(s, &s->refs.branches.data[i]);
+}
+
 static void remote_checkout(const RepoSnap* s, const char* full) {
     const char* local = nav_local_for_remote(&s->refs, full);
-    if (local[0]) {
+    const char* wt = remote_elsewhere(s, local);
+    if (wt[0]) {
+        open_worktree_of(s, wt);
+    } else if (local[0]) {
         if (strcmp(local, repo_branch_name(s))) branch_switch(local, false);
     } else {
         branch_switch(full, true);
@@ -391,11 +474,15 @@ static void remote_menu(u32 row) {
     const char* full = git_refs_str(&s->refs, s->refs.branches.data[r.index].name);
     menu_title(full);
     const char* local = nav_local_for_remote(&s->refs, full);
+    const char* wt = remote_elsewhere(s, local);
     char label[400], esc[300];
-    if (local[0]) snprintf(label, sizeof(label), "Switch to %s", ui_label_esc(local, esc, sizeof(esc)));
+    if (wt[0]) snprintf(label, sizeof(label), "Open the worktree of %s", ui_label_esc(local, esc, sizeof(esc)));
+    else if (local[0]) snprintf(label, sizeof(label), "Switch to %s", ui_label_esc(local, esc, sizeof(esc)));
     else snprintf(label, sizeof(label), "Check out as a local branch");
     if (ImGui::MenuItem(label, nullptr, false, strcmp(local, repo_branch_name(s)) != 0)) remote_checkout(s, full);
+    if (wt[0] && ImGui::IsItemHovered()) theme_tooltip("%s", elsewhere_tip(s, wt));
     if (ImGui::MenuItem("New branch from here...")) branch_new_open(full);
+    if (ImGui::MenuItem("New worktree from here...")) worktree_new_open(full);
     merge_items(s, full);
     ImGui::Separator();
     if (ImGui::MenuItem("Copy branch name")) ImGui::SetClipboardText(full);
@@ -702,6 +789,91 @@ void nav_dialogs() {
     ui_modal_end();
 }
 
+// ---- worktrees ------------------------------------------------------------------------------------------------------------
+
+static char s_wt_label[256], s_wt_detail[300];
+
+static const GitWt* wt_at(u32 row) {
+    const RepoSnap* s = snap();
+    return s && row < s->worktrees.items.count ? &s->worktrees.items.data[row] : nullptr;
+}
+
+static bool wt_is_this(const RepoSnap* s, const GitWt* w) { return git_wt_path_same(git_wt_str(&s->worktrees, w->path), this_top()); }
+
+static void wt_item(u32 row, NavItem* out, bool want) {
+    const RepoSnap* s = snap();
+    const GitWt* w = wt_at(row);
+    if (!w) return;
+    const char* path = git_wt_str(&s->worktrees, w->path);
+    tb_path_leaf(path, s_wt_label, sizeof(s_wt_label));
+    out->label = s_wt_label[0] ? s_wt_label : path;
+    out->key = path;
+    out->icon = ICON_FOLDER;
+    out->current = wt_is_this(s, w);
+    out->dim = w->prunable;
+    if (!want) return;
+    const char* branch = git_wt_str(&s->worktrees, w->branch);
+    if (branch[0]) snprintf(s_wt_detail, sizeof(s_wt_detail), "%s", branch);
+    else if (w->bare) snprintf(s_wt_detail, sizeof(s_wt_detail), "bare");
+    else snprintf(s_wt_detail, sizeof(s_wt_detail), "detached %.7s", git_wt_str(&s->worktrees, w->head));
+    out->detail = s_wt_detail;
+    if (w->prunable) {
+        out->badge = "missing";
+        out->tone = NAV_TONE_WARN;
+    } else if (w->locked) {
+        out->badge = "locked";
+        out->tone = NAV_TONE_WARN;
+    } else if (w->is_main && s->worktrees.items.count > 1) {
+        out->badge = "main";
+        out->tone = NAV_TONE_DIM;
+    }
+    const char* why = git_wt_str(&s->worktrees, w->prunable ? w->prune_reason : w->lock_reason);
+    if ((w->prunable || w->locked) && why[0]) snprintf(s_tip, sizeof(s_tip), "%s\n%s: %s", path, w->prunable ? "Missing" : "Locked", why);
+    else snprintf(s_tip, sizeof(s_tip), "%s", path);
+    out->tip = s_tip;
+}
+
+static void wt_activate(u32 row) {
+    const RepoSnap* s = snap();
+    const GitWt* w = wt_at(row);
+    if (w && !w->prunable && !w->bare && !wt_is_this(s, w)) worktree_open_path(git_wt_str(&s->worktrees, w->path));
+}
+
+static void wt_menu(u32 row) {
+    const RepoSnap* s = snap();
+    const GitWt* w = wt_at(row);
+    if (!w) return;
+    const char* path = git_wt_str(&s->worktrees, w->path);
+    const bool here = wt_is_this(s, w), usable = !w->prunable && !w->bare;
+    menu_title(path);
+    if (ImGui::MenuItem("Open", nullptr, false, usable && !here)) worktree_open_path(path);
+    ImGui::Separator();
+    if (ImGui::MenuItem("Show in Explorer", nullptr, false, usable)) app_show_in_explorer(path);
+    if (ImGui::MenuItem("Open in terminal", nullptr, false, usable)) app_open_shell(path);
+    if (ImGui::MenuItem("Open in editor", nullptr, false, usable)) app_open_in_editor(path);
+    if (ImGui::MenuItem("Copy path")) ImGui::SetClipboardText(path);
+    if (!w->is_main) {
+        ImGui::Separator();
+        if (w->locked) {
+            if (ImGui::MenuItem("Unlock")) worktree_run(NAV_WT_UNLOCK, path);
+        } else if (ImGui::MenuItem("Lock", nullptr, false, !w->prunable)) {
+            worktree_run(NAV_WT_LOCK, path);
+        }
+        if (!w->locked && ImGui::IsItemHovered()) theme_tooltip("A locked worktree is never pruned or removed (also for a folder on a removable drive).");
+        if (ImGui::MenuItem("Remove...", nullptr, false, !here && !w->locked && !w->prunable)) worktree_remove_open(path);
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled) && (here || w->locked))
+            theme_tooltip("%s", here ? "This is the open worktree: open another one to remove it." : "Unlock it first.");
+    }
+    bool any_missing = false;
+    for (u32 i = 0; i < s->worktrees.items.count; ++i) any_missing |= s->worktrees.items.data[i].prunable;
+    if (any_missing) {
+        ImGui::Separator();
+        if (ImGui::MenuItem("Forget missing worktrees (prune)")) worktree_run(NAV_WT_PRUNE, nullptr);
+    }
+}
+
+static void wt_add() { worktree_new_open(nullptr); }
+
 // ---- the pane ---------------------------------------------------------------------------------------------------------------
 
 static NavSectionDesc s_sections[NAV_SECTION_COUNT] = {
@@ -711,6 +883,7 @@ static NavSectionDesc s_sections[NAV_SECTION_COUNT] = {
     { "REMOTES", 0, remote_item, nullptr, remote_activate, remote_menu, "Edit remotes", remote_add, nullptr, false, -1 },
     { "TAGS", 0, tag_item, nullptr, nullptr, tag_menu, nullptr, nullptr, nullptr, false, -1 },
     { "STASHES", 0, stash_item, stash_show, stash_show, stash_menu, "Stash all changes", stash_add, nullptr, false, -1 },
+    { "WORKTREES", 0, wt_item, nullptr, wt_activate, wt_menu, "New worktree", wt_add, nullptr, false, -1 },
 };
 
 void nav_real() {
@@ -726,6 +899,7 @@ void nav_real() {
     s_sections[NAV_TAGS].count = s ? s->tags.tags.count : 0;
     s_sections[NAV_STASHES].count = s ? s->stashes.entries.count : 0;
     s_sections[NAV_STASHES].selected = nav_stash_shown();
+    s_sections[NAV_WORKTREES].count = s ? s->worktrees.items.count : 0;
     nav_draw("##nav", s_sections, s ? NAV_SECTION_COUNT : 1);
 }
 

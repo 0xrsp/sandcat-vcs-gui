@@ -50,7 +50,7 @@ static void dev_open_poll() {
     const u8 st = repo_state();
     if (st == REPO_OPENING || (st == REPO_READY && (!repo_snap() || repo_refreshing())) || ++s_dev_frames < 3) return;
     if (!nav_dev_open(s_dev_open) && !actionbar_dev_open(s_dev_open) && !toolbar_dev_open(s_dev_open) && !repo_dev_open(s_dev_open) &&
-        !branch_dev_open(s_dev_open) && !github_dev_open(s_dev_open)) {
+        !branch_dev_open(s_dev_open) && !worktree_dev_open(s_dev_open) && !github_dev_open(s_dev_open)) {
         if (!strcmp(s_dev_open, "repo-settings")) cmd_repo_settings();
     }
     s_dev_open[0] = 0;
@@ -60,6 +60,7 @@ static void real_dialogs() {
     dev_open_poll();
     repo_dialogs();
     branch_dialogs();
+    worktree_dialogs();
     changes_dialogs();
     github_dialogs();
     history_dialogs();

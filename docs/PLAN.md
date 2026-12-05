@@ -172,8 +172,6 @@ Landed (DESIGN.md §12): `tools/perf_data.ps1` (git/git clone, 100k-file tree, 1
 event filter, branch list without per-branch track walks, history frontier continuation, repository open overlapped
 with the first snapshot, output caps (log, diffs, blobs, `gh api`). Open:
 
-- Linked worktrees: the watcher only sees the working tree; ref / HEAD changes in the common git dir outside it
-  arrive with the next activation or write task (watch `GitRepoInfo.common_dir` too).
 - A "many untracked files - add a .gitignore?" banner (P4 / view): `RepoSnap.status` has the count; status with
   `-uall` lists every file of an untracked build folder until it is ignored.
 - Status on 100k files is ~250 ms of lstat inside git (index refresh); only the user's own fsmonitor / untracked

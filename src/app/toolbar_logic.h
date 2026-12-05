@@ -71,6 +71,14 @@ struct TbRepoKey {
 // section; names[s] = the title of section s (an owner string of `keys`, or "Other"). Returns the section count
 // (at most section_cap; later owners share the last section).
 u32 tb_repo_order(const TbRepoKey* keys, u32 n, u32* order, u8* section, const char** names, u32 section_cap);
+// Linked worktrees (linked[i]; common[i] = the shared git dir) move right after the listed repository with the same
+// common dir that isn't linked (their main worktree), as its children (depth 1), keeping their order; those whose main
+// worktree isn't listed stay where they are (depth 0). in: n key indices (tb_repo_order's order); out / depth: n each.
+void tb_repo_group_worktrees(const char* const* common, const bool* linked, const u32* in, u32 n, u32* out, u8* depth);
+// The shared git dir of the working tree at `path`, from its .git entry without running git: a folder ->
+// <path>\.git; a file "gitdir: <dir>" -> <dir>\<its commondir file> (a linked worktree: *linked = true), or <dir>
+// itself without one (a submodule / separate git dir). Full native path. False when there is no usable .git entry.
+bool tb_repo_common_dir(const char* path, char* out, u32 cap, bool* linked);
 
 // ---- credentials ----------------------------------------------------------------------------------------------------
 

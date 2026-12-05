@@ -4,6 +4,7 @@
 #include "git/config.h"
 #include "git/index.h"
 #include "git/repo.h"
+#include "git/worktree.h"
 #include <windows.h>
 #include <ctype.h>
 #include <stdio.h>
@@ -206,6 +207,79 @@ u32 tb_repo_order(const TbRepoKey* keys, u32 n, u32* order, u8* section, const c
         section[i] = (u8)(sections ? sections - 1 : 0);
     }
     return sections;
+}
+
+// The listed main worktree (not linked, same common dir) of linked entry j, or ~0u.
+static u32 main_of(const char* const* common, const bool* linked, u32 n, u32 j) {
+    for (u32 m = 0; m < n; ++m)
+        if (!linked[m] && common[m][0] && git_wt_path_same(common[m], common[j])) return m;
+    return ~0u;
+}
+
+void tb_repo_group_worktrees(const char* const* common, const bool* linked, const u32* in, u32 n, u32* out, u8* depth) {
+    u32 k = 0;
+    for (u32 r = 0; r < n; ++r) {
+        const u32 i = in[r];
+        if (linked[i] && common[i][0] && main_of(common, linked, n, i) != ~0u) continue;     // goes under its main one
+        out[k] = i;
+        depth[k++] = 0;
+        if (linked[i] || !common[i][0]) continue;
+        for (u32 r2 = 0; r2 < n; ++r2) {
+            const u32 j = in[r2];
+            if (linked[j] && common[j][0] && main_of(common, linked, n, j) == i) {
+                out[k] = j;
+                depth[k++] = 1;
+            }
+        }
+    }
+}
+
+// The first line of a small file, trimmed; false when it can't be read or is empty.
+static bool first_line(const char* path, char* out, u32 cap) {
+    Vec<char> buf = {};
+    const bool ok = git_read_file(path, 4096, &buf) && buf.count;
+    u32 n = 0;
+    if (ok)
+        while (n < buf.count && buf.data[n] != '\r' && buf.data[n] != '\n' && buf.data[n]) ++n;
+    while (n && buf.data[n - 1] == ' ') --n;
+    const bool fits = ok && n && n < cap;
+    if (fits) {
+        memcpy(out, buf.data, n);
+        out[n] = 0;
+    }
+    vec_free(&buf);
+    return fits;
+}
+
+// `rel` against `base` (when relative), ".." resolved: GetFullPathNameW, UTF-8 out.
+static bool full_path(const char* base, const char* rel, char* out, u32 cap) {
+    char joined[2100];
+    if (path_is_absolute(rel)) snprintf(joined, sizeof(joined), "%s", rel);
+    else if (!tb_path_join(base, rel, joined, sizeof(joined))) return false;
+    wchar_t w[2100], full[2100];
+    if (!wide_from_utf8(w, ARRAY_COUNT(w), joined)) return false;
+    const DWORD n = GetFullPathNameW(w, ARRAY_COUNT(full), full, nullptr);
+    return n && n < ARRAY_COUNT(full) && utf8_from_wide(out, cap, full);
+}
+
+bool tb_repo_common_dir(const char* path, char* out, u32 cap, bool* linked) {
+    *linked = false;
+    if (cap) out[0] = 0;
+    char dotgit[1100];
+    if (!tb_path_join(path, ".git", dotgit, sizeof(dotgit))) return false;
+    wchar_t w[1100];
+    const DWORD a = wide_from_utf8(w, ARRAY_COUNT(w), dotgit) ? GetFileAttributesW(w) : INVALID_FILE_ATTRIBUTES;
+    if (a == INVALID_FILE_ATTRIBUTES) return false;
+    if (a & FILE_ATTRIBUTE_DIRECTORY) return full_path("", dotgit, out, cap);
+    char line[1100], gitdir[1100], commondir[1100], file[2300];
+    if (!first_line(dotgit, line, sizeof(line)) || strncmp(line, "gitdir:", 7)) return false;
+    const char* g = line + 7;
+    while (*g == ' ') ++g;
+    if (!*g || !full_path(path, g, gitdir, sizeof(gitdir))) return false;
+    if (!tb_path_join(gitdir, "commondir", file, sizeof(file)) || !first_line(file, commondir, sizeof(commondir)))
+        return snprintf(out, cap, "%s", gitdir) < (int)cap;        // a submodule / separate git dir: no shared one
+    *linked = true;
+    return full_path(gitdir, commondir, out, cap);
 }
 
 // ---- credentials ----------------------------------------------------------------------------------------------------

@@ -351,7 +351,7 @@ static const DemoRow s_nav_branches[] = {
     { "fix/crlf-markers", "3h", nullptr, 0, false, false, false, false },
     { "experiment/word-diff", "2d", "local", 0, false, false, false, false },
     { "release/0.1", "3w", "gone", 0, false, false, false, true },
-    { "docs/readme-shots", "4d", nullptr, 0, false, false, false, false },
+    { "docs/readme-shots", "4d", "worktree", 0, false, false, false, false },
 };
 static const DemoRow s_nav_remotes[] = {
     { "origin", "github.com", nullptr, 0, false, true, false, false },
@@ -374,13 +374,19 @@ static const DemoRow s_nav_stashes[] = {
     { "WIP on fix/crlf-markers: normalize endings", "1d", nullptr, 0, false, false, false, false },
     { "spike: image diff zoom", "3w", nullptr, 0, false, false, false, false },
 };
+static const DemoRow s_nav_worktrees[] = {
+    { "lw-gh-gui", "feature/diff-view", "main", 0, true, false, false, false },
+    { "lw-gh-gui-docs-readme-shots", "docs/readme-shots", nullptr, 0, false, false, false, false },
+    { "lw-gh-gui-spike", "detached 3f2a9c1", "missing", 0, false, false, true, true },
+};
 static i32 s_demo_stash = -1;
 
 static void demo_row(const DemoRow* rows, u32 i, u8 icon, NavItem* o) {
     const DemoRow& r = rows[i];
     o->label = r.label, o->detail = r.detail, o->badge = r.badge, o->depth = r.depth;
     o->current = r.current, o->group = r.group, o->dim = r.dim;
-    o->tone = r.warn ? NAV_TONE_WARN : r.badge && !strcmp(r.badge, "local") ? NAV_TONE_DIM : NAV_TONE_ACCENT;
+    const bool dim_badge = r.badge && (!strcmp(r.badge, "local") || !strcmp(r.badge, "worktree") || !strcmp(r.badge, "main"));
+    o->tone = r.warn ? NAV_TONE_WARN : dim_badge ? NAV_TONE_DIM : NAV_TONE_ACCENT;
     o->icon = r.group ? ICONX_REMOTE : icon;
     static char key[64];
     if (rows == s_nav_remotes && r.depth) {            // "origin/main": the group above
@@ -400,6 +406,7 @@ static void demo_branch_item(u32 i, NavItem* o, bool) { demo_row(s_nav_branches,
 static void demo_remote_item(u32 i, NavItem* o, bool) { demo_row(s_nav_remotes, i, ICON_BRANCH, o); }
 static void demo_tag_item(u32 i, NavItem* o, bool) { demo_row(s_nav_tags, i, ICONX_TAG, o); }
 static void demo_stash_item(u32 i, NavItem* o, bool) { demo_row(s_nav_stashes, i, ICONX_STASH, o); }
+static void demo_worktree_item(u32 i, NavItem* o, bool) { demo_row(s_nav_worktrees, i, ICON_FOLDER, o); }
 static void demo_stash_click(u32 i) { s_demo_stash = (i32)i; }
 static void demo_todo(u32) { app_todo("This action in the demo"); }
 // The real menus' items (nothing runs in the demo).
@@ -430,6 +437,7 @@ static NavSectionDesc s_demo_nav[NAV_SECTION_COUNT] = {
     { "TAGS", ARRAY_COUNT(s_nav_tags), demo_tag_item, nullptr, nullptr, demo_menu, nullptr, nullptr, nullptr, false, -1 },
     { "STASHES", ARRAY_COUNT(s_nav_stashes), demo_stash_item, demo_stash_click, demo_stash_click, demo_menu, "Stash all changes", demo_add, nullptr,
       false, -1 },
+    { "WORKTREES", ARRAY_COUNT(s_nav_worktrees), demo_worktree_item, nullptr, demo_todo, demo_menu, "New worktree", demo_add, nullptr, false, -1 },
 };
 
 static void demo_nav() {

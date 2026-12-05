@@ -53,7 +53,6 @@ struct RepoSnapTaskReq {
     RepoSnap* snap;                 // the parts not run already copied in (UI thread), owned until adopted
     char path[1024];
     char git_dir[1024];
-    char common_dir[1024];
 };
 struct RepoSnapResult {
     u8 state;                       // REPO_READY / REPO_MISSING / REPO_ERROR
@@ -83,7 +82,6 @@ static void snapshot_work(TaskCtx* t) {
     RepoSnapReq q = {};
     q.repo = r->path;
     q.git_dir = r->git_dir;
-    q.common_dir = r->common_dir;
     q.parts = r->parts;
     q.threads = REPO_SNAP_THREADS;
     q.cancel = &t->cancel;
@@ -106,7 +104,7 @@ static void snapshot_work(TaskCtx* t) {
     t->ok = true;
 }
 
-static void watcher_start(const char* dir);
+static void watcher_start(const GitRepoInfo* info);
 static void watcher_stop();
 static void watcher_set_ignore(const RepoIgnoreSet* set);
 static void ensure_github(bool force);
@@ -136,7 +134,7 @@ static void snapshot_done(TaskCtx* t) {
             res->snap = nullptr;
             s_state = REPO_READY;
             s_error[0] = 0;
-            if (r->open) watcher_start(git_repo_str(&s_info, s_info.toplevel));
+            if (r->open) watcher_start(&s_info);
             watcher_set_ignore(&s_snap->ignore);       // before `old` (the watcher may use its set) is freed
             repo_snap_free(old);
             ensure_github(false);       // also notices a new / changed origin
@@ -182,7 +180,6 @@ static void start_snapshot(bool open, u32 parts) {
     snprintf(r->path, sizeof(r->path), "%s", s_path);
     if (s_has_info) {
         snprintf(r->git_dir, sizeof(r->git_dir), "%s", git_repo_str(&s_info, s_info.git_dir));
-        snprintf(r->common_dir, sizeof(r->common_dir), "%s", git_repo_str(&s_info, s_info.common_dir));
     }
     const TaskDesc d = { open ? "Opening the repository" : "Refreshing", s_path, TASK_READ, snapshot_work, snapshot_done, r };
     s_task = task_start(&d);
@@ -328,12 +325,15 @@ struct RepoWatcher {
     u32 gen;                                    // s_watch_gen at start: reports of older watchers are dropped
     HANDLE stop;                                // manual-reset, never reset
     wchar_t dir[1100];
+    bool git_dir;                               // the shared git dir (repo_watch_parts_git), else the working tree
+    char own[256];                              // git_dir: this worktree's folder under worktrees/ ("" = main)
     alignas(8) u8 buf[64 * 1024];               // ReadDirectoryChangesW output
 };
 }  // namespace
 
-static RepoWatcher* s_watcher;
-static HANDLE s_watch_thread;
+enum : u32 { WATCH_TREE, WATCH_GIT, WATCH_COUNT };
+static RepoWatcher* s_watcher[WATCH_COUNT];
+static HANDLE s_watch_thread[WATCH_COUNT];
 static std::atomic<u32> s_watch_gen;
 static std::atomic<u32> s_fs_parts;             // RepoPart bits of the changes seen since the last poll
 static SRWLOCK s_watch_lock = SRWLOCK_INIT;     // guards s_watch_ignore (the current snapshot's set)
@@ -352,7 +352,8 @@ static void watcher_set_ignore(const RepoIgnoreSet* set) {
 }
 
 // RepoPart bits of a change at `rel` (0: doesn't matter), with working files under ignored paths dropped.
-static u32 watch_event_parts(const char* rel) {
+static u32 watch_event_parts(const RepoWatcher* w, const char* rel) {
+    if (w->git_dir) return repo_watch_parts_git(rel, w->own);
     const u32 parts = repo_watch_parts(rel);
     if (parts != RP_STATUS) return parts;       // (git never lists .git paths as ignored)
     AcquireSRWLockShared(&s_watch_lock);
@@ -405,7 +406,7 @@ static void watch_loop(RepoWatcher* w) {
                     memcpy(name, n->FileName, len * sizeof(wchar_t));
                     name[len] = 0;
                     char rel[3100];
-                    const u32 p = utf8_from_wide(rel, sizeof(rel), name) ? watch_event_parts(rel) : RP_STATUS;
+                    const u32 p = utf8_from_wide(rel, sizeof(rel), name) ? watch_event_parts(w, rel) : RP_STATUS;
                     if (p) {
                         parts |= p;
                         repo_debounce_event(&db, timer_now());
@@ -439,21 +440,25 @@ static DWORD WINAPI watch_thread(void* arg) {
 }
 
 static void watcher_stop() {
-    if (!s_watcher) return;
-    s_watch_gen.fetch_add(1);                   // a late report of this watcher is dropped
-    SetEvent(s_watcher->stop);
-    if (s_watch_thread) {
-        WaitForSingleObject(s_watch_thread, 2000);  // timed out: the thread is detached and frees its context on exit
-        CloseHandle(s_watch_thread);
-        s_watch_thread = nullptr;
+    bool any = false;
+    for (u32 i = 0; i < WATCH_COUNT; ++i) any |= s_watcher[i] != nullptr;
+    if (!any) return;
+    s_watch_gen.fetch_add(1);                   // late reports of these watchers are dropped
+    for (u32 i = 0; i < WATCH_COUNT; ++i)
+        if (s_watcher[i]) SetEvent(s_watcher[i]->stop);
+    for (u32 i = 0; i < WATCH_COUNT; ++i) {
+        if (s_watch_thread[i]) {
+            WaitForSingleObject(s_watch_thread[i], 2000);  // timed out: the thread is detached and frees its context on exit
+            CloseHandle(s_watch_thread[i]);
+            s_watch_thread[i] = nullptr;
+        }
+        if (s_watcher[i]) watcher_release(s_watcher[i]);
+        s_watcher[i] = nullptr;
     }
-    watcher_release(s_watcher);
-    s_watcher = nullptr;
     s_fs_parts.store(0);
 }
 
-static void watcher_start(const char* dir) {
-    watcher_stop();
+static void watcher_add(u32 slot, const char* dir, bool git_dir, const char* own) {
     if (!dir || !dir[0]) return;
     RepoWatcher* w = (RepoWatcher*)calloc(1, sizeof(RepoWatcher));
     if (!w) return;
@@ -463,11 +468,26 @@ static void watcher_start(const char* dir) {
     }
     for (wchar_t* p = w->dir; *p; ++p)
         if (*p == L'/') *p = L'\\';
+    w->git_dir = git_dir;
+    snprintf(w->own, sizeof(w->own), "%s", own ? own : "");
     w->gen = s_watch_gen.load();
     w->refs = 2;
-    s_watch_thread = CreateThread(nullptr, 128 * 1024, watch_thread, w, STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr);
-    if (!s_watch_thread) w->refs = 1;           // only ours
-    s_watcher = w;
+    s_watch_thread[slot] = CreateThread(nullptr, 128 * 1024, watch_thread, w, STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr);
+    if (!s_watch_thread[slot]) w->refs = 1;     // only ours
+    s_watcher[slot] = w;
+}
+
+// The working tree, and the shared git dir when it isn't inside it (a linked worktree, a separate git dir): HEAD,
+// index, refs and config changes made there would go unseen otherwise.
+static void watcher_start(const GitRepoInfo* info) {
+    watcher_stop();
+    const char* top = git_repo_str(info, info->toplevel);
+    const char* common = git_repo_str(info, info->common_dir);
+    watcher_add(WATCH_TREE, top, false, nullptr);
+    if (!common[0] || repo_path_under(common, top)) return;
+    char own[256];
+    if (!repo_worktree_own(git_repo_str(info, info->git_dir), common, own, sizeof(own))) return;
+    watcher_add(WATCH_GIT, common, true, own);
 }
 
 // ---- session ----------------------------------------------------------------------------------------------------
