@@ -26,10 +26,10 @@ lib imgui
     use lw_flags
 
 # libzcomms (git submodule): zc_ui builds against our imgui (no IMGUI_USE_WCHAR32).
-import third_party/libzcomms/libzcomms_ui.sb
+require libzcomms third_party/libzcomms
 
 # libextupdate (git submodule): self-update from GitHub releases (GUI only; reuses libzcomms).
-import third_party/libextupdate/libextupdate.sb
+require libextupdate third_party/libextupdate
 
 # Core: everything that isn't UI (shared by GUI, CLI and tests), one directory per area.
 lib lw_core

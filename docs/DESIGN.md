@@ -25,7 +25,7 @@ multiple windows, macOS / Linux.
 | Tool | Version |
 |---|---|
 | clang-cl / lld-link / llvm-rc | 23.1.5 (standalone LLVM on PATH) |
-| simpbuild | native build driver (`simpbuild.sb`, importing `third_party/libzcomms/libzcomms_ui.sb` and `third_party/libextupdate/libextupdate.sb`) |
+| simpbuild | native build driver (`simpbuild.sb`, requiring `libzcomms` and `libextupdate` from `third_party/`) |
 | MSVC STL + CRT, Windows SDK | VS 2026 (14.52), SDK 10.0.26100 - found by clang-cl, no vcvars |
 | git (run time) | Git for Windows 2.56.1 (`C:\Program Files\Git\cmd\git.exe`); minimum 2.35 |
 | gh (run time) | 2.103.3 (`C:\Program Files\GitHub CLI\gh.exe`) |
@@ -815,8 +815,7 @@ snapshot.
   errors / up-to-date / disabled states never pop up a dialog. Settings ("Check for updates on startup", `skip_tag`,
   manual "Check for updates") live in Options > Advanced and Help > Check for updates; `updated_to` surfaces as a
   dismissible success banner.
-- 2026-12-05 - Switched the build system from CMake + Ninja to simpbuild (`simpbuild.sb`, importing
-  `third_party/libzcomms/libzcomms_ui.sb` and `third_party/libextupdate/libextupdate.sb`): removes `CMakeLists.txt`, `CMakePresets.json`, and `cmake/*.cmake`; builds into
+- 2026-12-05 - Switched the build system from CMake + Ninja to simpbuild (`simpbuild.sb`, with `require libzcomms third_party/libzcomms` and `require libextupdate third_party/libextupdate`): removes `CMakeLists.txt`, `CMakePresets.json`, and `cmake/*.cmake`; builds into
   `build/sb-debug/` and `build/sb-release/`.
 
 ## 11. Open questions
