@@ -20,12 +20,12 @@ Conventions follow `K:\source\peregrine-decomp` (and its origin `K:\source\ez-pc
 - Light C++ only: `std::atomic`, `constexpr`, `enum class`/plain enums, default member initializers,
   occasional small templates/lambdas where they clearly simplify. Fixed-width types (`u8`..`u64`, `f32`).
 - Avoid: inheritance/virtuals, exceptions (`/EHs-c-`), RTTI, iostreams, smart pointers, STL containers,
-  hidden allocations. Prefer `Vec<T>` (`core/vec.h`), arenas (`core/arena.h`), fixed arrays.
+  hidden allocations. Prefer `Vec<T>` (`zc/vec.h`), arenas (`zc/arena.h`), fixed arrays.
 - Results of git / gh parsing are flat tables (`Vec<Rec>`) with strings as `u32` offsets into one text buffer
   owned by the same result (see `git/diff.h`); entities reference each other by index, never by pointer.
 - Every byte from git, gh, the network or a repository's files is untrusted: bounds-check while parsing; malformed
   output degrades with an error message, never crashes or hangs.
-- Child processes only through `core/proc.h` (`git_run` / `gh_run`): never `system()`, never a shell, never a
+- Child processes only through `zc/proc.h` (`git_run` / `gh_run`): never `system()`, never a shell, never a
   `.bat`/`.cmd`. Arguments are passed as an array, never built into a command string. Executables are found on
   PATH only (never the current or repository directory).
 - Network / slow git work never runs on the UI thread (DESIGN.md §6.5).
@@ -35,8 +35,13 @@ Conventions follow `K:\source\peregrine-decomp` (and its origin `K:\source\ez-pc
   `CLI_CMD(...)` (`src/cli/cli.h`).
 - ODR: types local to one `.cpp` go in an anonymous namespace; header types are unique project-wide (area prefix
   when a short name is taken).
-- Use Win32 APIs directly. No dependencies beyond Dear ImGui and Inter (vendored), the Windows SDK, and the
-  external `git` / `gh` executables without discussing first.
+- Use Win32 APIs directly. No dependencies beyond Dear ImGui and Inter (vendored), libzcomms (submodule), the Windows
+  SDK, and the external `git` / `gh` executables without discussing first.
+- Shared code comes from libzcomms (`third_party/libzcomms`, `#include "zc/<name>.h"`: types, vec, arena, json,
+  hashmap, strpool, str, proc, shellopen, pathsafe, appdirs, gfx, win_style, placement, fonts, colors, chord, ...).
+  Don't copy its code back into `src/`; a fix or a missing piece that isn't app-specific goes into libzcomms (its own
+  repository and rules), then the submodule is bumped. `src/core/` keeps only what is this app's own (`Err`, text
+  tables).
 - Code should be clean and readable: short files per area, clear names, comments only where intent isn't obvious.
 
 ## Build
@@ -69,4 +74,5 @@ Conventions follow `K:\source\peregrine-decomp` (and its origin `K:\source\ez-pc
   throwaway repository only with the user's explicit OK.
 - Don't rewrite source files through PowerShell `Get-Content`/`Set-Content` (garbles UTF-8). Use the Edit tool
   or `[IO.File]::ReadAllText/WriteAllText`.
-- Vendored code in `third_party/` is never edited by hand; update procedure in `third_party/README.md`.
+- Vendored code in `third_party/` is never edited by hand (libzcomms: change it in its repository, then bump the
+  submodule); update procedure in `third_party/README.md`. Fresh clones need `git submodule update --init`.

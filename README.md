@@ -46,9 +46,11 @@ uses that one instead (portable mode).
 
 You need [LLVM](https://github.com/llvm/llvm-project/releases) (`clang-cl`, `lld-link`, `llvm-rc` on `PATH`), CMake ≥
 3.29, Ninja, Visual Studio or its Build Tools (only for the MSVC headers and libraries) and the Windows SDK. No
-developer prompt (`vcvars`) is needed. All other dependencies are vendored in `third_party/`.
+developer prompt (`vcvars`) is needed. All other dependencies are in `third_party/`: vendored, and the shared
+[libzcomms](https://github.com/0xrsp/libzcomms) library as a git submodule.
 
 ```
+git clone --recursive https://github.com/0xrsp/sandcat-vcs-gui    # or, in a clone: git submodule update --init
 cmake --preset release
 cmake --build --preset release -- -j 6
 build\release\lw-gh-tests.exe
@@ -66,4 +68,4 @@ build\release\lw-gh-tests.exe
 
 ## License
 
-MIT, see [LICENSE](LICENSE). Code in `third_party/` keeps its own license (Dear ImGui MIT, Inter OFL 1.1).
+MIT, see [LICENSE](LICENSE). Code in `third_party/` keeps its own license (Dear ImGui MIT, Inter OFL 1.1, libzcomms its own).

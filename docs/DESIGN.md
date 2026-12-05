@@ -39,12 +39,14 @@ Targets: `imgui` (static), `lw_core` (static: `src/core`, `src/git`, `src/gh`), 
 |---|---|---|
 | Dear ImGui 1.93.1-docking (MIT) | vendored | GUI |
 | Inter 4.1 (OFL) | vendored, embedded RCDATA | UI font (Cascadia Mono / Consolas from the system for diffs) |
+| libzcomms | git submodule `third_party/libzcomms` | shared C-style code of our Win32 / ImGui apps: core containers, JSON, process runner, shell open, path checks, app folders, D3D11 / window / font / colour helpers (decision §10) |
 | Windows SDK | system | Win32, D3D11, DXGI, DWM, WIC (screenshots, later image diffs), shell (Recycle Bin, folder picker) |
 | git.exe | external, run time | every git operation (decision §10) |
 | gh.exe | external, run time | GitHub login + every GitHub API call (decision §10) |
 
-Written ourselves on purpose: process runner, JSON (copied), porcelain / log / diff parsers, patch builder for
-partial staging, progress parsing, the GitHub remote URL parser.
+Written ourselves on purpose: porcelain / log / diff parsers, patch builder for partial staging, progress parsing,
+the GitHub remote URL parser. The process runner, JSON and the other primitives started here and now live in
+libzcomms (shared with peregrine-decomp, multi-acc-ade, sane-win-term).
 
 ## 5. Code style
 
@@ -74,7 +76,7 @@ src/app    lw-gh-gui: main_gui (shell), theme, settings, ui (frame), layout, tas
 tests      lw-gh-tests: harness + test_<area>.cpp, temp repos with isolated git config
 ```
 
-### 6.1 Processes (`core/proc.h`)
+### 6.1 Processes (`zc/proc.h`, libzcomms)
 
 `proc_run` = CreateProcessW with `CREATE_NO_WINDOW | CREATE_SUSPENDED`, assigned to a job object
 (`KILL_ON_JOB_CLOSE | BREAKAWAY_OK`), then resumed. stdout / stderr each drained by a reader thread, stdin fed by a
@@ -117,7 +119,7 @@ and its error is shown verbatim.
   `gh auth login --web --git-protocol https --hostname <host>` (interactive tools need a real console), and the
   app re-checks when it exits. We never read, store or log a token.
 - API: `gh api <path> [--paginate] [--method X] [-f k=v]` and a few `gh repo` subcommands, JSON parsed with
-  `core/json.h`. ~100-300 ms per call is fine for these uses; a later speedup could be `gh auth token` + WinHTTP.
+  `zc/json.h`. ~100-300 ms per call is fine for these uses; a later speedup could be `gh auth token` + WinHTTP.
 - git network commands against a GitHub host (remote URL host is github.com or a host `gh auth status` knows) get
   gh as their credential helper for that call only (§6.2), so push / pull / fetch / clone use the same account as the
   API without `gh auth setup-git` and without touching the user's git config. Other hosts and SSH remotes use the
@@ -432,7 +434,7 @@ snapshot.
 - gh: canned JSON for parsing; live read-only calls only with `LWGH_ONLINE=1`; nothing ever creates GitHub
   repositories in tests.
 - GUI: `--shot` screenshots for visual checks; a `--demo` mode (Phase 1) renders fixed sample data.
-- Runner: every test in a child process of its own (`--one "<label>"` through `core/proc`), `-j N` at a time (default
+- Runner: every test in a child process of its own (`--one "<label>"` through `zc/proc`), `-j N` at a time (default
   half the logical processors, at most 8; `-j 1` = in-process). A child gets its own temp root from the runner
   (`LWGH_TEST_ROOT`), prints a `@@lwgh-test-result <checks> <failures>` last line, and is killed after 300 s; a crash
   / timeout / missing result line is a failure with the child's output. ~24 s parallel vs ~80 s serial (124 tests).
@@ -584,7 +586,7 @@ snapshot.
   argument (a file name) run commands whatever the quoting. Only `.exe` / `.com` are started, even by full path.
 - Windows drops trailing dots / spaces of a name (`a.exe.` opens `a.exe`) and maps `CON`, `NUL`, `COM1`, `LPT1.txt`
   (any extension, also below a folder) to devices; `name:stream` is an alternate data stream. Git trees can carry
-  all of these (and `..\` inside one name): paths from git are checked (`core/pathsafe.h`) before the file system,
+  all of these (and `..\` inside one name): paths from git are checked (`zc/pathsafe.h`) before the file system,
   Explorer or the shell sees them.
 - `SetFileAttributes` and `CreateFile` follow links; `FindFirstFile` on `link\*` lists the target. Deleting code
   checks every folder on the way for reparse points and removes a link itself instead of descending into it.
@@ -660,7 +662,7 @@ snapshot.
   fork behaviour lives in the repository's git config (`lwgh.forkBehavior`), not in our settings; time-based work
   wakes the idle loop with a WM_TIMER (`repo_wake_at`) instead of drawing frames.
 - 2026-12-04 - Security review (P3, [SECURITY.md](SECURITY.md)): untrusted names are checked by kind in one place
-  (`core/pathsafe.h`: repository-relative paths, absolute paths for the shell, "would run" file types, web URLs) and
+  (`zc/pathsafe.h`: repository-relative paths, absolute paths for the shell, "would run" file types, web URLs) and
   every launch / delete / write path goes through it; deletes refuse links on the way (`git_worktree_path_w`);
   `git_run` clears redirecting `GIT_*` variables; no batch files ever; `ext::` / `fd::` URLs refused; format
   functions are compiler-checked (`PRINTF_FMT`). Repository config / hooks stay "as git runs them" (documented).
@@ -737,6 +739,14 @@ snapshot.
   instead of their default program; wt runs as `wt -d .` (it splits arguments on `;`); dialogs bind to the
   repository they opened for (`UiRepoBind`); one heap context per file watcher; DLL search hardened; CLI output
   filters control characters.
+- 2026-12-04 - Shared code from libzcomms (git submodule, `third_party/libzcomms`): `src/core` types / vec / arena /
+  hashmap / strpool / sort / timer / json / file / proc / pathsafe, `ext_split_command` and the shell-open helpers,
+  the settings-file and known-folder lookups, and the GUI shell pieces (D3D11 device, title bar, placement, PNG
+  capture, file dialogs, fonts, colours, key chord names) are the library's. Our behaviour is kept through its
+  options: `proc_run` with `PROC_BREAKAWAY_OK | PROC_JOB_OPTIONAL` (git / gh), `DPI_TRUST_PARAMS`, Alt+Space
+  suppressed, `PLACEMENT_SHOW_BOTTOM` for scripted runs, `QUIET_ABORT`. This app's newer hardening (seeded hashmap
+  slots, `path_opens_as_program` list, `path_plain_document`, `path_ok_for_program`) went into the library first.
+  `src/core` keeps `Err` and the text tables; the test harness stays ours (the parallel runner walks the registry).
 
 ## 11. Open questions
 
