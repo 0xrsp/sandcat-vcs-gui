@@ -113,7 +113,7 @@ static LRESULT WINAPI wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             gfx_on_size(&s_gfx, wp, lp);
             return 0;
         case WM_DPICHANGED:
-            s_dpi_scale = win_dpi_changed(hwnd, wp, lp, s_dpi_scale, DPI_TRUST_PARAMS);
+            s_dpi_scale = win_dpi_changed(hwnd, wp, lp, s_dpi_scale);
             s_dpi_changed = true;
             return 0;
         case WM_ACTIVATEAPP:
