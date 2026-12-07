@@ -4,6 +4,7 @@
 // the palette roles below. Diff colors (g_diffc) and file status badge colors (g_badge) are derived from the same
 // rows, so both themes color diffs consistently.
 #include "zc/types.h"
+#include "ce/highlight.h"
 #include "imgui.h"
 
 struct ThemeFonts {
@@ -43,6 +44,7 @@ struct DiffColors {
     ImU32 hover_gutter;             // gutter under the mouse (selectable diffs)
     ImU32 text_sel_bg;              // mouse text selection
     ImU32 filler_bg;                // split view: no line on this side
+    ImU32 syntax[HL_CLASS_COUNT];   // line text by ce/highlight.h HlClass (same hues as libcodeedit's editor canvas)
 };
 extern DiffColors g_diffc;
 

@@ -48,7 +48,8 @@ You need [simpbuild](https://github.com/0xrsp/simpbuildcpp/releases) (`simpbuild
 [LLVM](https://github.com/llvm/llvm-project/releases) (`clang-cl`, `lld-link`, `llvm-rc` on `PATH`), Visual Studio or
 its Build Tools (only for the MSVC headers and libraries) and the Windows SDK. No developer prompt (`vcvars`) is
 needed. All other dependencies are in `third_party/`: vendored, plus the
-[libzcomms](https://github.com/0xrsp/libzcomms) and [libextupdate](https://github.com/0xrsp/libextupdate) git submodules.
+[libzcomms](https://github.com/0xrsp/libzcomms), [libextupdate](https://github.com/0xrsp/libextupdate) and
+[libcodeedit](https://github.com/0xrsp/libcodeedit) git submodules.
 
 ```
 git clone --recursive https://github.com/0xrsp/sandcat-vcs-gui    # or, in a clone: git submodule update --init
@@ -68,4 +69,4 @@ CLI) and `build\sb-release\lw-gh-tests.exe`. Run `simpbuild build` for a debug b
 
 ## License
 
-MIT, see [LICENSE](LICENSE). Code in `third_party/` keeps its own license (Dear ImGui MIT, Inter OFL 1.1, libzcomms and libextupdate their own).
+MIT, see [LICENSE](LICENSE). Code in `third_party/` keeps its own license (Dear ImGui MIT, Inter OFL 1.1, libzcomms, libextupdate and libcodeedit their own).
