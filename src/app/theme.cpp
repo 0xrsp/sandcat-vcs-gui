@@ -108,6 +108,24 @@ static DiffColors make_diff_colors(const Palette& p, bool dark) {
     d.hover_gutter = u32_of(mix(p.card, p.on_surface, 0.12f));
     d.text_sel_bg = u32_of(alpha(p.primary, dark ? 0.35f : 0.25f));
     d.filler_bg = u32_of(mix(p.card, p.on_surface, 0.04f + 0.01f * k));
+    // Syntax colors: libcodeedit's default editor palette (code_canvas_default_theme), plain text in the theme's text.
+    static const ImU32 dark_syn[HL_CLASS_COUNT] = {
+        0, IM_COL32(198, 138, 248, 255), IM_COL32(94, 212, 224, 255), IM_COL32(152, 214, 134, 255),
+        IM_COL32(124, 132, 148, 255), IM_COL32(238, 174, 108, 255), IM_COL32(162, 170, 186, 255),
+        IM_COL32(114, 180, 252, 255), IM_COL32(232, 140, 194, 255), IM_COL32(240, 128, 138, 255),
+        IM_COL32(228, 196, 120, 255), IM_COL32(240, 140, 146, 255), IM_COL32(108, 203, 95, 255),
+        IM_COL32(255, 107, 107, 255), IM_COL32(142, 152, 170, 255), IM_COL32(114, 180, 252, 255),
+    };
+    static const ImU32 light_syn[HL_CLASS_COUNT] = {
+        0, IM_COL32(130, 80, 223, 255), IM_COL32(14, 116, 144, 255), IM_COL32(17, 109, 52, 255),
+        IM_COL32(110, 119, 129, 255), IM_COL32(180, 83, 9, 255), IM_COL32(96, 104, 116, 255),
+        IM_COL32(9, 105, 218, 255), IM_COL32(191, 57, 137, 255), IM_COL32(207, 34, 46, 255),
+        IM_COL32(154, 103, 0, 255), IM_COL32(207, 34, 46, 255), IM_COL32(15, 123, 15, 255),
+        IM_COL32(196, 43, 28, 255), IM_COL32(96, 104, 116, 255), IM_COL32(9, 105, 218, 255),
+    };
+    static_assert(HL_CLASS_COUNT == 16, "update the syntax palettes for the new HlClass");
+    memcpy(d.syntax, dark ? dark_syn : light_syn, sizeof(d.syntax));
+    d.syntax[HL_TEXT] = d.text;
     return d;
 }
 

@@ -25,7 +25,7 @@ multiple windows, macOS / Linux.
 | Tool | Version |
 |---|---|
 | clang-cl / lld-link / llvm-rc | 23.1.5 (standalone LLVM on PATH) |
-| simpbuild | native build driver (`simpbuild.sb`, requiring `libzcomms` and `libextupdate` from `third_party/`) |
+| simpbuild | native build driver (`simpbuild.sb`, requiring `libzcomms`, `libextupdate` and `libcodeedit` from `third_party/`) |
 | MSVC STL + CRT, Windows SDK | VS 2026 (14.52), SDK 10.0.26100 - found by clang-cl, no vcvars |
 | git (run time) | Git for Windows 2.56.1 (`C:\Program Files\Git\cmd\git.exe`); minimum 2.35 |
 | gh (run time) | 2.103.3 (`C:\Program Files\GitHub CLI\gh.exe`) |
@@ -42,6 +42,7 @@ Targets: `imgui` (static), `lw_core` (static: `src/core`, `src/git`, `src/gh`), 
 | Inter 4.1 (OFL) | vendored, embedded RCDATA | UI font (Cascadia Mono / Consolas from the system for diffs) |
 | libzcomms | git submodule `third_party/libzcomms` | shared C-style code of our Win32 / ImGui apps: core containers, JSON, process runner, shell open, path checks, app folders, D3D11 / window / font / colour helpers (decision §10) |
 | libextupdate | git submodule `third_party/libextupdate` | self-update from GitHub releases (`0xrsp/sandcat-vcs-gui`, GUI only; reuses libzcomms) |
+| libcodeedit | git submodule `third_party/libcodeedit` | syntax highlighting of diff lines (`ce_core` only, GUI only; reuses libzcomms), shared with Overseer and Peregrine |
 | Windows SDK | system | Win32, D3D11, DXGI, DWM, WIC (screenshots, later image diffs), shell (Recycle Bin, folder picker) |
 | git.exe | external, run time | every git operation (decision §10) |
 | gh.exe | external, run time | GitHub login + every GitHub API call (decision §10) |
@@ -817,6 +818,11 @@ snapshot.
   dismissible success banner.
 - 2026-12-05 - Switched the build system from CMake + Ninja to simpbuild (`simpbuild.sb`, with `require libzcomms third_party/libzcomms` and `require libextupdate third_party/libextupdate`): removes `CMakeLists.txt`, `CMakePresets.json`, and `cmake/*.cmake`; builds into
   `build/sb-debug/` and `build/sb-release/`.
+- 2026-12-07 - Syntax colors in diffs from `libcodeedit` (git submodule `third_party/libcodeedit`, only its pure
+  `ce_core`, GUI only, reusing libzcomms): language from the path (`editor_lang_for_path`), each line lexed once per
+  layout with `hl_lex_line` (old / new sides carry their own lexer state, reset at every hunk), drawn in color runs over
+  the visible columns; unselected lines of a partial commit stay dimmed. Colors are libcodeedit's editor palette, so
+  diffs read the same as in Overseer and Peregrine.
 
 ## 11. Open questions
 

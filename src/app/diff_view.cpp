@@ -2,6 +2,7 @@
 #include "app/image_view.h"
 #include "app/settings.h"
 #include "app/widgets.h"
+#include "ce/editor_files.h"
 #include "imgui_internal.h"
 #include <math.h>
 #include <stdio.h>
@@ -95,6 +96,46 @@ static u32 expand(const char* s, u32 len, u32 tab, u32 from, u32 to, char* out, 
         p += b;
     }
     return n;
+}
+
+// expand() drawn in runs of one syntax color at (pos.x + column * cw, pos.y). sp[0, ns) = line-relative byte ranges
+// sorted by start (gaps and HL_TEXT use `base`).
+static void draw_syntax(ImDrawList* dl, ImVec2 pos, f32 cw, const char* s, u32 len, u32 tab, u32 from, u32 to, bool simple,
+                        const HlSpan* sp, u32 ns, ImU32 base) {
+    static char buf[16384];
+    const u32 cap = sizeof(buf);
+    u32 n = 0, col = 0, si = 0, run_n = 0, run_col = 0;
+    ImU32 run_c = 0;
+    const char* p = s;
+    if (simple) {
+        col = from < len ? from : len;
+        p = s + col;
+    }
+    for (const char* e = s + len; p < e && col < to;) {
+        const u32 b = cp_bytes(p, e), nc = next_col(col, *p, tab);
+        if (nc > from) {
+            const u32 off = (u32)(p - s);
+            while (si < ns && (u64)sp[si].start + sp[si].len <= off) ++si;
+            ImU32 c = base;
+            if (si < ns && sp[si].start <= off && sp[si].cls != HL_TEXT && sp[si].cls < HL_CLASS_COUNT) c = g_diffc.syntax[sp[si].cls];
+            if (c != run_c) {
+                if (n > run_n) dl->AddText(ImVec2(pos.x + (f32)run_col * cw, pos.y), run_c, buf + run_n, buf + n);
+                run_n = n;
+                run_c = c;
+                run_col = col > from ? col : from;
+            }
+            const u8 ch = (u8)*p;
+            if (ch == '\t' || ch < 0x20 || ch == 0x7F) {
+                for (u32 k = col > from ? col : from; k < nc && k < to && n < cap; ++k) buf[n++] = ch == '\t' ? ' ' : '?';
+            } else if (n + b <= cap) {
+                memcpy(buf + n, p, b);
+                n += b;
+            }
+        }
+        col = nc;
+        p += b;
+    }
+    if (n > run_n) dl->AddText(ImVec2(pos.x + (f32)run_col * cw, pos.y), run_c, buf + run_n, buf + n);
 }
 
 // A line's text without the trailing '\r' of CRLF files (bounds-checked against the text buffer).
@@ -198,6 +239,12 @@ static void build(DiffViewState* st, const DiffFile* f, bool split, u32 tab) {
         memset(st->info.data, 0, (size_t)n * sizeof(DiffViewLineInfo));
     }
     const bool have_info = st->info.count == n;
+    // Syntax colors: the old side (context + removed lines) and the new side (context + added lines) carry their own
+    // lexer state (a removed "/*" must not turn the following context into a comment on the new side). A hunk starts
+    // mid-file, so its state starts clean.
+    st->spans.count = 0;
+    u8 lang = have_info ? editor_lang_for_path(diff_str(f, f->path)) : (u8)HL_NONE;
+    HlLineState lex_old = {}, lex_new = {};
     u32 max_cols = 0, max_no = 0;
     for (u32 i = 0; i < n; ++i) {
         const DiffLine& l = f->lines.data[i];
@@ -211,6 +258,28 @@ static void build(DiffViewState* st, const DiffFile* f, bool split, u32 tab) {
             li->cols = cols;
             li->simple = simple;
             if (i < st->partner.count && st->partner.data[i] != DIFF_VIEW_NONE) changed_words(f, s, len, simple, st->partner.data[i], tab, li);
+        }
+        if (lang != HL_NONE) {
+            if (l.kind == DL_HUNK) {
+                lex_old = lex_new = HlLineState{};
+            } else {
+                const bool same = hl_state_eq(lex_old, lex_new);
+                HlLineState* lex = l.kind == DL_DEL ? &lex_old : &lex_new;
+                const u32 s0 = st->spans.count;
+                HlLineState next = {};
+                if (hl_lex_line(lang, s, len, *lex, &next, 0, &st->spans)) {
+                    *lex = next;
+                    st->info.data[i].span0 = s0;
+                    st->info.data[i].span_n = st->spans.count - s0;
+                    if (l.kind == DL_CONTEXT) {
+                        if (same) lex_old = next;
+                        else if (hl_lex_line(lang, s, len, lex_old, &next, 0, nullptr)) lex_old = next;
+                    }
+                } else {                // out of memory: the rest stays plain text
+                    st->spans.count = s0;
+                    lang = HL_NONE;
+                }
+            }
         }
         const u32 c = cols + (crlf ? 5 : 0);
         if (c > max_cols) max_cols = c;
@@ -233,12 +302,14 @@ void diff_view_reset(DiffViewState* st) {
     st->key_file = st->key_lines = st->key_text = nullptr;
     st->rows.count = 0;
     st->info.count = 0;
+    st->spans.count = 0;
 }
 
 void diff_view_free(DiffViewState* st) {
     vec_free(&st->rows);
     vec_free(&st->partner);
     vec_free(&st->info);
+    vec_free(&st->spans);
     *st = {};
 }
 
@@ -409,10 +480,15 @@ static void draw_row_text(ImDrawList* dl, const DiffViewOpts* o, const DiffViewS
         dl->AddRectFilled(ImVec2(tx + (f32)li.emph_c0 * g.cw, y + 1.0f), ImVec2(tx + (f32)li.emph_c1 * g.cw, y + g.rh - 1.0f),
                           l.kind == DL_ADD ? g_diffc.add_emph : g_diffc.del_emph, ui_px(2));
 
-    static char buf[16384];
-    const u32 n = expand(s, len, g.tab, from, to, buf, sizeof(buf), li.simple);
-    const ImU32 col = l.kind == DL_HUNK ? g_diffc.hunk_text : change && !line_selected(o, st, line, row, side) ? g_diffc.dim : g_diffc.text;
-    if (n) dl->AddText(ImVec2(tx + (f32)from * g.cw, y + g.ty), col, buf, buf + n);
+    const bool dimmed = change && !line_selected(o, st, line, row, side);
+    const ImU32 col = l.kind == DL_HUNK ? g_diffc.hunk_text : dimmed ? g_diffc.dim : g_diffc.text;
+    if (l.kind != DL_HUNK && !dimmed && li.span_n && (u64)li.span0 + li.span_n <= st->spans.count) {
+        draw_syntax(dl, ImVec2(tx, y + g.ty), g.cw, s, len, g.tab, from, to, li.simple, st->spans.data + li.span0, li.span_n, col);
+    } else {
+        static char buf[16384];
+        const u32 n = expand(s, len, g.tab, from, to, buf, sizeof(buf), li.simple);
+        if (n) dl->AddText(ImVec2(tx + (f32)from * g.cw, y + g.ty), col, buf, buf + n);
+    }
 
     // Markers after the text: CRLF on changed lines, "no newline at end of file".
     f32 mx = tx + (f32)li.cols * g.cw + g.cw * 0.6f;

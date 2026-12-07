@@ -34,7 +34,8 @@ Conventions follow `K:\source\peregrine-decomp` (and its origin `K:\source\ez-pc
   with `TEST(fn, "label")` (`tests/test.h`), CLI commands with `CLI_CMD(...)` (`src/cli/cli.h`).
 - ODR: types local to one `.cpp` go in an anonymous namespace; header types are unique project-wide (area prefix
   when a short name is taken).
-- Use Win32 APIs directly. No dependencies beyond Dear ImGui and Inter (vendored), libzcomms (submodule), the Windows
+- Use Win32 APIs directly. No dependencies beyond Dear ImGui and Inter (vendored), libzcomms / libextupdate / libcodeedit
+  (submodules; libcodeedit only for `ce_core` syntax highlighting in diffs, `#include "ce/<name>.h"`), the Windows
   SDK, and the external `git` / `gh` executables without discussing first.
 - Shared code comes from libzcomms (`third_party/libzcomms`, `#include "zc/<name>.h"`: types, vec, arena, json,
   hashmap, strpool, str, proc, shellopen, pathsafe, appdirs, gfx, win_style, placement, fonts, colors, chord, ...).

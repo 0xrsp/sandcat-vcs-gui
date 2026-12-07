@@ -2,13 +2,15 @@
 // Diff of one file (git/diff.h DiffFile) in unified or split (side-by-side) mode, virtualized for 100k-line diffs:
 // old / new line numbers, added / removed backgrounds with changed-word emphasis of paired lines, tabs expanded
 // (g_settings.diff_tab_size), CRLF and "no newline at end of file" markers, horizontal scrolling (gutters stay put),
-// mouse text selection + Ctrl+C (the selection, else the hovered line), and placeholders for binary / too large /
-// empty / submodule diffs.
+// mouse text selection + Ctrl+C (the selection, else the hovered line), syntax colors by the file's language
+// (libcodeedit ce_core; old / new sides lexed separately, lexer state reset at every hunk), and placeholders for binary /
+// too large / empty / submodule diffs.
 //
 // Partial commits: when the caller says the diff is selectable, clicking the gutter of a +/- line toggles it, dragging
 // over the gutter sets a range to the first line's new state, clicking a hunk header toggles the whole hunk. The
 // selection itself is the caller's (git/patch.h DiffSelection), reached through the DiffViewSel callbacks.
 #include "git/diff.h"
+#include "ce/highlight.h"
 #include "imgui.h"
 
 struct DiffViewSel {
@@ -43,6 +45,7 @@ struct DiffViewRow {
 struct DiffViewLineInfo {
     u32 cols;                       // display width, tabs expanded (without the CRLF '\r')
     u32 emph_c0, emph_c1;           // changed-word emphasis, columns [c0, c1); c0 == c1 = none
+    u32 span0, span_n;              // syntax spans of the line: DiffViewState.spans[span0, span0 + span_n), line-relative bytes
     bool simple;                    // ASCII without tabs: column == byte
 };
 
@@ -57,6 +60,7 @@ struct DiffViewState {              // caller-owned, one per diff view; diff_vie
     Vec<DiffViewRow> rows;
     Vec<u32> partner;               // per line: the paired -/+ line (changed-word emphasis), DIFF_VIEW_NONE
     Vec<DiffViewLineInfo> info;     // per line (count 0 when it couldn't be allocated: computed on the spot)
+    Vec<HlSpan> spans;              // syntax colors of all lines (libcodeedit ce/highlight.h), by language of the path
     u32 max_cols;                   // widest line, tabs expanded
     u32 digits;                     // line number width
     // Gutter drag (line selection).
